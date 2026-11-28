@@ -6,8 +6,9 @@ export function CartaoPromocao({ p, compacto }: { p: PromocaoVitrine; compacto?:
   const ate = new Date(p.fim).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
   return (
     <article className="rounded-[18px] bg-[#1A1A2E] border border-[#2A2A3E] p-3 flex flex-col">
-      <div className={`rounded-[14px] bg-[#12121F] flex items-center justify-center overflow-hidden ${compacto ? 'h-24' : 'h-32'}`}>
+      <div className={`relative rounded-[14px] bg-[#12121F] flex items-center justify-center overflow-hidden ${compacto ? 'h-24' : 'h-32'}`}>
         {p.produto.foto ? <img src={p.produto.foto} alt={p.produto.nome} className="w-full h-full object-contain" loading="lazy" /> : <span className="text-[28px]" aria-hidden="true">🛍️</span>}
+        {p.produto.foto && p.produto.ilustrativa && <span className="absolute left-1.5 bottom-1.5 text-[9px] font-semibold text-[#55556B] bg-white/90 rounded px-1.5 py-px">imagem ilustrativa</span>}
       </div>
       <div className="mt-2 flex items-center gap-1.5 flex-wrap">
         {p.tipo === 'MEMBROS' && <span className="text-[10px] font-bold uppercase tracking-wide text-[#C4B5FD] bg-[#7C3AED]/20 rounded-full px-2 py-0.5">★ Só membros</span>}

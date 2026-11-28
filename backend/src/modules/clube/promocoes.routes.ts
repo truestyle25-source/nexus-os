@@ -28,6 +28,7 @@ import { comEmpresaDoConsumidor } from '../../lib/tenant-context.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { ALCADAS_DESCONTO } from '../vendas/vendas.routes.js';
 import { linksDasFotos, VALIDADE_LINK_FICHA_S } from '../produtos/produto-foto.js';
+import { fotoGeradaPorIa } from '../produtos/produto-foto-ia.js';
 import { autenticarConsumidor, exigirClube, type ConsumidorAutenticado } from './consumidor-auth.routes.js';
 import { clubeVisivel, exigirMembro } from './area-cliente.routes.js';
 import { percentualDesconto, precoComPromocao, situacaoPromocao, type PromocaoParaPreco } from './preco-clube.js';
@@ -206,7 +207,11 @@ export async function promocoesClubeRoutes(app: FastifyInstance): Promise<void> 
           if (!promocao) return null;
           return {
             id: p.id, tipo: p.tipo, titulo: p.titulo, descricao: p.descricao,
-            produto: { nome: p.produto.nome, unidade: p.produto.unidade, foto: (p.produto.imagemChave && fotos.get(p.produto.imagemChave)?.lista) || p.produto.imagem || null },
+            produto: {
+              nome: p.produto.nome, unidade: p.produto.unidade, foto: (p.produto.imagemChave && fotos.get(p.produto.imagemChave)?.lista) || p.produto.imagem || null,
+              // Foto criada por IA: o app mostra "imagem ilustrativa".
+              ilustrativa: !!(p.produto.imagemChave && fotos.get(p.produto.imagemChave)) && fotoGeradaPorIa(p.produto.imagemChave),
+            },
             de, por: preco, desconto: percentualDesconto(de, preco), fim: p.fim, limitePorCliente: p.limitePorCliente,
             filiais: p.todasFiliais ? null : p.filiais.map((f) => f.filial.nome),
           };
