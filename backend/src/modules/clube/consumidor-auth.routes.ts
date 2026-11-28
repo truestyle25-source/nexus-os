@@ -34,6 +34,12 @@ const VALIDADE_VERIFICACAO_MS = 24 * 60 * 60 * 1000;
 const VALIDADE_REDEFINICAO_MS = 60 * 60 * 1000;
 const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 const MSG_CADASTRO = 'Se os dados estiverem corretos, enviamos um e-mail para confirmar a conta.';
+/**
+ * E-mail ou CPF já cadastrado: a tela avisa (decisão do dono do produto, 28/11/2026) sem dizer QUAL
+ * dos dois existe nem de quem é a conta. A descoberta em massa fica contida pelo limite de 5 cadastros
+ * por hora por IP; o dono da conta continua recebendo o aviso da tentativa.
+ */
+const MSG_CONTA_EXISTENTE = 'Já existe uma conta com este e-mail ou CPF. Entre com sua senha ou recupere o acesso.';
 const MSG_RECUPERAR = 'Se o e-mail tiver conta no NEXUS CLUB, enviamos as instruções para criar uma nova senha.';
 
 /** Senha: 8 a 72 caracteres (limite do bcrypt), com letra e número. */
@@ -151,7 +157,7 @@ export async function consumidorAuthRoutes(app: FastifyInstance): Promise<void> 
     if (existentes.length) {
       await avisarDonos();
       await auditar({ consumidorId: existentes[0].id, contexto: 'NEXUS CLUB: tentativa de cadastro com e-mail ou CPF já cadastrado (dono avisado)', ip: req.ip });
-      return reply.status(202).send({ message: MSG_CADASTRO });
+      return reply.status(409).send({ error: MSG_CONTA_EXISTENTE, codigo: 'CONTA_EXISTENTE' });
     }
 
     const tokenBruto = randomBytes(32).toString('hex');
@@ -170,7 +176,7 @@ export async function consumidorAuthRoutes(app: FastifyInstance): Promise<void> 
         return c;
       });
     } catch (e: any) {
-      if (e?.code === 'P2002') return reply.status(202).send({ message: MSG_CADASTRO }); // cadastro simultâneo com os mesmos dados
+      if (e?.code === 'P2002') return reply.status(409).send({ error: MSG_CONTA_EXISTENTE, codigo: 'CONTA_EXISTENTE' }); // cadastro simultâneo com os mesmos dados
       throw e;
     }
     const envio = await enviarEmailVerificacaoClube({ para: conta.email, nome: conta.nome, tokenBruto });
