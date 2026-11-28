@@ -5,7 +5,7 @@
 
 ## 1. Quem é responsável pelo tratamento
 
-O NEXUS é disponibilizado por [RAZÃO SOCIAL], CNPJ [CNPJ], com sede em [ENDEREÇO], contato [E-MAIL DE PRIVACIDADE]. O canal de privacidade/encarregado é [NOME OU IDENTIFICAÇÃO DO ENCARREGADO, SE APLICÁVEL] e pode ser contatado em [E-MAIL DO CANAL DE PRIVACIDADE].
+O NEXUS é disponibilizado por [RAZÃO SOCIAL], CNPJ 62.811.166/0001-45, com sede em [ENDEREÇO], contato [E-MAIL DE PRIVACIDADE]. O canal de privacidade/encarregado é [NOME OU IDENTIFICAÇÃO DO ENCARREGADO, SE APLICÁVEL] e pode ser contatado em [E-MAIL DO CANAL DE PRIVACIDADE].
 Os papéis de controlador e operador dependem da operação concreta. Em linhas gerais:
 - A Empresa Contratante ou Empresa Participante tende a ser controladora dos dados de seus consumidores, clientes, funcionários e contatos quando decide por que e como utilizar esses dados para suas próprias atividades, campanhas, vendas, benefícios e atendimento.
 - O NEXUS poderá atuar como operador quando hospedar, organizar, armazenar ou processar dados em nome da empresa e conforme suas instruções documentadas.

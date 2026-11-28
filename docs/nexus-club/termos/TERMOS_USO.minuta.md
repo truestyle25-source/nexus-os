@@ -5,7 +5,7 @@
 
 ## 1. Identificação do fornecedor
 
-O NEXUS OS é disponibilizado por [RAZÃO SOCIAL], pessoa jurídica de direito privado, inscrita no CNPJ sob nº [CNPJ], com sede em [ENDEREÇO COMPLETO], e-mail [E-MAIL DE CONTATO] e canal de suporte [CANAL/URL], doravante “NEXUS” ou “FORNECEDOR”.
+O NEXUS OS é disponibilizado por [RAZÃO SOCIAL], pessoa jurídica de direito privado, inscrita no CNPJ sob nº 62.811.166/0001-45, com sede em [ENDEREÇO COMPLETO], e-mail [E-MAIL DE CONTATO] e canal de suporte [CANAL/URL], doravante “NEXUS” ou “FORNECEDOR”.
 
 ## 2. Definições
 
