@@ -3,6 +3,11 @@
  *
  *   POST   /produtos/:id/imagem   { arquivo: { nome, base64 } }  → { foto: { miniatura, lista, detalhe } }
  *   DELETE /produtos/:id/imagem                                   → { removida: boolean }
+ *   GET    /produtos/foto-ia/uso                                  → { usadas, limite, configurada }
+ *   POST   /produtos/:id/imagem/ia  { detalhes? }                 → { imagem: { nome, base64 }, usadas, limite } (só prévia; nada é gravado)
+ *
+ * A prévia da IA é salva pelo mesmo POST /produtos/:id/imagem, com `ia: true`
+ * (a foto vai para a pasta `produtos-ia` e o app do cliente mostra "imagem ilustrativa").
  *
  * O arquivo vem em base64 dentro de JSON, o mesmo formato dos anexos de Compras,
  * Fornecedores e RH (sem plugin de multipart). Regras em `produto-foto.ts`.
@@ -16,7 +21,10 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { enviarObjeto, montaChave, removerObjeto, storageConfigurado } from '../../lib/storage.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { FOTO_TAMANHO_MAXIMO_BYTES, VALIDADE_LINK_FICHA_S, chavesDaFoto, linksDasFotos, processarFoto, validarArquivoFoto } from './produto-foto.js';
+import { VALIDADE_LINK_FICHA_S, chavesDaFoto, formatoPeloConteudo, linksDasFotos, processarFoto, validarArquivoFoto } from './produto-foto.js';
+import {
+  ENTIDADE_USO_IA, LIMITE_MENSAL_FOTOS_IA, PASTA_FOTO_IA, gerarImagemProduto, iaDeImagemConfigurada, modeloDeImagem, montarPromptFoto, umaPorVez, usoDoMes,
+} from './produto-foto-ia.js';
 
 /** Folga acima dos 5 MB (base64 ≈ +33%) para que 6–8 MB recebam a mensagem clara de tamanho, e não o 413 genérico. */
 const LIMITE_CORPO = 12 * 1024 * 1024;
@@ -38,7 +46,7 @@ export async function produtoFotoRoutes(app: FastifyInstance): Promise<void> {
   app.post('/produtos/:id/imagem', { preHandler: editar, bodyLimit: LIMITE_CORPO }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const empresaId = req.user.empresaId;
-    const d = z.object({ arquivo: z.object({ nome: z.string().trim().min(1).max(200), base64: z.string().min(1) }) }).parse(req.body);
+    const d = z.object({ arquivo: z.object({ nome: z.string().trim().min(1).max(200), base64: z.string().min(1) }), ia: z.boolean().optional() }).parse(req.body);
     const produto = await prisma.produto.findFirst({ where: { id, empresaId }, select: { id: true, imagemChave: true } });
     if (!produto) throw NaoEncontrado('Produto não encontrado nesta empresa.');
     if (!storageConfigurado()) throw new ErroDeNegocio('Armazenamento de arquivos não configurado. Use um link de imagem por enquanto.', 503);
@@ -47,7 +55,7 @@ export async function produtoFotoRoutes(app: FastifyInstance): Promise<void> {
     const formato = validarArquivoFoto(d.arquivo.nome, corpo);
     const tamanhos = await processarFoto(corpo, formato);
 
-    const base = montaChave(empresaId, 'produtos', 'webp');
+    const base = montaChave(empresaId, d.ia ? PASTA_FOTO_IA : 'produtos', 'webp');
     const chaves = chavesDaFoto(base);
     const enviadas: string[] = [];
     try {
@@ -72,11 +80,42 @@ export async function produtoFotoRoutes(app: FastifyInstance): Promise<void> {
     await registrarAuditoria({
       usuarioId: req.user.id, empresaId, acao: 'EDITAR', entidade: 'Produto', entidadeId: id,
       valorAnterior: { foto: produto.imagemChave ? 'enviada' : null },
-      valorNovo: { foto: produto.imagemChave ? 'trocada' : 'enviada', bytesOriginal: corpo.length, formatoOriginal: formato },
-      origem: 'MANUAL', ip: req.ip, contexto: 'Aba PDV (foto do produto)',
+      valorNovo: { foto: produto.imagemChave ? 'trocada' : 'enviada', bytesOriginal: corpo.length, formatoOriginal: formato, ...(d.ia ? { geradaPorIa: true } : {}) },
+      origem: d.ia ? 'IA' : 'MANUAL', ip: req.ip, contexto: d.ia ? 'Aba PDV (foto do produto gerada por IA)' : 'Aba PDV (foto do produto)',
     });
     const links = (await linksDasFotos(empresaId, [base], VALIDADE_LINK_FICHA_S)).get(base) ?? null;
     return reply.status(201).send({ foto: links });
+  });
+
+  app.get('/produtos/foto-ia/uso', { preHandler: editar }, async (req) => ({
+    usadas: await usoDoMes(req.user.empresaId), limite: LIMITE_MENSAL_FOTOS_IA, configurada: iaDeImagemConfigurada(),
+  }));
+
+  app.post('/produtos/:id/imagem/ia', { preHandler: editar }, async (req) => {
+    const { id } = req.params as { id: string };
+    const empresaId = req.user.empresaId;
+    const d = z.object({ detalhes: z.string().trim().max(300).optional() }).parse(req.body ?? {});
+    const produto = await prisma.produto.findFirst({
+      where: { id, empresaId },
+      select: { id: true, nome: true, marca: true, fabricante: true, descricao: true, descricaoResumida: true, peso: true, unidade: true, categoria: { select: { nome: true } } },
+    });
+    if (!produto) throw NaoEncontrado('Produto não encontrado nesta empresa.');
+    return umaPorVez(empresaId, async () => {
+      const usadas = await usoDoMes(empresaId);
+      if (usadas >= LIMITE_MENSAL_FOTOS_IA) {
+        throw new ErroDeNegocio(`Limite de ${LIMITE_MENSAL_FOTOS_IA} imagens por IA neste mês atingido. Renova no dia 1º. Enquanto isso, envie uma foto.`, 429);
+      }
+      const prompt = montarPromptFoto({ ...produto, categoria: produto.categoria?.nome }, d.detalhes);
+      const bruta = await gerarImagemProduto(prompt, req.log);
+      // Mesma limpeza da foto enviada (decodifica e regrava sem metadados); a prévia é o tamanho "detalhe".
+      const { detalhe } = await processarFoto(bruta, formatoPeloConteudo(bruta)!);
+      await registrarAuditoria({
+        usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: ENTIDADE_USO_IA, entidadeId: id,
+        valorNovo: { modelo: modeloDeImagem(), ...(d.detalhes ? { detalhes: d.detalhes } : {}) },
+        origem: 'IA', ip: req.ip, contexto: 'Aba PDV (foto do produto: prévia criada por IA)',
+      });
+      return { imagem: { nome: 'foto-ia.webp', base64: detalhe.toString('base64') }, usadas: usadas + 1, limite: LIMITE_MENSAL_FOTOS_IA };
+    });
   });
 
   app.delete('/produtos/:id/imagem', { preHandler: editar }, async (req) => {

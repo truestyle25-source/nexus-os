@@ -19,6 +19,7 @@ import { ErroDeNegocio, NaoEncontrado, Conflito } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { gerarPdf } from '../../lib/pdf.js';
 import { VALIDADE_LINK_FICHA_S, linksDasFotos } from './produto-foto.js';
+import { fotoGeradaPorIa } from './produto-foto-ia.js';
 import { garantirCatalogoPadrao } from './catalogo-produtos.service.js';
 import { codigoEmUsoPorOutroProduto, registrarHistoricoPrecos } from './produto-campos.js';
 import {
@@ -211,6 +212,7 @@ export async function produtoFichaRoutes(app: FastifyInstance): Promise<void> {
       // Foto enviada (links temporários). `produto.imagem` continua sendo só o link digitado.
       foto: produto.imagemChave ? fotos.get(produto.imagemChave) ?? null : null,
       temFotoEnviada: !!produto.imagemChave,
+      fotoGeradaPorIa: fotoGeradaPorIa(produto.imagemChave),
       regimeTributario: regime,
       categoriaCadeia: cadeia,
       estoque: {

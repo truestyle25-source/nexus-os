@@ -34,6 +34,8 @@ export interface Ficha {
   /** Foto enviada (links temporários assinados). `produto.imagem` é só o link digitado. */
   foto?: { miniatura: string; lista: string; detalhe: string } | null;
   temFotoEnviada?: boolean;
+  /** A foto guardada foi criada por IA (o app do cliente mostra "imagem ilustrativa"). */
+  fotoGeradaPorIa?: boolean;
   regimeTributario: Catalogos['regimeTributario'];
   categoriaCadeia: Array<{ id: Id; nome: string; nivel: number }>;
   estoque: { consolidado: { atual: number; reservado: number; comprometido: number; disponivel: number; valorTotal?: number }; filiais: SaldoFilial[] };
@@ -123,11 +125,15 @@ export function baixarBase64(nome: string, mime: string, base64: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
+export type UsoFotoIa = { usadas: number; limite: number; configurada: boolean };
+
 export const fichaApi = {
   catalogos: () => api.get<Catalogos>('/produtos/catalogos').then((r) => r.data),
   ficha: (id: Id) => api.get<Ficha>(`/produtos/${id}/ficha`).then((r) => r.data),
   salvar: (id: Id, dados: Record<string, unknown>) => api.put(`/produtos/${id}`, dados).then((r) => r.data),
-  enviarFoto: (id: Id, arquivo: { nome: string; base64: string }) => api.post<{ foto: Ficha['foto'] }>(`/produtos/${id}/imagem`, { arquivo }).then((r) => r.data),
+  enviarFoto: (id: Id, arquivo: { nome: string; base64: string }, ia?: boolean) => api.post<{ foto: Ficha['foto'] }>(`/produtos/${id}/imagem`, { arquivo, ...(ia ? { ia: true } : {}) }).then((r) => r.data),
+  usoFotoIa: () => api.get<UsoFotoIa>('/produtos/foto-ia/uso').then((r) => r.data),
+  gerarFotoIa: (id: Id, detalhes?: string) => api.post<{ imagem: { nome: string; base64: string }; usadas: number; limite: number }>(`/produtos/${id}/imagem/ia`, detalhes ? { detalhes } : {}).then((r) => r.data),
   removerFoto: (id: Id) => api.delete<{ removida: boolean }>(`/produtos/${id}/imagem`).then((r) => r.data),
   status: (id: Id, status: 'ATIVO' | 'INATIVO') => api.patch(`/produtos/${id}/status`, { status }).then((r) => r.data),
   fiscal: (id: Id, dados: Record<string, unknown>) => api.put<{ avisos: Array<{ campo: string; mensagem: string }> }>(`/produtos/${id}/fiscal`, dados).then((r) => r.data),

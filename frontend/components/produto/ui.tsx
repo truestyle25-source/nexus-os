@@ -91,9 +91,9 @@ export function Alternador({ rotulo, ligado, onChange, l = 3, desabilitado, ajud
   );
 }
 
-export function Botao({ children, onClick, primario, perigo, pequeno, desabilitado, tipo = 'button', titulo }: { children: ReactNode; onClick?: () => void; primario?: boolean; perigo?: boolean; pequeno?: boolean; desabilitado?: boolean; tipo?: 'button' | 'submit'; titulo?: string }) {
+export function Botao({ children, onClick, primario, perigo, ia, pequeno, desabilitado, tipo = 'button', titulo }: { children: ReactNode; onClick?: () => void; primario?: boolean; perigo?: boolean; ia?: boolean; pequeno?: boolean; desabilitado?: boolean; tipo?: 'button' | 'submit'; titulo?: string }) {
   return (
-    <button type={tipo} className={cx(s.botao, primario && s.botaoPrimario, perigo && s.botaoPerigo, pequeno && s.botaoPequeno)} onClick={onClick} disabled={desabilitado} title={titulo}>
+    <button type={tipo} className={cx(s.botao, primario && s.botaoPrimario, perigo && s.botaoPerigo, ia && s.botaoIa, pequeno && s.botaoPequeno)} onClick={onClick} disabled={desabilitado} title={titulo}>
       {children}
     </button>
   );

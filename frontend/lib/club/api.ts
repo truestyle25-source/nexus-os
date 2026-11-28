@@ -100,7 +100,7 @@ export const clubApi = {
 
 export interface PromocaoVitrine {
   id: string; tipo: 'TODOS' | 'MEMBROS'; titulo: string | null; descricao: string | null;
-  produto: { nome: string; unidade: string; foto: string | null };
+  produto: { nome: string; unidade: string; foto: string | null; /** Foto criada por IA: mostrar "imagem ilustrativa". */ ilustrativa?: boolean };
   de: number; por: number; desconto: number; fim: string; limitePorCliente: number | null; filiais: string[] | null;
 }
 export type Canal = 'WHATSAPP' | 'EMAIL' | 'APP';

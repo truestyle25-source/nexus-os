@@ -180,6 +180,7 @@
 .botao:disabled { opacity: 0.5; cursor: not-allowed; }
 .botaoPrimario { background: var(--nx-accent); border-color: var(--nx-accent); color: #fff; }
 .botaoPerigo { color: var(--nx-red); }
+.botaoIa { color: var(--nx-accent); border-color: color-mix(in srgb, var(--nx-accent) 40%, transparent); background: color-mix(in srgb, var(--nx-accent) 6%, transparent); }
 .botaoPequeno { height: 28px; padding: 0 var(--pf-3); font-size: 12px; }
 
 /* ---------------------------------------------------------------- métricas e selos */
@@ -247,6 +248,13 @@
 .fotoAcoes { display: flex; flex-wrap: wrap; gap: var(--pf-2); margin-top: var(--pf-1); }
 .fotoSoltar { border: 1px dashed color-mix(in srgb, var(--nx-accent) 45%, transparent); background: color-mix(in srgb, var(--nx-accent) 5%, transparent); color: var(--nx-accent); border-radius: var(--pf-raio); padding: var(--pf-2) var(--pf-3); font-size: 12px; line-height: 1.45; }
 .fotoSoltarAtivo { background: color-mix(in srgb, var(--nx-accent) 14%, transparent); border-style: solid; }
+.fotoSoltarErro { border-color: color-mix(in srgb, var(--nx-red) 45%, transparent); background: color-mix(in srgb, var(--nx-red) 6%, transparent); color: var(--nx-red); }
+.fotoPrevia { position: relative; }
+.fotoSeloIa { position: absolute; left: 6px; bottom: 6px; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: var(--nx-accent); color: #fff; }
+.fotoCarregando { background: linear-gradient(110deg, var(--nx-surface-2) 30%, color-mix(in srgb, var(--nx-accent) 14%, transparent) 50%, var(--nx-surface-2) 70%); background-size: 200% 100%; animation: fotoBrilho 1.4s linear infinite; }
+@keyframes fotoBrilho { to { background-position: -200% 0; } }
+.fotoCota { display: inline-flex; align-items: center; font-size: 11px; color: var(--nx-ink-3); background: var(--nx-surface-2); border: var(--pf-borda); border-radius: 6px; padding: 2px var(--pf-2); }
+@media (prefers-reduced-motion: reduce) { .fotoCarregando { animation: none; } }
 .fotoTamanhos { display: flex; flex-wrap: wrap; gap: var(--pf-2); }
 .fotoTamanhos span { font-size: 11px; color: var(--nx-ink-3); background: var(--nx-surface-2); border: var(--pf-borda); border-radius: 6px; padding: 2px var(--pf-2); }
 @media (max-width: 560px) {
