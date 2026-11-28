@@ -5,7 +5,7 @@
 
 ## 1. Identificação do fornecedor
 
-O NEXUS OS é disponibilizado por [RAZÃO SOCIAL], pessoa jurídica de direito privado, inscrita no CNPJ sob nº [CNPJ], com sede em [ENDEREÇO COMPLETO], e-mail [E-MAIL DE CONTATO] e canal de suporte [CANAL/URL], doravante “NEXUS” ou “FORNECEDOR”.
+O NEXUS OS é disponibilizado por NEXUS TECNOLOGIA E SISTEMAS LTDA., pessoa jurídica de direito privado, inscrita no CNPJ sob nº 62.811.166/0001-45, com sede em Rua Jacarandá, nº 301, bairro Leonor, Londrina – PR, e-mail truestyle.25@gmail.com e canal de suporte pelo mesmo e-mail ou WhatsApp (48) 9903-9443, doravante “NEXUS” ou “FORNECEDOR”.
 
 ## 2. Definições
 
@@ -24,7 +24,7 @@ A disponibilidade de cada módulo, recurso, integração, canal de atendimento o
 
 ## 4. Cadastro, contas e credenciais
 
-O cadastro deve conter informações verdadeiras, completas e atualizadas. O usuário é responsável por manter a confidencialidade de suas credenciais, não compartilhá-las indevidamente e comunicar imediatamente qualquer suspeita de acesso não autorizado pelo canal [CANAL DE SEGURANÇA].
+O cadastro deve conter informações verdadeiras, completas e atualizadas. O usuário é responsável por manter a confidencialidade de suas credenciais, não compartilhá-las indevidamente e comunicar imediatamente qualquer suspeita de acesso não autorizado pelo e-mail truestyle.25@gmail.com.
 A Empresa Contratante é responsável por indicar e administrar seus Usuários Empresariais, definir permissões compatíveis com suas funções e remover acessos quando deixarem de ser necessários. O FORNECEDOR poderá exigir confirmação de identidade, validação de e-mail, autenticação adicional ou outros controles proporcionais à segurança da conta.
 No NEXUS CLUB, uma mesma pessoa poderá, quando esse recurso estiver disponível, utilizar uma conta para acessar clubes de diferentes Empresas Participantes. A existência de uma conta única não significa que uma empresa terá acesso irrestrito aos dados mantidos por outra. A participação em cada clube, os pedidos, os benefícios e as comunicações comerciais deverão respeitar o contexto e as permissões de cada empresa.
 O CPF, quando solicitado, deverá ser informado apenas para finalidades apresentadas ao consumidor, como identificação da conta, prevenção a fraude, associação a benefícios ou processamento de pedidos. O CPF não deverá ser usado como senha. O usuário deverá proteger suas credenciais e evitar compartilhá-las.
@@ -58,7 +58,7 @@ Em regra, a Empresa Participante que anuncia e vende o produto ou serviço é a 
 O NEXUS atua como fornecedor da tecnologia de gestão e da interface utilizada pela empresa, e não se torna automaticamente vendedor, fabricante, transportador, entregador ou instituição de pagamento. Essa definição deverá ser revista se, em uma operação específica, o NEXUS assumir efetivamente uma dessas funções.
 Pagamentos poderão ser processados por provedores externos. Quando isso ocorrer, o tratamento dos dados de pagamento também estará sujeito aos termos e políticas do respectivo provedor. O NEXUS não deverá solicitar nem armazenar número completo de cartão, código de segurança ou credenciais bancárias, salvo se houver arquitetura e fundamento específicos, claramente informados e legalmente adequados.
 Frete, prazo, cobertura geográfica, disponibilidade de entregadores e rastreamento dependerão da empresa, da filial, do endereço, do parceiro de logística e das integrações habilitadas. O valor e as condições apresentados antes da confirmação do pedido deverão ser respeitados, salvo hipóteses legais de correção ou impossibilidade devidamente comunicada.
-Os direitos do consumidor previstos em lei, inclusive os relativos à informação, arrependimento quando aplicável, vícios, defeitos, cancelamento e reembolso, não são afastados por estes Termos. O canal inicial de atendimento do pedido será [CANAL DE ATENDIMENTO DA EMPRESA VENDEDORA], sem prejuízo dos direitos legais do consumidor.
+Os direitos do consumidor previstos em lei, inclusive os relativos à informação, arrependimento quando aplicável, vícios, defeitos, cancelamento e reembolso, não são afastados por estes Termos. O canal inicial de atendimento do pedido será o contato da empresa vendedora informado no clube, na oferta ou no pedido, sem prejuízo dos direitos legais do consumidor.
 
 ## 9. Clubes, benefícios e identificação no PDV
 
@@ -111,4 +111,4 @@ Estes Termos são regidos pelas leis da República Federativa do Brasil. Eventua
 
 ## 19. Contato e suporte
 
-Dúvidas sobre a Plataforma, contas, contratação ou estes Termos poderão ser encaminhadas para [E-MAIL DE SUPORTE], [WHATSAPP/TELEFONE] ou [ENDEREÇO/URL DE SUPORTE].
+Dúvidas sobre a Plataforma, contas, contratação ou estes Termos poderão ser encaminhadas para o e-mail truestyle.25@gmail.com ou pelo WhatsApp (48) 9903-9443.

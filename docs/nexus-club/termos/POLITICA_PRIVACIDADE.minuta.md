@@ -5,7 +5,7 @@
 
 ## 1. Quem é responsável pelo tratamento
 
-O NEXUS é disponibilizado por [RAZÃO SOCIAL], CNPJ [CNPJ], com sede em [ENDEREÇO], contato [E-MAIL DE PRIVACIDADE]. O canal de privacidade/encarregado é [NOME OU IDENTIFICAÇÃO DO ENCARREGADO, SE APLICÁVEL] e pode ser contatado em [E-MAIL DO CANAL DE PRIVACIDADE].
+O NEXUS é disponibilizado por NEXUS TECNOLOGIA E SISTEMAS LTDA., CNPJ 62.811.166/0001-45, com sede em Rua Jacarandá, nº 301, bairro Leonor, Londrina – PR, contato truestyle.25@gmail.com. O canal de privacidade é o “Canal de Privacidade do NEXUS” e pode ser contatado em truestyle.25@gmail.com.
 Os papéis de controlador e operador dependem da operação concreta. Em linhas gerais:
 - A Empresa Contratante ou Empresa Participante tende a ser controladora dos dados de seus consumidores, clientes, funcionários e contatos quando decide por que e como utilizar esses dados para suas próprias atividades, campanhas, vendas, benefícios e atendimento.
 - O NEXUS poderá atuar como operador quando hospedar, organizar, armazenar ou processar dados em nome da empresa e conforme suas instruções documentadas.
@@ -66,7 +66,7 @@ Os dados poderão ser compartilhados, estritamente na medida necessária e com s
 - provedores de mensageria, como WhatsApp ou e-mail, conforme a integração e as escolhas de comunicação do titular;
 - provedores de IA, quando o usuário acionar uma funcionalidade que dependa desses serviços;
 - autoridades públicas, órgãos reguladores ou terceiros, quando houver obrigação legal, ordem válida ou necessidade de exercício regular de direitos.
-A lista atualizada dos fornecedores e suboperadores relevantes, suas finalidades e países de tratamento deverá ficar disponível em [LINK PARA LISTA DE FORNECEDORES/SUBOPERADORES] ou ser fornecida mediante solicitação, conforme o modelo de contratação.
+A lista atualizada dos fornecedores e suboperadores relevantes, suas finalidades e países de tratamento está na seção “Fornecedores” ao final desta Política e pode ser pedida pelo Canal de Privacidade, conforme o modelo de contratação.
 
 ## 8. Transferência internacional
 
@@ -88,7 +88,7 @@ Em caso de incidente de segurança que possa acarretar risco ou dano relevante, 
 ## 11. Cookies, armazenamento local e tecnologias semelhantes
 
 A Plataforma poderá utilizar cookies, armazenamento local ou tecnologias semelhantes para manter sessões, proteger acessos, lembrar preferências, medir desempenho e, se habilitado, analisar uso ou personalizar conteúdo. O aviso de cookies deverá identificar as categorias utilizadas, suas finalidades, duração e fornecedores relevantes.
-Cookies estritamente necessários poderão ser utilizados para o funcionamento e a segurança do serviço. Cookies de análise, publicidade ou outras finalidades não essenciais deverão ser tratados conforme a legislação e as orientações da ANPD, com mecanismo adequado de escolha quando necessário. O usuário poderá alterar as preferências pelo [PAINEL DE PREFERÊNCIAS DE COOKIES], se disponível, e também gerenciar cookies no navegador, ciente de que o bloqueio de cookies essenciais poderá afetar funcionalidades.
+Cookies estritamente necessários poderão ser utilizados para o funcionamento e a segurança do serviço. Cookies de análise, publicidade ou outras finalidades não essenciais deverão ser tratados conforme a legislação e as orientações da ANPD, com mecanismo adequado de escolha quando necessário. Hoje a Plataforma usa apenas um cookie estritamente necessário (indicação de sessão) e não usa cookies de análise ou de publicidade. O usuário pode gerenciar cookies no navegador, ciente de que o bloqueio de cookies essenciais poderá afetar funcionalidades.
 
 ## 12. Marketing e preferências de comunicação
 
@@ -111,7 +111,7 @@ Nos termos da LGPD, o titular poderá solicitar, em relação aos tratamentos so
 - informação sobre entidades públicas e privadas com as quais houve uso compartilhado;
 - informação sobre a possibilidade de não fornecer consentimento e sobre as consequências da negativa;
 - revogação do consentimento, oposição nos casos legais e revisão de decisões tomadas unicamente com base em tratamento automatizado, quando aplicável.
-Os pedidos poderão ser enviados para [E-MAIL DE PRIVACIDADE] ou pelo [FORMULÁRIO/CANAL DE PRIVACIDADE]. Para localizar os dados e evitar acesso indevido, poderá ser solicitada comprovação proporcional de identidade. Se o pedido disser respeito aos dados tratados por uma Empresa Participante, o NEXUS poderá encaminhá-lo ao controlador responsável ou orientar o titular a contatar a empresa. O atendimento observará os prazos legais e regulamentares.
+Os pedidos poderão ser enviados para truestyle.25@gmail.com ou feitos no próprio NEXUS CLUB, em Minha conta → Meus dados (baixar meus dados e excluir a conta). Para localizar os dados e evitar acesso indevido, poderá ser solicitada comprovação proporcional de identidade. Se o pedido disser respeito aos dados tratados por uma Empresa Participante, o NEXUS poderá encaminhá-lo ao controlador responsável ou orientar o titular a contatar a empresa. O atendimento observará os prazos legais e regulamentares.
 
 ## 15. Dados de crianças e adolescentes
 
@@ -119,8 +119,20 @@ A definição de idade mínima e do fluxo de participação de crianças e adole
 
 ## 16. Alterações da Política
 
-Esta Política poderá ser atualizada para refletir mudanças de funcionalidades, fornecedores, operações de tratamento ou legislação. A versão vigente ficará disponível em [URL DA POLÍTICA]. Alterações relevantes serão comunicadas de forma adequada e, quando necessário, será solicitado novo consentimento ou aceite.
+Esta Política poderá ser atualizada para refletir mudanças de funcionalidades, fornecedores, operações de tratamento ou legislação. A versão vigente fica disponível no NEXUS CLUB, na tela de cadastro e sempre que houver nova versão para aceitar. Alterações relevantes serão comunicadas de forma adequada e, quando necessário, será solicitado novo consentimento ou aceite.
 
 ## 17. Contato sobre privacidade
 
-Para exercer direitos, esclarecer dúvidas ou apresentar reclamações sobre privacidade e proteção de dados, utilize: [NOME/IDENTIFICAÇÃO DO ENCARREGADO OU CANAL], [E-MAIL], [ENDEREÇO OU FORMULÁRIO]. O titular também poderá recorrer à Autoridade Nacional de Proteção de Dados (ANPD), conforme os procedimentos oficiais.
+Para exercer direitos, esclarecer dúvidas ou apresentar reclamações sobre privacidade e proteção de dados, utilize o Canal de Privacidade do NEXUS: truestyle.25@gmail.com ou correspondência para Rua Jacarandá, nº 301, bairro Leonor, Londrina – PR. O titular também poderá recorrer à Autoridade Nacional de Proteção de Dados (ANPD), conforme os procedimentos oficiais.
+
+## Fornecedores
+
+Fornecedores de tecnologia usados hoje pela Plataforma, a finalidade e onde os dados são tratados:
+
+- Supabase (banco de dados e armazenamento de arquivos) — servidores da Amazon Web Services nos Estados Unidos (Virgínia).
+- Render (servidor da aplicação) e Vercel (site) — hospedagem da Plataforma.
+- Resend — envio de e-mails (confirmação de conta, nova senha, avisos).
+- Google (Gemini) — recursos de inteligência artificial, quando o usuário os aciona.
+- Meta (WhatsApp Business) — mensagens pelo WhatsApp, quando a empresa conecta e a pessoa autoriza.
+- Asaas e Mercado Pago — cobranças, quando a empresa conecta.
+- Mercado Livre, Shopee e WooCommerce — integração de vendas, quando a empresa conecta.
