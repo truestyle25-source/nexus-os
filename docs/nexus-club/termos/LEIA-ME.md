@@ -1,7 +1,8 @@
 # Termos de Uso e Política de Privacidade — NEXUS CLUB
 
-> **Situação: MINUTA (versão 0.1, 27/11/2026). NÃO está publicada e não pode ser publicada como está.**
-> O cadastro de clientes do NEXUS CLUB só abre depois que as duas versões finais forem publicadas.
+> **Situação (28/11/2026):** textos finais `TERMOS_USO.md` e `POLITICA_PRIVACIDADE.md`, com os dados da
+> NEXUS TECNOLOGIA E SISTEMAS LTDA. (CNPJ 62.811.166/0001-45), revisados e aprovados pelo advogado do responsável.
+> As minutas (`*.minuta.md`) ficam como histórico. Publicar substitui a versão provisória e pede novo aceite.
 
 ## Arquivos
 | Arquivo | O que é |
