@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  AlertTriangle, ArrowLeft, Bot, Boxes, CheckCircle2, Copy, CreditCard, Eye, FileCode2,
+  AlertTriangle, ArrowLeft, Boxes, CheckCircle2, Copy, CreditCard, Eye, FileCode2,
   Globe, KeyRound, Landmark, Lock, Mail, MinusCircle, Package, Percent, Printer, QrCode,
   Receipt, Scale, Search, Server, ShieldCheck, ShoppingBag, ShoppingCart, Smartphone,
-  MessageCircle, Settings2, Sparkles, Store, Trash2, Truck, Users, Webhook, Wifi,
+  MessageCircle, Settings2, Store, Trash2, Truck, Users, Webhook, Wifi, Zap,
 } from 'lucide-react';
 import api, { getToken } from '@/lib/api';
 import MercadoLivreDadosModal from '@/components/MercadoLivreDadosModal';
@@ -176,10 +176,9 @@ const VENDORS: Vendor[] = [
   { id: 'pontotel', nome: 'Pontotel', descricao: 'Sincroniza batidas direto para o módulo de Ponto.', categoria: 'time', icone: Users, meta: 'API oficial', badge: 'RH/Ponto', match: (i) => /pontotel/i.test(i.nome), destino: '/ponto' },
   { id: 'solides', nome: 'Sólides', descricao: 'Apontações e batidas tratadas no RH do NEXUS.', categoria: 'time', icone: Users, meta: 'API oficial', badge: 'RH/Ponto', match: (i) => /s[oó]lides/i.test(i.nome), destino: '/rh' },
   // ---- Inteligência ----
-  { id: 'gemini', nome: 'Google Gemini', descricao: 'Motor de IA oficial do NEXUS: relatórios, cadastros e Command Center.', categoria: 'inteligencia', icone: Sparkles, meta: 'GEMINI_API_KEY • somente no backend', match: (i) => i.categoria === 'IA_GEMINI' },
-  { id: 'openai', nome: 'OpenAI', descricao: 'Modelo alternativo para geração de relatórios.', categoria: 'inteligencia', icone: Bot, meta: 'OPENAI_API_KEY' },
-  { id: 'claude', nome: 'Claude', descricao: 'Segundo modelo de linguagem para análise de dados.', categoria: 'inteligencia', icone: Bot, meta: 'ANTHROPIC_API_KEY' },
-  { id: 'vision', nome: 'NEXUS Vision', descricao: 'Leitura de documentos e notas fiscais por visão computacional.', categoria: 'inteligencia', icone: Eye, meta: 'Módulo NEXUS' },
+  // Cartão único da IA (mockup aprovado 11-nexus-ai-card-v2, versão B). O motor real é o Google Gemini
+  // (chave GEMINI_API_KEY no servidor); OpenAI, Claude e o cartão separado de visão saíram por não terem integração.
+  { id: 'gemini', nome: 'NEXUS AI', descricao: 'Assistente inteligente para otimizar o ecossistema do seu aplicativo.', categoria: 'inteligencia', icone: Zap, meta: 'motor: Google Gemini • chave somente no servidor', match: (i) => i.categoria === 'IA_GEMINI' },
   // ---- Hardware ----
   { id: 'balanca', nome: 'Balança', descricao: 'Toledo, Filizola ou Urano lidas via porta COM/USB serial.', categoria: 'hardware', icone: Scale, meta: 'COM/USB serial • requer NEXUS Bridge', badge: 'NOVO' },
   { id: 'coletores', nome: 'Coletores Zebra/Honeywell', descricao: 'Modo offline com fila que sincroniza quando o sinal volta.', categoria: 'hardware', icone: Smartphone, meta: 'Android • fila offline' },
@@ -721,31 +720,38 @@ export default function CentralIntegracoes() {
               </h2>
               <p className="mt-1.5 text-[13px] text-[var(--nx-ink-3)]">{secao.descricao}</p>
 
-              {/* Gemini conectado ganha o pill verde de destaque da spec. */}
+              {/* NEXUS AI (motor Gemini) conectada ganha o pill verde de destaque da spec. */}
               {secao.id === 'inteligencia' && geminiConectado && (
                 <span className="mt-3 inline-flex items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--nx-green)_10%,transparent)] border border-[color-mix(in_srgb,var(--nx-green)_20%,var(--nx-border))] px-3 py-1.5 text-[11px] font-medium text-[var(--nx-green)]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-green)] animate-pulse" />
-                  IA GEMINI CONECTADO
+                  NEXUS AI CONECTADA
                 </span>
               )}
 
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                 {daSecao.map(({ vendor, provedor, status, contaCentral, ultimaSincronizacao, nomeReal, configuradoAmbiente }) => {
                   const Icone = vendor.icone;
+                  const ehIa = vendor.id === 'gemini';
                   const corStatus =
                     status === 'CONECTADO' ? 'var(--nx-green)' : status === 'ERRO' || status === 'EXPIRADO' ? 'var(--nx-amber)' : 'var(--nx-ink-3)';
                   return (
                     <article
                       key={vendor.id}
-                      className="flex flex-col gap-3 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-border)] p-4 transition-colors hover:border-[var(--nx-border-strong)]"
+                      className={`flex flex-col gap-3 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-border)] p-4 transition-colors hover:border-[var(--nx-border-strong)] ${ehIa ? 'sm:col-span-2' : ''}`}
                     >
                       <div className="flex items-start gap-3">
-                        <div className="h-10 w-10 shrink-0 rounded-[12px] bg-[var(--nx-surface-2)] border border-[var(--nx-border)] flex items-center justify-center">
-                          <Icone className="w-[18px] h-[18px] text-[var(--nx-ink-2)]" />
-                        </div>
+                        {ehIa ? (
+                          <div className="h-14 w-14 shrink-0 rounded-[16px] bg-gradient-to-br from-[#8b5cf6] to-[#6d28d9] shadow-[0_8px_20px_rgba(124,58,237,0.35)] flex items-center justify-center">
+                            <Icone className="w-7 h-7 text-white" />
+                          </div>
+                        ) : (
+                          <div className="h-10 w-10 shrink-0 rounded-[12px] bg-[var(--nx-surface-2)] border border-[var(--nx-border)] flex items-center justify-center">
+                            <Icone className="w-[18px] h-[18px] text-[var(--nx-ink-2)]" />
+                          </div>
+                        )}
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="text-[12px] font-bold uppercase tracking-[0.12em] text-[var(--nx-ink)]">
+                            <h3 className={`${ehIa ? 'text-[14px] tracking-[0.16em]' : 'text-[12px] tracking-[0.12em]'} font-bold uppercase text-[var(--nx-ink)]`}>
                               {vendor.nome}
                             </h3>
                             {vendor.badge && (
@@ -754,7 +760,13 @@ export default function CentralIntegracoes() {
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 text-[12px] text-[var(--nx-ink-2)] line-clamp-2">{vendor.descricao}</p>
+                          <p className={`mt-1 ${ehIa ? 'text-[13px]' : 'text-[12px] line-clamp-2'} text-[var(--nx-ink-2)]`}>{vendor.descricao}</p>
+                          {ehIa && (
+                            <p className="mt-2 inline-flex items-start gap-2 rounded-[10px] border border-[color-mix(in_srgb,var(--nx-accent)_25%,var(--nx-border))] bg-[color-mix(in_srgb,var(--nx-accent)_7%,transparent)] px-2.5 py-1.5 text-[12px] text-[var(--nx-ink-2)]">
+                              <Eye className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--nx-accent)]" aria-hidden="true" />
+                              <span><b className="text-[var(--nx-accent)]">NEXUS Vision</b> · Sua inteligência conectada. Seu negócio à frente. Decisões mais inteligentes, resultados extraordinários.</span>
+                            </p>
+                          )}
                         </div>
                         {/* Mercado Livre e Shopee: a janela de configuração (autorização, sincronização e histórico) abre pela engrenagem. */}
                         {(vendor.id === 'mercadolivre' || vendor.id === 'shopee') && (
@@ -776,6 +788,13 @@ export default function CentralIntegracoes() {
 
                       <div className="mt-auto flex items-center justify-between gap-3 pt-1 border-t border-[color-mix(in_srgb,var(--nx-border)_60%,transparent)]">
                         <div className="min-w-0">
+                          {ehIa ? (
+                            // Selo da NEXUS AI: verde só com teste real aprovado nas últimas 24 h (status vem do servidor).
+                            <span className="inline-flex items-center gap-2 text-[12px] font-bold" style={{ color: status === 'CONECTADO' ? 'var(--nx-green)' : status === 'ERRO' ? 'var(--nx-red)' : 'var(--nx-ink-3)' }}>
+                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: status === 'CONECTADO' ? 'var(--nx-green)' : status === 'ERRO' ? 'var(--nx-red)' : 'var(--nx-ink-3)' }} />
+                              {status === 'CONECTADO' ? 'ATIVO E CONFIGURADO' : status === 'ERRO' ? 'ERRO NA CONEXÃO' : status === 'CREDENCIAIS_SALVAS' ? 'CHAVE SALVA · TESTE PENDENTE' : STATUS_LABEL[status]}
+                            </span>
+                          ) : (
                           <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--nx-ink-2)]">
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${status === 'CONECTADO' ? 'bg-[var(--nx-green)] animate-pulse' : ''}`}
@@ -783,7 +802,8 @@ export default function CentralIntegracoes() {
                             />
                             {STATUS_LABEL[status]}
                           </span>
-                          <p className={`mt-1 text-[10px] truncate ${(vendor.id === 'mercadolivre' || vendor.id === 'shopee') && configuradoAmbiente === false ? 'text-[var(--nx-amber)]' : 'text-[var(--nx-ink-3)]'}`}>
+                          )}
+                          {!ehIa && <p className={`mt-1 text-[10px] truncate ${(vendor.id === 'mercadolivre' || vendor.id === 'shopee') && configuradoAmbiente === false ? 'text-[var(--nx-amber)]' : 'text-[var(--nx-ink-3)]'}`}>
                             {ultimaSincronizacao
                               ? `sync ${formatDateTime(ultimaSincronizacao)}`
                               : status === 'CONECTADO'
@@ -797,7 +817,7 @@ export default function CentralIntegracoes() {
                                   : vendor.id === 'shopee'
                                     ? configuradoAmbiente === false ? 'aguardando credenciais do app no servidor' : 'pronto para autorizar uma loja'
                                     : 'sem sincronização'}
-                          </p>
+                          </p>}
                         </div>
                         {/*
                           Botão de ação — só aparece quando existe um CAMINHO
@@ -908,7 +928,7 @@ export default function CentralIntegracoes() {
                             title="Testa a chave configurada no servidor com uma leitura real"
                             className="h-8 px-3 shrink-0 rounded-[10px] border border-[var(--nx-border)] text-[var(--nx-ink-2)] text-[12px] font-medium hover:border-[var(--nx-border-strong)] transition-colors disabled:opacity-40 inline-flex items-center"
                           >
-                            {testandoServidor === vendor.id ? 'Testando…' : 'Testar'}
+                            {testandoServidor === vendor.id ? 'Testando…' : vendor.id === 'gemini' ? 'TESTAR CONEXÃO' : 'Testar'}
                           </button>
                         ) : provedor?.disponibilidade === 'CREDENCIAIS' ? (
                           <button
