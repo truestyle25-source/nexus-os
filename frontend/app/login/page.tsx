@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api, API_URL, saveToken, clearToken } from '@/lib/api';
 import { useRouter } from 'next/navigation';
+import LoginCrew from '@/components/login/LoginCrew';
 import { LoginCliente } from '@/components/club/LoginCliente';
 import { clubApi } from '@/lib/club/api';
 
@@ -29,6 +30,8 @@ const [apiUrl, setApiUrl] = useState('');
 const [editingApi, setEditingApi] = useState(false);
 const [loading, setLoading] = useState(false);
 const [error, setError] = useState('');
+const [reacao, setReacao] = useState<{ tipo: 'ok' | 'erro'; n: number } | null>(null);
+const reagir = (tipo: 'ok' | 'erro') => setReacao(r => ({ tipo, n: (r?.n ?? 0) + 1 }));
 
 // Carrega a URL da API somente depois que o componente monta no navegador.
 useEffect(() => {
@@ -97,8 +100,10 @@ try {
     JSON.stringify(usuarioLogin)
   );
 
+  reagir('ok');
   router.push('/');
 } catch (err: any) {
+  reagir('erro');
   setError(
     err?.message || 'Não foi possível concluir a operação.'
   );
@@ -149,8 +154,10 @@ try {
     JSON.stringify(usuarioCadastro)
   );
 
+  reagir('ok');
   router.push('/');
 } catch (err: any) {
+  reagir('erro');
   setError(
     err?.message || 'Não foi possível concluir a operação.'
   );
@@ -160,7 +167,7 @@ try {
 
 };
 
-return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-center justify-start px-4 py-8 md:py-12 relative overflow-hidden selection:bg-[#7C3AED]/30">
+return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-center justify-center px-4 py-8 md:py-12 relative overflow-hidden selection:bg-[#7C3AED]/30">
 
   {/* glows de fundo */}
   <div className="pointer-events-none absolute inset-0">
@@ -181,8 +188,10 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
     />
   </div>
 
+  <div className="relative z-10 w-full max-w-[980px] grid grid-cols-1 items-center min-[860px]:grid-cols-[1.05fr_1fr] min-[860px]:gap-10">
+  <div>
   {/* header */}
-  <header className="relative z-10 w-full flex flex-col items-center gap-3 mb-8 md:mb-10">
+  <header className="relative z-10 w-full flex flex-col items-center gap-3 mb-1">
     <div className="flex items-center gap-3">
       <div className="w-9 h-9 rounded-[10px] bg-[#7C3AED] flex items-center justify-center shadow-[0_0_20px_rgba(124,92,255,0.5)]">
         <svg
@@ -216,8 +225,11 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
 
   </header>
 
+  <LoginCrew senhaVisivel={showSenha} reacao={reacao} />
+  </div>
+
   {/* card principal */}
-  <main className="relative z-10 w-full max-w-[480px]">
+  <main className="relative z-10 w-full max-w-[480px] mx-auto">
     <div className="w-full rounded-[32px] bg-[#1A1A2E] border border-[#2A2A3E] shadow-[0_20px_60px_rgba(0,0,0,0.6),0_0_0_1px_rgba(42,42,62,0.5)_inset] overflow-hidden">
 
       {/* tabs */}
@@ -309,6 +321,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
                 <input
                   value={email}
                   onChange={e => setEmail(e.target.value)}
+                  data-crew="email"
                   type="email"
                   required
                   placeholder="seu@email.com"
@@ -344,6 +357,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
                 <input
                   value={senha}
                   onChange={e => setSenha(e.target.value)}
+                  data-crew="senha"
                   type={showSenha ? 'text' : 'password'}
                   required
                   placeholder="••••••••"
@@ -352,6 +366,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
 
                 <button
                   type="button"
+                  onMouseDown={e => e.preventDefault()}
                   onClick={() => setShowSenha(!showSenha)}
                   className="pr-4 pl-2 text-[#5A5A78] hover:text-[#8B8BA7] transition-colors"
                 >
@@ -641,6 +656,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
                       email: e.target.value
                     })
                   }
+                  data-crew="email"
                   placeholder="contato@suaempresa.com"
                   type="email"
                   required
@@ -681,6 +697,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
                       senha: e.target.value
                     })
                   }
+                  data-crew="senha"
                   placeholder="Mínimo de 8 caracteres"
                   type={showSenha ? 'text' : 'password'}
                   required
@@ -689,6 +706,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
 
                 <button
                   type="button"
+                  onMouseDown={e => e.preventDefault()}
                   onClick={() => setShowSenha(!showSenha)}
                   className="pr-4 pl-2 text-[#5A5A78] hover:text-[#8B8BA7]"
                 >
@@ -804,6 +822,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
       )}
     </div>
   </main>
+  </div>
 
   <div className="mt-8 flex justify-center relative z-10">
     <div className="h-px w-24 bg-gradient-to-r from-transparent via-[#2A2A3E] to-transparent" />
