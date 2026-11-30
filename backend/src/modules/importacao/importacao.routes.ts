@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
+import { condicaoPeriodoVenda, lerLimite, PeriodoInvalido } from '../../lib/periodo-relatorio.js';
+import { fusoDaEmpresa, totaisVendas } from '../relatorios/relatorios.service.js';
+import { filialDoUsuario, filtroDeFilial, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
 
 export async function importacaoRoutes(app: FastifyInstance) {
   // Seção 30 Importação Inteligente - 11 passos
@@ -136,23 +139,45 @@ export async function importacaoRoutes(app: FastifyInstance) {
   });
 
   // Seção 33 Relatórios
-  app.get('/relatorios/vendas', { preHandler: [(app as any).authenticate, await permissaoMiddleware('relatorios', 'visualizar')] }, async (req:any) => {
+  app.get('/relatorios/vendas', { preHandler: [(app as any).authenticate, await permissaoMiddleware('relatorios', 'visualizar')] }, async (req:any, reply:any) => {
     const { dataInicio, dataFim, filialId, setorId, funcionarioId, produtoId, clienteId } = req.query as any;
-    const where:any = { empresaId: req.user.empresaId };
-    if (dataInicio && dataFim) where.createdAt = { gte: new Date(dataInicio), lte: new Date(dataFim) };
-    if (filialId) where.filialId = filialId;
+    // P5 — regra única de período (lib/periodo-relatorio): data sem hora é o
+    // dia operacional inteiro (antes `dataFim` virava 00:00 UTC e o dia ficava
+    // de fora; só `dataInicio` era ignorado). Data inválida → 400.
+    let periodo;
+    try {
+      periodo = { de: lerLimite(dataInicio, 'dataInicio'), ate: lerLimite(dataFim, 'dataFim') };
+    } catch (e) {
+      if (e instanceof PeriodoInvalido) return reply.status(400).send({ error: e.message });
+      throw e;
+    }
+    const empresaId = req.user.empresaId;
+    const cond = condicaoPeriodoVenda(periodo, periodo.de || periodo.ate ? await fusoDaEmpresa(empresaId) : null);
+    const where:any = { empresaId };
+    if (cond) where.AND = [cond];
+    // Escopo de filial (P3): limitado vê só a sua filial; pedir outra → 403.
+    const filialEfetiva = filtroDeFilial(await filialDoUsuario(req.user.id, empresaId, GESTAO_RELATORIOS), filialId);
+    if (filialEfetiva) where.filialId = filialEfetiva;
     if (setorId) where.setorId = setorId;
     if (funcionarioId) where.funcionarioId = funcionarioId;
     if (clienteId) where.clienteId = clienteId;
     if (produtoId) where.itens = { some: { produtoId } };
+    // A lista mostra todas as vendas (com o status de cada uma), até 500.
     const vendas = await prisma.venda.findMany({ where, include: { itens: { include: { } }, cliente: true }, orderBy: { createdAt: 'desc' }, take: 500 });
-    // O `take: 500` recorta sem avisar: `faturamento` abaixo soma só as 500 mais
-    // recentes. Sem expor o total do período, o chamador não tem como saber se
-    // está vendo o período inteiro — e trataria o recorte como faturamento total.
     const totalNoPeriodo = await prisma.venda.count({ where });
     const truncado = totalNoPeriodo > vendas.length;
-    const faturamento = vendas.reduce((s,v)=>s+Number(v.total),0);
-    return { vendas, total: vendas.length, totalNoPeriodo, truncado, faturamento, filtros: { dataInicio, dataFim, filialId, setorId, funcionarioId, produtoId, clienteId }, exportavel: true, secao: '33 Relatórios com filtros' };
+    // Faturamento: só FINALIZADAS, do período INTEIRO (somado no banco), em
+    // centavos. Antes somava a fatia de 500 da lista, com canceladas dentro.
+    const t = await totaisVendas(where);
+    return {
+      vendas, total: vendas.length, totalNoPeriodo, truncado,
+      faturamento: t.faturamento,
+      quantidadeFinalizadas: t.quantidade,
+      ticketMedio: t.ticketMedio,
+      canceladas: t.canceladas,
+      regra: 'Faturamento, ticket e quantidade contam só vendas FINALIZADAS do período inteiro; canceladas, estornadas e devolvidas vêm em "canceladas". Data sem hora = dia operacional inteiro da filial.',
+      filtros: { dataInicio, dataFim, filialId, setorId, funcionarioId, produtoId, clienteId }, exportavel: true, secao: '33 Relatórios com filtros',
+    };
   });
 
   // Seção 36 API Pública + 35 Central Integrações

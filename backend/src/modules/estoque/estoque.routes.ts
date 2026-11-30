@@ -6,6 +6,7 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
+import { filialDoUsuario, exigirFilialPermitida, filtroDeFilial, GESTAO_ESTOQUE } from '../../lib/escopo-filial.js';
 import { aplicarMovimento, transferirEstoque } from './estoque.service.js';
 import { calcularGiroPorProduto, gerarSnapshotDoDia } from './estoque-indicadores.service.js';
 
@@ -36,7 +37,9 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
       // os campos de dinheiro não são lidos do banco.
       const podeVerCusto = await temPermissao(req.user.id, 'custos', 'visualizar');
 
-      const where: Prisma.EstoqueWhereInput = { empresaId: req.user.empresaId, ...(query.filialId ? { filialId: query.filialId } : {}) };
+      // P3 — usuário limitado à filial só vê o estoque da própria filial.
+      const filialConsultada = filtroDeFilial(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE), query.filialId);
+      const where: Prisma.EstoqueWhereInput = { empresaId: req.user.empresaId, ...(filialConsultada ? { filialId: filialConsultada } : {}) };
 
       // `select` explícito em vez de `include`: é o que permite desligar
       // `custo`/`precoVenda`/`valorTotal` por permissão. A tela mostra
@@ -100,7 +103,7 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
       // quando disponível; cai para aproximação por produto quando o
       // histórico de snapshots daquele produto ainda é curto demais
       // (ver estoque-indicadores.service.ts e DEBITO-TECNICO.md item 8).
-      const giroPorProduto = await calcularGiroPorProduto(req.user.empresaId, { filialId: query.filialId, diasPeriodo: query.diasGiro });
+      const giroPorProduto = await calcularGiroPorProduto(req.user.empresaId, { filialId: filialConsultada, diasPeriodo: query.diasGiro });
 
       // Lista de filiais da empresa, INDEPENDENTE de ter estoque.
       //
@@ -158,6 +161,8 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
           }
         })
         .parse(req.body);
+      // P3 — usuário limitado à filial só movimenta o estoque da própria filial.
+      exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE), data.filialId);
 
       const result = await prisma.$transaction((tx: Prisma.TransactionClient) =>
         aplicarMovimento(tx, {
@@ -213,6 +218,8 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
       if (data.permitirNegativo && !(await temPermissao(req.user.id, 'estoque', 'administrar'))) {
         throw new ErroDeNegocio('Transferir deixando estoque negativo exige a permissão estoque.administrar.', 403);
       }
+      // P3 — usuário limitado à filial só ENVIA da própria filial (o destino pode ser outra).
+      exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE), data.filialOrigemId);
 
       const result = await prisma.$transaction((tx: Prisma.TransactionClient) =>
         transferirEstoque(tx, {
@@ -258,9 +265,11 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
           skip: z.coerce.number().int().min(0).default(0),
         })
         .parse(req.query);
+      // P3 — usuário limitado à filial só vê as movimentações da própria filial.
+      const filialConsultada = filtroDeFilial(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE), query.filialId);
       const where: Prisma.EstoqueMovimentacaoWhereInput = {
         empresaId: req.user.empresaId,
-        ...(query.filialId ? { filialId: query.filialId } : {}),
+        ...(filialConsultada ? { filialId: filialConsultada } : {}),
         ...(query.produtoId ? { produtoId: query.produtoId } : {}),
         ...(query.tipo ? { tipo: query.tipo } : {}),
       };

@@ -1,4 +1,5 @@
-import type { Prisma, StatusIdempotencia } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { StatusIdempotencia } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { ErroDeNegocio } from './erros.js';
 
@@ -61,8 +62,61 @@ export async function reconciliarProcessandoPresa(registro: {
   }
   if (Date.now() - registro.updatedAt.getTime() < TTL_PROCESSANDO_MS) return null;
   // TTL expirado sem venda: libera reprocessamento com a MESMA chave.
-  await prisma.idempotencyKey.update({ where: { id: registro.id }, data: { updatedAt: new Date() } });
+  // P2 — a retomada é condicional (compara o updatedAt lido): dois reenvios
+  // simultâneos da mesma chave não podem retomar os dois; só um vence e o
+  // outro recebe "já está sendo processada".
+  const retomada = await prisma.idempotencyKey.updateMany({
+    where: { id: registro.id, status: 'PROCESSANDO', updatedAt: registro.updatedAt },
+    data: { updatedAt: new Date() },
+  });
+  if (retomada.count !== 1) throw new IdempotencyEmUso();
   return { duplicada: false, id: registro.id, status: 'PROCESSANDO' };
+}
+
+/**
+ * P2 — chave REJEITADA com status 5xx (ou sem status) não é desfecho definitivo:
+ * foi gravada por versões anteriores, que congelavam falhas internas ou
+ * passageiras com a mensagem interna do servidor. Ela é tratada como
+ * reprocessável e o corpo gravado NUNCA é devolvido.
+ */
+export function ehRejeicaoNaoDefinitiva(registro: { status: StatusIdempotencia; responseStatus: number | null }): boolean {
+  return registro.status === 'REJEITADA' && (registro.responseStatus == null || registro.responseStatus >= 500);
+}
+
+async function reabrirRejeicaoNaoDefinitiva(registro: {
+  id: string; key: string; empresaId: string; updatedAt: Date; vendaId: string | null;
+}): Promise<IdemResult> {
+  const venda = registro.vendaId
+    ? await prisma.venda.findFirst({ where: { id: registro.vendaId, empresaId: registro.empresaId }, select: { id: true } })
+    : await prisma.venda.findFirst({ where: { empresaId: registro.empresaId, idempotencyKey: registro.key }, select: { id: true } });
+  if (venda) {
+    const concluida = await prisma.idempotencyKey.update({
+      where: { id: registro.id },
+      data: { status: 'CONFIRMADA', vendaId: venda.id, responseStatus: 201, responseBody: Prisma.DbNull },
+    });
+    return { duplicada: true, id: concluida.id, status: concluida.status, responseStatus: concluida.responseStatus, responseBody: null };
+  }
+  // Condicional: só um reenvio simultâneo reabre a chave.
+  const reaberta = await prisma.idempotencyKey.updateMany({
+    where: { id: registro.id, status: 'REJEITADA', updatedAt: registro.updatedAt },
+    data: { status: 'PROCESSANDO', responseStatus: null, responseBody: Prisma.DbNull, updatedAt: new Date() },
+  });
+  if (reaberta.count !== 1) throw new IdempotencyEmUso();
+  return { duplicada: false, id: registro.id, status: 'PROCESSANDO' };
+}
+
+/** Desfecho de uma chave já existente (caminho rápido e corrida do P2002). */
+async function resolverExistente(registro: {
+  id: string; key: string; empresaId: string; updatedAt: Date; vendaId: string | null;
+  status: StatusIdempotencia; responseStatus: number | null; responseBody: unknown;
+}): Promise<IdemResult> {
+  if (registro.status === 'PROCESSANDO') {
+    const reconciliada = await reconciliarProcessandoPresa(registro);
+    if (reconciliada) return reconciliada;
+    throw new IdempotencyEmUso();
+  }
+  if (ehRejeicaoNaoDefinitiva(registro)) return reabrirRejeicaoNaoDefinitiva(registro);
+  return { duplicada: true, id: registro.id, status: registro.status, responseStatus: registro.responseStatus, responseBody: registro.responseBody };
 }
 
 /**
@@ -83,14 +137,7 @@ export async function adquirirIdempotencia(input: {
   const existente = await prisma.idempotencyKey.findUnique({
     where: { empresaId_key: { empresaId: input.empresaId, key: input.key } },
   });
-  if (existente) {
-    if (existente.status === 'PROCESSANDO') {
-      const reconciliada = await reconciliarProcessandoPresa(existente);
-      if (reconciliada) return reconciliada;
-      throw new IdempotencyEmUso();
-    }
-    return { duplicada: true, id: existente.id, status: existente.status, responseStatus: existente.responseStatus, responseBody: existente.responseBody };
-  }
+  if (existente) return resolverExistente(existente);
 
   try {
     const criada = await prisma.idempotencyKey.create({
@@ -111,12 +158,7 @@ export async function adquirirIdempotencia(input: {
         where: { empresaId_key: { empresaId: input.empresaId, key: input.key } },
       });
       if (!atual) throw e;
-      if (atual.status === 'PROCESSANDO') {
-        const reconciliada = await reconciliarProcessandoPresa(atual);
-        if (reconciliada) return reconciliada;
-        throw new IdempotencyEmUso();
-      }
-      return { duplicada: true, id: atual.id, status: atual.status, responseStatus: atual.responseStatus, responseBody: atual.responseBody };
+      return resolverExistente(atual);
     }
     throw e;
   }
@@ -145,4 +187,28 @@ export async function concluirIdempotencia(
  */
 export async function marcarProcessando(tx: Tx, id: string): Promise<void> {
   await tx.idempotencyKey.update({ where: { id }, data: { status: 'PROCESSANDO' } });
+}
+
+/**
+ * P1/P2 — a venda NÃO foi gravada por falha interna ou passageira (deadlock
+ * esgotado, banco sem conexão, erro 5xx). A chave NÃO pode ficar congelada com
+ * esse erro: o reenvio com a MESMA chave precisa reprocessar. A chave não é apagada; ela continua
+ * PROCESSANDO e é marcada como vencida, então o próximo envio passa pela
+ * reconciliação (procura a venda; sem venda, libera o reprocessamento).
+ */
+export async function liberarIdempotenciaParaReenvio(id: string): Promise<void> {
+  await prisma.idempotencyKey.update({ where: { id }, data: { status: 'PROCESSANDO', responseStatus: null, responseBody: Prisma.DbNull, updatedAt: new Date(0) } });
+}
+
+/**
+ * P2 — lançado dentro da transação da venda quando a chave já não está mais
+ * PROCESSANDO no momento de confirmar (outro processamento da MESMA chave
+ * confirmou antes). A transação é desfeita e a rota devolve o desfecho já
+ * gravado: nunca uma segunda venda.
+ */
+export class IdempotenciaJaConcluida extends Error {
+  constructor() {
+    super('A chave de idempotência já foi concluída por outro processamento.');
+    this.name = 'IdempotenciaJaConcluida';
+  }
 }

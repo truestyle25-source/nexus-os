@@ -6,7 +6,7 @@ import { temPermissao } from '../../lib/permissoes.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { ErroDeNegocio, NaoEncontrado, Conflito } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { aplicarMovimento } from '../estoque/estoque.service.js';
+import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
 import {
   CODIGO_TIPO_KIT, atualizarCustoDoKit, lerComposicao, produtoEhTipoKit, quantidadeNaBase, unidadesCompativeis, verificarCiclo,
 } from './kit.service.js';
@@ -341,7 +341,11 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
       if (headerKey && body.idempotencyKey && headerKey !== body.idempotencyKey) throw new ErroDeNegocio('A chave do cabeçalho e do corpo não coincide.', 400);
       const idempotencyKey = (headerKey || body.idempotencyKey || '').trim();
       if (idempotencyKey.length < 8) throw new ErroDeNegocio('Informe uma chave de idempotência com pelo menos 8 caracteres.', 400);
-      if (!(await temPermissao(req.user.id, 'custos', 'editar'))) throw new ErroDeNegocio('Produzir kits altera o custo do produto acabado e exige custos.editar.', 403);
+      // P16: produzir não exige mais `custos:editar`. O usuário não informa custo:
+      // o servidor calcula o custo do acabado pela soma dos ingredientes (como o
+      // recebimento de compras recalcula o custo médio), audita e só mostra o
+      // valor a quem tem `custos:visualizar`. Editar custo à mão continua
+      // exigindo `custos:editar` nas rotas de produto.
 
       const anterior = await prisma.producaoKit.findFirst({ where: { empresaId: req.user.empresaId, idempotencyKey } });
       if (anterior) {
@@ -407,6 +411,8 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
           if (snapshot.some((componente) => !Number.isFinite(componente.quantidadeConsumida) || Math.abs(componente.quantidadeConsumida * 1000 - Math.round(componente.quantidadeConsumida * 1000)) > 1e-8)) {
             throw new ErroDeNegocio('A quantidade consumida excede a precisão de 3 casas decimais suportada pelo estoque.', 400);
           }
+          // P1 — insumos e produto acabado travados juntos, na ordem fixa do estoque.
+          await travarEstoquesEmOrdem(tx, [...idsIngredientes, kit.id].map((produtoId) => ({ filialId: filial.id, produtoId })));
           const registro = await tx.producaoKit.create({
             data: {
               empresaId: req.user.empresaId,
@@ -480,8 +486,11 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
         contexto: `Produzidas ${body.quantidade} unidade(s) de ${producao.kitNome}; ingredientes consumidos na filial ${body.filialId}.`,
       });
       const podeVerCustos = await temPermissao(req.user.id, 'custos', 'visualizar');
-      const { custoUnitario, custoTotal, componentes, ...resumo } = producao;
-      return reply.status(201).send({ duplicada: false, producao: { ...resumo, ...(podeVerCustos ? { custoUnitario, custoTotal, componentes } : {}) } });
+      // P16: `composicaoSnapshot` (coluna gravada) também traz o custo de cada
+      // ingrediente; sem `custos:visualizar` ele sai junto com os totais, como
+      // já acontecia na resposta da produção repetida.
+      const { custoUnitario, custoTotal, componentes, composicaoSnapshot, ...resumo } = producao;
+      return reply.status(201).send({ duplicada: false, producao: { ...resumo, ...(podeVerCustos ? { custoUnitario, custoTotal, componentes, composicaoSnapshot } : {}) } });
     },
   );
 }

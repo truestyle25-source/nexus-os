@@ -233,6 +233,8 @@ interface UsuarioResumo {
   status?: string;
   /** Cargo de referência (OPERADOR, SUPERVISOR, FINANCEIRO, GESTOR). */
   cargo?: string | null;
+  /** Filial do usuário: com filial, ele opera só nela em PDV, vendas e estoque; null = todas. */
+  filialId?: string | null;
   /** `GET /usuarios` devolve a data de criação do usuário. */
   createdAt?: string | null;
 }
@@ -718,6 +720,9 @@ export default function ConfiguracoesPage() {
   const [emailConta, setEmailConta] = useState('');
   const [salvandoConta, setSalvandoConta] = useState(false);
   const [erroConta, setErroConta] = useState<string | null>(null);
+  // P11: trocar o e-mail exige a senha atual. O campo só aparece quando o
+  // e-mail digitado é diferente do gravado, e nunca é guardado fora do form.
+  const [senhaParaEmail, setSenhaParaEmail] = useState('');
   // Senha: nunca volta para a tela. Guardamos só o erro por campo.
   const [senhaAtual, setSenhaAtual] = useState('');
   const [novaSenha, setNovaSenha] = useState('');
@@ -734,6 +739,7 @@ export default function ConfiguracoesPage() {
     email: '',
     senha: '',
     cargo: 'OPERADOR',
+    filialId: '',
   });
   const [novaApiKey, setNovaApiKey] = useState({ nome: '', escopos: 'vendas:leitura' });
   /**
@@ -1074,11 +1080,12 @@ export default function ConfiguracoesPage() {
   // que cancelar nunca deixe um rascunho solto na tela.
   const alternarEdicaoConta = useCallback(() => {
     setEditandoConta((antes) => {
-      if (antes) {
-        setNomeConta(usuarioAtual?.nome ?? '');
-        setEmailConta(usuarioAtual?.email ?? '');
-        setErroConta(null);
-      }
+      // Ao abrir E ao cancelar: os campos partem do valor gravado. Antes só
+      // eram preenchidos ao cancelar, e o formulário abria vazio.
+      setNomeConta(usuarioAtual?.nome ?? '');
+      setEmailConta(usuarioAtual?.email ?? '');
+      setErroConta(null);
+      setSenhaParaEmail('');
       return !antes;
     });
   }, [usuarioAtual?.nome, usuarioAtual?.email]);
@@ -1103,9 +1110,16 @@ export default function ConfiguracoesPage() {
       try {
         // Só envia o que mudou: a rota devolve o registro inteiro sem tocar
         // no campo que não foi tocado.
-        const corpo: { nome?: string; email?: string } = {};
+        const corpo: { nome?: string; email?: string; senhaAtual?: string } = {};
         if (nome !== (usuarioAtual?.nome ?? '').trim()) corpo.nome = nome;
-        if (email !== (usuarioAtual?.email ?? '').trim().toLowerCase()) corpo.email = email;
+        if (email !== (usuarioAtual?.email ?? '').trim().toLowerCase()) {
+          if (!senhaParaEmail) {
+            setErroConta(traduzir('conta_email_senha', 'Informe a sua senha atual para trocar o e-mail.'));
+            return;
+          }
+          corpo.email = email;
+          corpo.senhaAtual = senhaParaEmail;
+        }
 
         if (Object.keys(corpo).length === 0) {
           addToast(traduzir('conta_nada_mudou', 'Nenhum dado alterado.'), 'warning');
@@ -1131,6 +1145,7 @@ export default function ConfiguracoesPage() {
           lista.map((u) => (u.id === usuarioAtual.id ? { ...u, nome: data.nome, email: data.email } : u)),
         );
         setEditandoConta(false);
+        setSenhaParaEmail('');
         addToast(
           traduzir('conta_perfil_salvo', 'Dados da conta atualizados.'),
           'success',
@@ -1144,7 +1159,7 @@ export default function ConfiguracoesPage() {
         setSalvandoConta(false);
       }
     },
-    [nomeConta, emailConta, usuarioAtual, addToast],
+    [nomeConta, emailConta, senhaParaEmail, usuarioAtual, addToast],
   );
 
   const trocarSenha = useCallback(
@@ -1215,6 +1230,25 @@ export default function ConfiguracoesPage() {
     [addToast, carregarUsuarios],
   );
 
+  const [trocandoFilial, setTrocandoFilial] = useState<string | null>(null);
+  const trocarFilial = useCallback(
+    async (u: UsuarioResumo, filialId: string) => {
+      if ((u.filialId ?? '') === filialId) return;
+      const nomeFilial = filialId ? empresa?.filiais?.find((f) => f.id === filialId)?.nome ?? 'a filial escolhida' : 'todas as filiais';
+      setTrocandoFilial(u.id);
+      try {
+        await api.put(`/usuarios/${encodeURIComponent(u.id)}/filial`, { filialId: filialId || null });
+        addToast(`${u.nome || u.email} agora opera em ${nomeFilial}.`, 'success');
+        await carregarUsuarios();
+      } catch (err) {
+        addToast(err instanceof Error && err.message ? err.message : 'Não foi possível trocar a filial.', 'error');
+      } finally {
+        setTrocandoFilial(null);
+      }
+    },
+    [addToast, carregarUsuarios, empresa],
+  );
+
   const salvarUsuario = useCallback(
     async (evento: React.FormEvent<HTMLFormElement>) => {
       evento.preventDefault();
@@ -1233,10 +1267,11 @@ export default function ConfiguracoesPage() {
           email: novoUsuario.email.trim(),
           senha: novoUsuario.senha,
           cargo: novoUsuario.cargo,
+          ...(novoUsuario.filialId ? { filialId: novoUsuario.filialId } : {}),
           origem: 'MANUAL',
         });
         addToast(`Usuário criado como ${CARGOS_USUARIO.find((c) => c.valor === novoUsuario.cargo)?.rotulo ?? novoUsuario.cargo}.`, 'success');
-        setNovoUsuario({ nome: '', email: '', senha: '', cargo: 'OPERADOR' });
+        setNovoUsuario({ nome: '', email: '', senha: '', cargo: 'OPERADOR', filialId: '' });
         closeModal('modalUsuario');
         await carregarUsuarios();
       } catch (err) {
@@ -2001,6 +2036,21 @@ export default function ConfiguracoesPage() {
                         disabled={salvandoConta}
                       />
                     </label>
+                    {emailConta.trim().toLowerCase() !== (usuarioAtual?.email ?? '').trim().toLowerCase() && (
+                      <label className="block">
+                        <span className="block text-[10px] uppercase tracking-[0.14em] text-[var(--label)] mb-1.5">
+                          {traduzir('conta_senha_atual', 'Senha atual')}
+                        </span>
+                        <input
+                          className="input-nexus"
+                          type="password"
+                          value={senhaParaEmail}
+                          onChange={(e) => setSenhaParaEmail(e.target.value)}
+                          autoComplete="current-password"
+                          disabled={salvandoConta}
+                        />
+                      </label>
+                    )}
                     {erroConta && (
                       <p className="md:col-span-2 text-[12px] text-[var(--red)]">{erroConta}</p>
                     )}
@@ -2179,6 +2229,21 @@ export default function ConfiguracoesPage() {
                         label={u.nome || 'Usuário sem nome'}
                         hint={u.email}
                         value={
+                          <span className="inline-flex items-center gap-2">
+                          <select
+                            aria-label={`Filial de ${u.nome || u.email}`}
+                            className="input-nexus"
+                            style={{ padding: '4px 8px', fontSize: 12, width: 'auto' }}
+                            value={u.filialId ?? ''}
+                            disabled={trocandoFilial === u.id || u.id === usuarioAtual?.id}
+                            title={u.id === usuarioAtual?.id ? 'Você não pode trocar a própria filial' : 'Filial em que o usuário opera'}
+                            onChange={(e) => void trocarFilial(u, e.target.value)}
+                          >
+                            <option value="">Todas as filiais</option>
+                            {(empresa?.filiais ?? []).map((f) => (
+                              <option key={f.id} value={f.id}>{f.nome}</option>
+                            ))}
+                          </select>
                           <select
                             aria-label={`Cargo de ${u.nome || u.email}`}
                             className="input-nexus"
@@ -2193,6 +2258,7 @@ export default function ConfiguracoesPage() {
                               <option key={c.valor} value={c.valor}>{c.rotulo}</option>
                             ))}
                           </select>
+                          </span>
                         }
                         badge={
                           <Badge tone={toneForStatus(u.status)} dot>
@@ -2595,9 +2661,25 @@ export default function ConfiguracoesPage() {
               ))}
             </select>
           </label>
+          <label className="block">
+            <span className="block text-[10px] uppercase tracking-[0.14em] text-[var(--label)] font-semibold mb-1.5">
+              Filial
+            </span>
+            <select
+              className="input-nexus"
+              value={novoUsuario.filialId}
+              onChange={(e) => setNovoUsuario((prev) => ({ ...prev, filialId: e.target.value }))}
+            >
+              <option value="">Todas as filiais</option>
+              {(empresa?.filiais ?? []).map((f) => (
+                <option key={f.id} value={f.id}>{f.nome}</option>
+              ))}
+            </select>
+          </label>
           <p className="text-[11px] text-white/25 leading-relaxed">
             O cargo define o que a pessoa pode acessar no sistema. O que não for do cargo
-            fica escondido no menu e bloqueado no servidor.
+            fica escondido no menu e bloqueado no servidor. Com uma filial escolhida, a
+            pessoa vende, abre caixa e mexe no estoque só nela.
           </p>
         </form>
       </Modal>

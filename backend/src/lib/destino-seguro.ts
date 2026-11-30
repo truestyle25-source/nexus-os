@@ -12,6 +12,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
+import { request as httpRequest } from 'node:http';
 
 export class DestinoBloqueado extends Error {}
 
@@ -26,11 +27,36 @@ function ipv4Privado(ip: string): boolean {
     || (a === 198 && (b === 18 || b === 19));
 }
 
+/** Expande um IPv6 para 8 grupos de 16 bits (aceita o sufixo IPv4 pontuado). */
+function gruposIpv6(ip: string): number[] | null {
+  let v = ip.toLowerCase().split('%')[0];
+  const v4 = v.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4) {
+    const [a, b, c, d] = v4[2].split('.').map(Number);
+    v = `${v4[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [esq, dir] = v.split('::');
+  const partes = (t?: string) => (t ? t.split(':') : []);
+  const e = partes(esq), d2 = partes(dir);
+  const faltam = v.includes('::') ? 8 - e.length - d2.length : 0;
+  const todos = [...e, ...Array(Math.max(0, faltam)).fill('0'), ...d2];
+  if (todos.length !== 8) return null;
+  return todos.map((h) => parseInt(h || '0', 16));
+}
+
 export function enderecoPrivado(ip: string): boolean {
   if (isIP(ip) === 4) return ipv4Privado(ip);
   const v = ip.toLowerCase();
-  const mapeado = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapeado) return ipv4Privado(mapeado[1]);
+  // P12: IPv4 embutido em IPv6 em QUALQUER grafia (::ffff:7f00:1 é como o URL
+  // normaliza [::ffff:127.0.0.1]; ::7f00:1 é o "compatível" antigo; ::ffff:0:x:y o
+  // "traduzido"). Antes só a forma pontuada era reconhecida.
+  const g = gruposIpv6(v);
+  if (!g) return true; // grafia que não sabemos ler: trata como interna
+  const v4 = (h1: number, h2: number) => `${h1 >> 8}.${h1 & 255}.${h2 >> 8}.${h2 & 255}`;
+  const zerosAte = (n: number) => g.slice(0, n).every((x) => x === 0);
+  if (zerosAte(5) && g[5] === 0xffff) return ipv4Privado(v4(g[6], g[7]));
+  if (zerosAte(4) && g[4] === 0xffff && g[5] === 0) return ipv4Privado(v4(g[6], g[7]));
+  if (zerosAte(6) && !(g[6] === 0 && g[7] <= 1)) return ipv4Privado(v4(g[6], g[7]));
   return v === '::' || v === '::1' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe8') || v.startsWith('fe9') || v.startsWith('fea') || v.startsWith('feb') || v.startsWith('ff') || v.startsWith('64:ff9b') || v.startsWith('2001:db8');
 }
 
@@ -99,6 +125,56 @@ export function getHttpsFixado(url: URL, ip: string, cabecalhos: Record<string, 
     });
     req.on('timeout', () => req.destroy(Object.assign(new Error('timeout'), { name: 'TimeoutError' })));
     req.on('error', reject);
+    req.end();
+  });
+}
+
+/**
+ * P12 — para equipamentos que só falam HTTP (relógio de ponto Control iD): aceita
+ * http:// ou https://, sem usuário/senha embutidos, e exige host PÚBLICO. A porta é
+ * livre (equipamentos costumam ser expostos em portas próprias); o que se bloqueia é
+ * alcançar a rede interna do servidor. Devolve a URL normalizada e o IP validado.
+ */
+export async function resolverUrlHttpPublica(bruta: string): Promise<{ url: URL; ip: string }> {
+  let url: URL;
+  try { url = new URL(bruta.trim()); } catch { throw new DestinoBloqueado('URL inválida.'); }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new DestinoBloqueado('Use um endereço http:// ou https://.');
+  if (url.username || url.password) throw new DestinoBloqueado('A URL não pode conter usuário ou senha.');
+  url.hash = ''; url.search = '';
+  url.pathname = url.pathname.replace(/\/+$/, '');
+  return { url, ip: await exigirHostPublico(url.hostname) };
+}
+
+/**
+ * Pedido HTTP(S) fixado no IP já validado (como `getHttpsFixado`, mas para http e
+ * https, com método e corpo). Não segue redirecionamentos, tem timeout total e limite
+ * de tamanho da resposta.
+ */
+export function pedidoFixado(
+  url: URL, ip: string,
+  opcoes: { method?: string; cabecalhos?: Record<string, string>; corpo?: string; timeoutMs?: number; limiteBytes?: number } = {},
+): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; corpo: string }> {
+  const timeoutMs = opcoes.timeoutMs ?? 10_000;
+  const limite = opcoes.limiteBytes ?? 5 * 1024 * 1024;
+  const https = url.protocol === 'https:';
+  const fazer = https ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    let encerrado = false;
+    const prazo = setTimeout(() => req.destroy(Object.assign(new Error('Tempo esgotado ao falar com o equipamento.'), { name: 'TimeoutError' })), timeoutMs);
+    const terminar = (fn: () => void) => { if (encerrado) return; encerrado = true; clearTimeout(prazo); fn(); };
+    const req = fazer({
+      host: ip, port: url.port ? Number(url.port) : (https ? 443 : 80), method: opcoes.method ?? 'GET',
+      path: `${url.pathname || '/'}${url.search}`,
+      headers: { Host: url.host, ...(opcoes.corpo !== undefined ? { 'Content-Length': String(Buffer.byteLength(opcoes.corpo)) } : {}), ...opcoes.cabecalhos },
+      ...(https ? { servername: isIP(url.hostname) ? undefined : url.hostname, minVersion: 'TLSv1.2' as const } : {}),
+    }, (res) => {
+      const partes: Buffer[] = []; let total = 0;
+      res.on('data', (c: Buffer) => { total += c.length; if (total > limite) { req.destroy(new Error('Resposta grande demais.')); return; } partes.push(c); });
+      res.on('end', () => terminar(() => resolve({ status: res.statusCode ?? 0, headers: res.headers, corpo: Buffer.concat(partes).toString('utf8') })));
+      res.on('error', (e) => terminar(() => reject(e)));
+    });
+    req.on('error', (e) => terminar(() => reject(e)));
+    if (opcoes.corpo !== undefined) req.write(opcoes.corpo);
     req.end();
   });
 }

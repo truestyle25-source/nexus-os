@@ -1,4 +1,12 @@
 import { prisma } from '../../lib/prisma.js';
+import {
+  centavos,
+  condicaoPeriodoVenda,
+  filtroCreatedAt,
+  lerPeriodo,
+  STATUS_VENDA_FATURADA,
+  STATUS_VENDA_SEM_RECEITA,
+} from '../../lib/periodo-relatorio.js';
 
 export type TipoRelatorio = 'vendas' | 'financeiro' | 'estoque' | 'geral';
 export type AgrupamentoRelatorio = 'porForma' | 'porProduto' | 'porDia' | 'lista';
@@ -9,22 +17,13 @@ export interface PeriodoRelatorio {
   ate?: Date;
 }
 
-function periodo(de?: string, ate?: string): PeriodoRelatorio {
-  const out: PeriodoRelatorio = {};
-  if (de) { const d = new Date(de); if (!Number.isNaN(d.getTime())) out.de = d; }
-  if (ate) {
-    const a = new Date(ate);
-    if (!Number.isNaN(a.getTime())) { a.setHours(23, 59, 59, 999); out.ate = a; }
-  }
-  return out;
-}
-
-function createdWhere(empresaId: string, p: PeriodoRelatorio): Record<string, unknown> {
-  if (!p.de && !p.ate) return { empresaId };
-  const createdAt: Record<string, Date> = {};
-  if (p.de) createdAt.gte = p.de;
-  if (p.ate) createdAt.lte = p.ate;
-  return { empresaId, createdAt };
+/**
+ * Fuso da empresa (Empresa.fusoHorario). Usado para converter "dia" em
+ * instante quando o registro não tem dia operacional próprio.
+ */
+export async function fusoDaEmpresa(empresaId: string): Promise<string> {
+  const e = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { fusoHorario: true } });
+  return e?.fusoHorario || 'America/Sao_Paulo';
 }
 
 export interface LinhaTabela { [coluna: string]: string | number; }
@@ -57,55 +56,99 @@ export interface FonteRelatorio {
  */
 export const LIMITE_REGISTROS = 500;
 
-/** Monta o WHERE de período + empresa usado pelas três fontes. */
-function whereFonte(args: { empresaId: string; de?: string; ate?: string }): Record<string, unknown> {
-  return createdWhere(args.empresaId, periodo(args.de, args.ate));
+/** WHERE de vendas da empresa no período (regra única de `lib/periodo-relatorio`). */
+export async function whereVendasPeriodo(args: { empresaId: string; de?: string; ate?: string; filialId?: string }): Promise<Record<string, unknown>> {
+  const p = lerPeriodo(args.de, args.ate);
+  const cond = condicaoPeriodoVenda(p, p.de || p.ate ? await fusoDaEmpresa(args.empresaId) : null);
+  // Escopo de filial (P3): quem está limitado a uma filial só vê a sua.
+  const base: Record<string, unknown> = { empresaId: args.empresaId, ...(args.filialId ? { filialId: args.filialId } : {}) };
+  return cond ? { ...base, AND: [cond] } : base;
 }
 
-export async function getVendas(args: { empresaId: string; de?: string; ate?: string }): Promise<FonteRelatorio> {
-  const where = whereFonte(args);
-  const vendas = await prisma.venda.findMany({
-    where: where as never,
-    include: { itens: true, cliente: { select: { nome: true } } },
-    orderBy: { createdAt: 'desc' },
-    take: LIMITE_REGISTROS,
-  });
-  // Contagem separada: é o que permite dizer "500 de 1.240" em vez de deixar o
-  // usuário acreditar que R$ X é o faturamento do período inteiro.
-  const totalNoPeriodo = await prisma.venda.count({ where: where as never });
-  const truncado = totalNoPeriodo > vendas.length;
-  const faturamento = vendas.reduce((s, v) => s + Number(v.total), 0);
-  const ticket = vendas.length ? faturamento / vendas.length : 0;
-  const recorte = truncado
-    ? ` (${vendas.length} registros mais recentes de ${totalNoPeriodo})`
-    : '';
+/**
+ * Totais do PERÍODO INTEIRO, calculados no banco.
+ * Faturamento, ticket e quantidade contam só vendas FINALIZADAS; canceladas,
+ * estornadas e devolvidas vêm à parte. Antes somava a fatia das 500 mais
+ * recentes, com canceladas dentro.
+ */
+export async function totaisVendas(where: Record<string, unknown>): Promise<{
+  faturamento: number;
+  quantidade: number;
+  ticketMedio: number;
+  canceladas: { quantidade: number; valor: number };
+}> {
+  const [fat, canc] = await Promise.all([
+    prisma.venda.aggregate({ where: { AND: [where, { status: STATUS_VENDA_FATURADA }] } as never, _sum: { total: true }, _count: { _all: true } }),
+    prisma.venda.aggregate({ where: { AND: [where, { status: { in: [...STATUS_VENDA_SEM_RECEITA] } }] } as never, _sum: { total: true }, _count: { _all: true } }),
+  ]);
+  const faturamento = centavos(fat._sum.total);
+  const quantidade = fat._count._all;
+  return {
+    faturamento,
+    quantidade,
+    ticketMedio: quantidade ? centavos(faturamento / quantidade) : 0,
+    canceladas: { quantidade: canc._count._all, valor: centavos(canc._sum.total) },
+  };
+}
+
+/** Dia da venda para exibir: o dia operacional; sem ele, o dia em São Paulo. */
+function diaDaVenda(v: { dataOperacional: Date | null; createdAt: Date }): string {
+  return v.dataOperacional
+    ? new Date(v.dataOperacional).toLocaleDateString('pt-BR', { timeZone: 'UTC' })
+    : new Date(v.createdAt).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+}
+
+export async function getVendas(args: { empresaId: string; de?: string; ate?: string; filialId?: string }): Promise<FonteRelatorio> {
+  const where = await whereVendasPeriodo(args);
+  const [vendas, t] = await Promise.all([
+    prisma.venda.findMany({
+      where: where as never,
+      include: { itens: true, cliente: { select: { nome: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    }),
+    totaisVendas(where),
+  ]);
+  // Os KPIs vêm do período inteiro (agregado no banco), então não há recorte:
+  // total e totalNoPeriodo descrevem as vendas FINALIZADAS do período.
+  const finalizadas = vendas.filter((v) => v.status === STATUS_VENDA_FATURADA);
+  const fora = t.canceladas.quantidade
+    ? `${t.canceladas.quantidade} canceladas/estornadas fora (R$ ${t.canceladas.valor.toFixed(2)})`
+    : 'vendas finalizadas';
   return {
     titulo: 'Vendas',
-    total: vendas.length,
-    totalNoPeriodo,
-    faturamento,
+    total: t.quantidade,
+    totalNoPeriodo: t.quantidade,
+    faturamento: t.faturamento,
     kpis: [
-      { label: 'Faturamento', valor: `R$ ${faturamento.toFixed(2)}`, delta: `${vendas.length} vendas${recorte}`, subiu: vendas.length > 0 },
-      { label: 'Ticket médio', valor: `R$ ${ticket.toFixed(2)}`, delta: 'no recorte analisado', subiu: ticket > 0 },
-      { label: 'Qtd vendas', valor: String(vendas.length), delta: truncado ? `de ${totalNoPeriodo} no período` : 'registros', subiu: vendas.length > 0 },
+      { label: 'Faturamento', valor: `R$ ${t.faturamento.toFixed(2)}`, delta: `${t.quantidade} vendas finalizadas`, subiu: t.quantidade > 0 },
+      { label: 'Ticket médio', valor: `R$ ${t.ticketMedio.toFixed(2)}`, delta: 'vendas finalizadas', subiu: t.ticketMedio > 0 },
+      { label: 'Qtd vendas', valor: String(t.quantidade), delta: fora, subiu: t.quantidade > 0 },
     ],
-    tabela: vendas.slice(0, 50).map((v) => ({
-      data: new Date(v.createdAt).toLocaleDateString('pt-BR'),
+    tabela: vendas.map((v) => ({
+      data: diaDaVenda(v),
       pagamento: String(v.formaPagamento),
       total: Number(v.total),
       status: String(v.status),
     })),
     grafico: {
       tipo: 'line',
-      labels: vendas.slice(0, 20).reverse().map((v) => new Date(v.createdAt).toLocaleDateString('pt-BR')),
-      values: vendas.slice(0, 20).reverse().map((v) => Number(v.total)),
+      labels: finalizadas.slice(0, 20).reverse().map(diaDaVenda),
+      values: finalizadas.slice(0, 20).reverse().map((v) => Number(v.total)),
     },
   };
 }
 
 
-export async function getFinanceiro(args: { empresaId: string; de?: string; ate?: string }): Promise<FonteRelatorio> {
-  const where = whereFonte(args);
+export async function getFinanceiro(args: { empresaId: string; de?: string; ate?: string; filialId?: string }): Promise<FonteRelatorio> {
+  // P5: só a regra de período muda aqui (fim do dia no fuso da empresa).
+  const p = lerPeriodo(args.de, args.ate);
+  const createdAt = filtroCreatedAt(p, p.de || p.ate ? await fusoDaEmpresa(args.empresaId) : null);
+  const where = {
+    empresaId: args.empresaId,
+    ...(args.filialId ? { filialId: args.filialId } : {}),
+    ...(createdAt ? { createdAt } : {}),
+  };
   const lanc = await prisma.financeiro.findMany({
     where: where as never,
     orderBy: { createdAt: 'desc' },
@@ -137,13 +180,14 @@ export async function getFinanceiro(args: { empresaId: string; de?: string; ate?
   };
 }
 
-export async function getEstoque(args: { empresaId: string }): Promise<FonteRelatorio> {
+export async function getEstoque(args: { empresaId: string; filialId?: string }): Promise<FonteRelatorio> {
+  const whereEstoque = { empresaId: args.empresaId, ...(args.filialId ? { filialId: args.filialId } : {}) };
   const itens = await prisma.estoque.findMany({
-    where: { empresaId: args.empresaId },
+    where: whereEstoque,
     include: { produto: { select: { nome: true } } },
     take: LIMITE_REGISTROS,
   });
-  const totalNoPeriodo = await prisma.estoque.count({ where: { empresaId: args.empresaId } });
+  const totalNoPeriodo = await prisma.estoque.count({ where: whereEstoque });
   const truncado = totalNoPeriodo > itens.length;
   const criticos = itens.filter((e) => Number(e.quantidade) <= 5);
   const recorte = truncado ? ` (${itens.length} de ${totalNoPeriodo} itens)` : '';

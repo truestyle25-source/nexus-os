@@ -10,7 +10,7 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
  * SANGRIA MANUAL x ESTORNO AUTOMÁTICO
  * -----------------------------------
  * O cancelamento de uma venda em dinheiro cria uma `MovimentacaoCaixa` do tipo
- * `SANGRIA` (vendas.routes.ts) e reduz `Caixa.saldo` na mesma transação. Isso é
+ * `ESTORNO` (vendas.routes.ts; até o P14 era `SANGRIA` com origem AUTOMATICO) e reduz `Caixa.saldo` na mesma transação. Isso é
  * correto para o dinheiro — mas a linha "Sangrias" da tela somava as duas
  * coisas, então o operador via "Sangrias: R$ 500" sem nunca ter tirado nada.
  * No fechamento contestado é esse número que cai nele.
@@ -41,12 +41,12 @@ export function resumoDoCaixa(caixa: { id: string; fundoTroco: unknown; saldo: u
       porFormaC[pagamento.forma] = (porFormaC[pagamento.forma] ?? 0) + centavos(pagamento.valor);
     }
   }
-  const saidas = movimentacoes.filter((m) => m.tipo === 'SANGRIA');
-  // `origem` ausente em registro antigo é tratado como MANUAL: sem esse
-  // fallback, todo estorno já gravado passaria a contar como manual e o
-  // número da tela voltaria a misturar os dois.
-  const estornosC = saidas.filter((m) => m.origem === 'AUTOMATICO').reduce((s, m) => s + centavos(m.valor), 0);
-  const sangriasC = saidas.filter((m) => m.origem !== 'AUTOMATICO').reduce((s, m) => s + centavos(m.valor), 0);
+  // P14: o estorno do cancelamento passou a ser gravado como `ESTORNO`. Os
+  // registros antigos continuam como `SANGRIA` + `AUTOMATICO` e também contam
+  // como estorno. `origem` ausente em registro antigo é tratado como MANUAL.
+  const ehEstorno = (m: { tipo: string; origem?: string }) => m.tipo === 'ESTORNO' || (m.tipo === 'SANGRIA' && m.origem === 'AUTOMATICO');
+  const estornosC = movimentacoes.filter(ehEstorno).reduce((s, m) => s + centavos(m.valor), 0);
+  const sangriasC = movimentacoes.filter((m) => m.tipo === 'SANGRIA' && !ehEstorno(m)).reduce((s, m) => s + centavos(m.valor), 0);
   const suprimentosC = movimentacoes.filter((m) => m.tipo === 'SUPRIMENTO').reduce((s, m) => s + centavos(m.valor), 0);
   const fundoTrocoC = centavos(caixa.fundoTroco);
   const dinheiroEsperadoC = fundoTrocoC + suprimentosC + dinheiroVendasC - sangriasC - estornosC;

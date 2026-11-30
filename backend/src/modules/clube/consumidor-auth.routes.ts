@@ -22,7 +22,7 @@ import { prisma } from '../../lib/prisma.js';
 import { hashSenha, verificarSenha } from '../../lib/auth.js';
 import { encryptSecret, decryptSecret } from '../../lib/secrets.js';
 import { isValidCpf, normalizeCpf } from '../../domain/cpf.js';
-import { createRateLimiter } from '../../middlewares/rateLimiter.js';
+import { createRateLimiter, incrementarJanela } from '../../middlewares/rateLimiter.js';
 import { comoSistema, definirConsumidorDaRequisicao, definirSistemaDaRequisicao } from '../../lib/tenant-context.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { clubeHabilitado, hashCpf } from './clube-config.js';
@@ -115,7 +115,13 @@ export async function consumidorAuthRoutes(app: FastifyInstance): Promise<void> 
   });
 
   // ---------------------------------------------------------------- cadastro
-  app.post('/club/auth/cadastro', { preHandler: [...base, porIp('club:cadastro', 5, HORA)] }, async (req, reply) => {
+  // P13: o limite por IP fica folgado (30/h) para não barrar clientes que se
+  // cadastram no Wi-Fi ou no tablet da loja. A repetição é segurada por CPF
+  // (só o HMAC, nunca em texto) e por e-mail — 3 por hora cada — contando só
+  // tentativas VÁLIDAS (as que criam conta ou avisam o dono): quem erra a senha
+  // ou esquece o aceite e corrige não é bloqueado por isso.
+  const LIMITE_CADASTRO_POR_CHAVE = 3;
+  app.post('/club/auth/cadastro', { preHandler: [...base, porIp('club:cadastro', 30, HORA)] }, async (req, reply) => {
     definirSistemaDaRequisicao('club:cadastro');
     const d = z.object({
       nome: z.string().trim().min(2, 'Informe seu nome.').max(120),
@@ -142,6 +148,14 @@ export async function consumidorAuthRoutes(app: FastifyInstance): Promise<void> 
     }
 
     const cpfHash = hashCpf(d.cpf);
+    for (const chave of [`club:cadastro-cpf|k:${cpfHash}`, `club:cadastro-email|k:${d.email}`]) {
+      let janela: { contador: number; fimJanela: number };
+      try { janela = await incrementarJanela(chave, HORA); } catch (err) { req.log.warn({ err }, 'rate limit indisponível (banco); requisição liberada'); continue; }
+      if (janela.contador > LIMITE_CADASTRO_POR_CHAVE) {
+        reply.header('Retry-After', String(Math.max(1, Math.ceil((janela.fimJanela - Date.now()) / 1000))));
+        return reply.status(429).send({ error: 'Muitas tentativas. Tente novamente em instantes.' });
+      }
+    }
     const existentes = await prisma.contaConsumidor.findMany({
       where: { OR: [{ email: d.email }, { cpfHash }] }, select: { id: true, email: true, nome: true, status: true },
     });

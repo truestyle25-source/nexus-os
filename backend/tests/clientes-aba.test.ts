@@ -28,6 +28,7 @@ import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { ErroDeNegocio } from '../src/lib/erros.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { MODULOS, ACOES } from '../src/lib/permissoes-catalogo.js';
+import { generateRandomValidCnpj, normalizeCnpj } from '../src/domain/cnpj.js';
 
 const SEGREDO = 'segredo-teste-clientes';
 const SUFIXO = Date.now().toString(36);
@@ -99,11 +100,11 @@ async function main() {
   const ids = [usuario.id, soCriar.id, semPermissao.id, usuario2.id];
   const req = (m: any, url: string, payload?: unknown, headers = H) => app.inject({ method: m, url, headers, payload });
 
-  const CNPJ = `55${Date.now()}`.slice(0, 14).padEnd(14, '0');
-  // Documentos derivados com o último dígito SEMPRE diferente do CNPJ principal.
-  // (Antes os sufixos eram fixos, '8' e '7': quando o CNPJ já terminava em 8 ou
-  // 7 — 1 vez em 10 — o documento repetia e a API, corretamente, devolvia 409.)
-  const docDerivado = (n: number) => `${CNPJ.slice(0, 13)}${(Number(CNPJ[13]) + n) % 10}`;
+  // P9: o servidor passou a exigir CNPJ válido. Três CNPJs válidos e distintos.
+  const cnpjs = new Set<string>();
+  while (cnpjs.size < 3) cnpjs.add(normalizeCnpj(generateRandomValidCnpj()));
+  const [CNPJ, doc1, doc2] = [...cnpjs];
+  const docDerivado = (n: number) => (n === 1 ? doc1 : doc2);
   /** Lê o cliente do banco (fonte da verdade), sem passar pela listagem. */
   const linha = (id: string) => prisma.cliente.findUnique({ where: { id } });
   /**

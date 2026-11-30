@@ -5,10 +5,13 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { temPermissao } from '../../lib/permissoes.js';
-import { aplicarMovimento } from '../estoque/estoque.service.js';
+import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
 import { converterParaUnidadeBaseVenda } from '../estoque/conversao.service.js';
 import { NaoEncontrado, Conflito, ErroDeNegocio } from '../../lib/erros.js';
-import { adquirirIdempotencia, concluirIdempotencia } from '../../lib/idempotencia.js';
+import { adquirirIdempotencia, concluirIdempotencia, liberarIdempotenciaParaReenvio, ehRejeicaoNaoDefinitiva, IdempotenciaJaConcluida } from '../../lib/idempotencia.js';
+import { comRetryDeConcorrencia } from '../../lib/retry-concorrencia.js';
+import { classificarErro } from '../../lib/resposta-erro.js';
+import { filialDoUsuario, exigirFilialPermitida, filtroDeFilial, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 import { lerAutorizacaoSupervisor, consumirAutorizacao, supervisorAindaPode, ehSupervisorDeCaixa } from '../pdv/autorizacao-supervisor.js';
 import { dataNoFuso, dataOperacionalDate } from '../../lib/fuso.js';
 import { mensagemPixProviderIndisponivel, pixProviderConfigurado, tefProviderConfigurado, verificarPagamentoPix } from '../payments/pixProvider.js';
@@ -177,6 +180,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           skip: z.coerce.number().int().min(0).default(0),
         })
         .parse(req.query);
+      // P3 — usuário limitado à filial só lista a própria filial.
+      query.filialId = filtroDeFilial(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), query.filialId);
       // Regra de filtro vive em vendas.filtros.ts (pura e testada).
       const where = montarWhereVendas(user.empresaId, query);
       const podeVerCusto = await temPermissao(user.id, 'custos', 'visualizar');
@@ -208,6 +213,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         select: { status: true, vendaId: true, responseStatus: true, updatedAt: true },
       });
       if (!registro) return reply.status(404).send({ error: 'Chave de idempotência não encontrada.' });
+      // P2 — rejeição 5xx gravada por versões anteriores não é desfecho
+      // definitivo: o PDV deve reenviar com a mesma chave, não desistir da venda.
+      if (ehRejeicaoNaoDefinitiva(registro)) return { status: 'PROCESSANDO', vendaId: registro.vendaId, responseStatus: null, updatedAt: registro.updatedAt };
       return registro;
     },
   );
@@ -218,7 +226,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
     async (req: FastifyRequest) => {
       const { id } = req.params as { id: string };
       const user = (req as any).user;
-      const venda = await prisma.venda.findFirst({ where: { id, empresaId: user.empresaId }, include: { itens: true, cliente: true } });
+      const limiteFilial = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
+      const venda = await prisma.venda.findFirst({ where: { id, empresaId: user.empresaId, ...(limiteFilial ? { filialId: limiteFilial } : {}) }, include: { itens: true, cliente: true } });
       if (!venda) throw NaoEncontrado('Venda não encontrada nesta empresa.');
       const podeVerCusto = await temPermissao(user.id, 'custos', 'visualizar');
       // Mesmo enriquecimento do GET /vendas: o detalhe da venda (drawer) mostra
@@ -231,8 +240,13 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  // P2 — tetos das colunas (Decimal) da venda. Acima deles o banco estourava
+  // com erro 500 ("numeric field overflow"); agora a venda é recusada com 422.
+  const LIMITE_QUANTIDADE_ITEM = 99_999_999; // VendaItem/EstoqueMovimentacao.quantidade Decimal(14,3), com folga para o saldo
+  const LIMITE_DESCONTO_ITEM = 99_999_999.99; // VendaItem.desconto Decimal(10,2)
+  const LIMITE_VALOR_VENDA = 9_999_999_999.99; // Venda.total/subtotal, VendaItem.total, VendaPagamento.valor Decimal(12,2)
   const itensSchema = z
-    .array(z.object({ produtoId: z.string(), quantidade: z.number().positive().refine((q) => Math.abs(q * 1000 - Math.round(q * 1000)) < 1e-6, { message: "Quantidade com no máximo 3 casas decimais." }), desconto: z.number().min(0).default(0) }))
+    .array(z.object({ produtoId: z.string(), quantidade: z.number().positive().max(LIMITE_QUANTIDADE_ITEM, { message: 'Quantidade acima do limite permitido.' }).refine((q) => Math.abs(q * 1000 - Math.round(q * 1000)) < 1e-6, { message: "Quantidade com no máximo 3 casas decimais." }), desconto: z.number().min(0).max(LIMITE_DESCONTO_ITEM, { message: 'Desconto do item acima do limite permitido.' }).default(0) }))
     .min(1);
 
   app.post(
@@ -262,7 +276,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           // cliente afirmava um parcelamento inexistente. Limitado a 1..12
           // porque acima disso é sempre erro de digitação.
           parcelas: z.number().int().min(1).max(12).default(1),
-          desconto: z.number().min(0).default(0),
+          desconto: z.number().min(0).max(LIMITE_VALOR_VENDA, { message: 'Desconto acima do limite permitido.' }).default(0),
           itens: itensSchema,
           origem: origemSchema.default('MANUAL'),
           pdvId: z.string().optional(),
@@ -271,11 +285,14 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           // ausente, a venda segue com forma única (compatível com o PDV atual
           // e com a aba Vendas). A soma precisa bater EXATAMENTE com o total.
           pagamentos: z
-            .array(z.object({ forma: formaPagamentoSchema, valor: z.number().positive(), referencia: z.string().optional(), valorRecebido: z.number().positive().optional() }))
+            .array(z.object({ forma: formaPagamentoSchema, valor: z.number().positive().max(LIMITE_VALOR_VENDA, { message: 'Valor de pagamento acima do limite permitido.' }), referencia: z.string().optional(), valorRecebido: z.number().positive().max(LIMITE_VALOR_VENDA, { message: 'Valor recebido acima do limite permitido.' }).optional() }))
             .min(1)
             .optional(),
         })
         .parse(req.body);
+
+      // P3 — usuário limitado à filial só vende na própria filial.
+      exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), data.filialId);
 
       // I1 — autorização do supervisor no balcão (opcional; só pesa quando o
       // desconto passa da alçada do próprio operador).
@@ -332,7 +349,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       let result: any;
       let transacaoConfirmada = false;
       try {
-      const transacao = await prisma.$transaction(async (tx) => {
+      // P1 — deadlock/serialização (40P01/40001): o PostgreSQL desfaz a transação
+      // inteira; ela é repetida do zero até 3 vezes antes de responder 503.
+      const transacao = await comRetryDeConcorrencia(() => prisma.$transaction(async (tx) => {
         const filial = await tx.filial.findFirst({ where: { id: data.filialId, empresaId: user.empresaId } });
         if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
         // O instante UTC vem do PostgreSQL; o dia operacional é derivado
@@ -374,11 +393,27 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             WHERE "id" = ${data.caixaId}
               AND "empresaId" = ${user.empresaId}
               AND "usuarioId" = ${user.id}
+              AND "filialId" = ${data.filialId}
               AND "status" = 'ABERTO'::"StatusCaixa"
             FOR UPDATE
           `;
           caixaTurno = caixas[0] ?? null;
-          if (!caixaTurno) throw new ErroDeNegocio('Caixa informado não está aberto para este usuário.', 422);
+          // P3 — o caixa precisa ser da MESMA filial da venda.
+          if (!caixaTurno) throw new ErroDeNegocio('Caixa informado não está aberto para este usuário nesta filial.', 422);
+        }
+
+        // P1 (deadlock no PDV) — trava ANTES de ler/validar saldo todas as linhas
+        // de estoque que esta venda pode baixar (itens e componentes de kit), numa
+        // ordem fixa. Duas vendas simultâneas com os mesmos produtos em ordem
+        // diferente deixam de formar ciclo de bloqueio, e a validação de saldo
+        // abaixo passa a ler o saldo já travado.
+        {
+          const idsVenda = [...new Set(data.itens.map((i) => i.produtoId))];
+          const componentesKit = await tx.composicaoKit.findMany({
+            where: { empresaId: user.empresaId, kitProdutoId: { in: idsVenda } },
+            select: { ingredienteProdutoId: true },
+          });
+          await travarEstoquesEmOrdem(tx, [...idsVenda, ...componentesKit.map((c) => c.ingredienteProdutoId)].map((produtoId) => ({ filialId: data.filialId, produtoId })));
         }
 
         const itensCalculados: Array<{
@@ -465,6 +500,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           const brutoItem = arred2(preco * item.quantidade);
           const totalItem = arred2(brutoItem - descontoItem);
           if (totalItem < 0) throw new ErroDeNegocio('Desconto do item não pode superar o valor do item.', 422);
+          if (brutoItem > LIMITE_VALOR_VENDA) throw new ErroDeNegocio(`Valor do item ${produto.nome} acima do limite permitido para uma venda.`, 422);
           subtotalBruto = arred2(subtotalBruto + brutoItem);
           descontoTotal = arred2(descontoTotal + descontoItem);
           subtotal = arred2(subtotal + totalItem);
@@ -472,6 +508,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         }
         const total = arred2(subtotal - data.desconto);
         if (total < 0) throw new ErroDeNegocio('Desconto da venda não pode superar o subtotal.', 422);
+        if (subtotalBruto > LIMITE_VALOR_VENDA) throw new ErroDeNegocio('Valor da venda acima do limite permitido.', 422);
 
         // FASA 2 — alçada de desconto validada NO BACKEND (não confia no front).
         // Avalia o desconto TOTAL (itens + venda) sobre a base BRUTA: impede que
@@ -711,13 +748,17 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // processo depois do COMMIT não pode deixar chave PROCESSANDO sem
         // vínculo com a venda já gravada.
         if (idemId) {
-          await tx.idempotencyKey.update({
-            where: { id: idemId },
+          // P2 — confirma só se a chave AINDA está PROCESSANDO. Se outro
+          // processamento da mesma chave confirmou antes (a linha fica travada
+          // até o commit dele e o WHERE é reavaliado), esta venda é desfeita.
+          const confirmada = await tx.idempotencyKey.updateMany({
+            where: { id: idemId, status: 'PROCESSANDO' },
             data: { status: 'CONFIRMADA', vendaId: venda.id, responseStatus: 201, responseBody: resposta as Prisma.InputJsonValue },
           });
+          if (confirmada.count !== 1) throw new IdempotenciaJaConcluida();
         }
         return { resultado, resposta };
-      });
+      }), { aoRepetir: (tentativa) => req.log.warn({ tentativa }, 'Venda repetida após deadlock/serialização no PostgreSQL.') });
       transacaoConfirmada = true;
       result = transacao.resultado;
 
@@ -727,15 +768,29 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       // o terminal nem a aba Vendas.
       return reply.status(201).send(transacao.resposta);
     } catch (e) {
-      // FASA 2 — falha: marca a chave como rejeitada para que um retry com a
-      // mesma chave devolva o erro original em vez de duplicar a operação.
       if (idemId && !transacaoConfirmada) {
-        // FASE 1 PDV PRO — ErroDeNegocio carrega `status` (não `statusCode`,
-        // que só existe em erros do Fastify). Sem este fallback, 403/422/503
-        // eram persistidos como 500 na chave e o replay/reconciliação
-        // exibiam "HTTP 500" incorreto.
-        const statusReal = (e as any)?.status ?? (e as any)?.statusCode ?? 500;
-        await concluirIdempotencia(idemId, { status: 'REJEITADA', responseStatus: statusReal, responseBody: { error: (e as any)?.message ?? 'Falha ao processar a venda.' } });
+        if (e instanceof IdempotenciaJaConcluida) {
+          // Outro processamento da MESMA chave já gravou a venda: devolve aquele desfecho.
+          const atual = await prisma.idempotencyKey.findUnique({ where: { id: idemId } });
+          if (atual?.status === 'CONFIRMADA') {
+            return reply.status(atual.responseStatus ?? 201).send(atual.responseBody ?? { duplicada: true, status: atual.status, vendaId: atual.vendaId });
+          }
+        }
+        // P2 — o desfecho gravado na chave é a MESMA resposta pública que o
+        // tratador global envia (lib/resposta-erro.ts), nunca `e.message` de
+        // erro interno. Só recusa definitiva (4xx) fica REJEITADA; falha interna
+        // ou passageira (5xx) libera a chave para o reenvio com a MESMA chave.
+        const publica = classificarErro(e, req.id);
+        try {
+          if (publica.tipo === 'cliente') {
+            await concluirIdempotencia(idemId, { status: 'REJEITADA', responseStatus: publica.status, responseBody: publica.corpo });
+          } else {
+            await liberarIdempotenciaParaReenvio(idemId);
+          }
+        } catch (falhaAoGravar) {
+          // Não mascara o erro original: a chave segue PROCESSANDO e o TTL a libera.
+          req.log.error({ err: falhaAoGravar }, 'não foi possível registrar o desfecho da chave de idempotência');
+        }
       }
       throw e;
     }
@@ -773,6 +828,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       if (autorizacaoCancel) await supervisorAindaPode(prisma, autorizacaoCancel);
       const supervisorCancelValido = Boolean(autorizacaoCancel);
       const somenteOperadorPdv = !gestorVendas;
+      const limiteFilialCancel = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
       // REGRAS DO PDV (operador de caixa): venda paga só se cancela com
       // autorização do supervisor (ou se o próprio operador for supervisor de
       // caixa), no mesmo dia, sem PIX (devolução de PIX ainda não integrada) e
@@ -800,6 +856,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         if (bloqueios.length === 0) throw NaoEncontrado('Venda não encontrada nesta empresa.');
         const venda = await tx.venda.findUnique({ where: { id }, include: { itens: true, pagamentos: true } });
         if (!venda) throw NaoEncontrado('Venda não encontrada nesta empresa.');
+        // P3 — usuário limitado à filial só cancela venda da própria filial.
+        if (limiteFilialCancel && venda.filialId !== limiteFilialCancel) throw NaoEncontrado('Venda não encontrada nesta empresa.');
         if (venda.status !== 'FINALIZADA') throw Conflito(`Venda com status ${venda.status} não pode ser estornada novamente.`);
         if (somenteOperadorPdv) {
           // Mesmo dia operacional da venda.
@@ -833,6 +891,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
               _sum: { quantidade: true },
             })
           : [];
+        // P1 — estorno trava as linhas na mesma ordem fixa da venda.
+        await travarEstoquesEmOrdem(tx, baixas.map((b) => ({ filialId: b.filialId, produtoId: b.produtoId })));
         for (const baixa of baixas) {
           const quantidade = Math.abs(Number(baixa._sum.quantidade ?? 0));
           if (quantidade <= 0) continue;
@@ -891,7 +951,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           // Estorna apenas a parcela em dinheiro. Em pagamento misto, subtrair
           // o total da venda da gaveta inventaria um valor que não entrou nela.
           // REGRESSÃO: só estorna se o caixa estiver ABERTO. Caixa fechado não
-          // deve ter saldo alterado nem receber movimentação SANGRIA automática.
+          // deve ter saldo alterado nem receber movimentação de estorno automática.
           const caixaVenda = await tx.caixa.findUnique({ where: { id: venda.caixaId }, select: { status: true } });
           // Caixa da venda ainda aberto: o dinheiro sai dele. Já fechado: no PDV,
           // o dinheiro devolvido ao cliente sai do caixa aberto AGORA pelo operador
@@ -903,9 +963,11 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             if (Number(atual.saldo) < dinheiroEstornado) throw new ErroDeNegocio(`Não há dinheiro suficiente na gaveta para devolver R$ ${dinheiroEstornado.toFixed(2)}.`, 422);
             caixaDoEstorno = atual.id;
           }
+          // P14: a devolução ao cliente é ESTORNO, não SANGRIA (antes gravava
+          // SANGRIA e inflava as sangrias de quem consultava por tipo).
           if (caixaDoEstorno) {
             await tx.caixa.update({ where: { id: caixaDoEstorno }, data: { saldo: { decrement: dinheiroEstornado } } });
-            await tx.movimentacaoCaixa.create({ data: { caixaId: caixaDoEstorno, vendaId: id, tipo: 'SANGRIA', valor: dinheiroEstornado, motivo: motivoCancelamento, usuarioId: user.id, origem: 'AUTOMATICO', autorizadoPorId: autorizacaoCancel?.supervisorId ?? null } });
+            await tx.movimentacaoCaixa.create({ data: { caixaId: caixaDoEstorno, vendaId: id, tipo: 'ESTORNO', valor: dinheiroEstornado, motivo: motivoCancelamento, usuarioId: user.id, origem: 'AUTOMATICO', autorizadoPorId: autorizacaoCancel?.supervisorId ?? null } });
             estornoDinheiro = { valor: dinheiroEstornado, caixaId: caixaDoEstorno };
           }
         }
@@ -938,7 +1000,10 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         })
         .parse(req.query);
 
-      const indicadores = await prisma.indicadorDiario.findMany({ where: { empresaId: user.empresaId }, orderBy: { data: 'desc' }, take: 30 });
+      // P3 — usuário limitado à filial vê só os números da própria filial.
+      const limiteFilial = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
+      const daFilial = limiteFilial ? { filialId: limiteFilial } : {};
+      const indicadores = await prisma.indicadorDiario.findMany({ where: { empresaId: user.empresaId, ...daFilial }, orderBy: { data: 'desc' }, take: 30 });
       const faturamento = indicadores.reduce((s, i) => s + Number(i.faturamento), 0);
       const qtdVendas = indicadores.reduce((s, i) => s + i.qtdVendas, 0);
       const ticketMedio = qtdVendas ? faturamento / qtdVendas : 0;
@@ -959,15 +1024,15 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       inicioAnterior.setUTCDate(inicioAnterior.getUTCDate() - dias);
 
       const [indicadoresJanela, gruposPeriodo, gruposAnterior] = await Promise.all([
-        prisma.indicadorDiario.findMany({ where: { empresaId: user.empresaId, data: { gte: inicioAnterior } } }),
+        prisma.indicadorDiario.findMany({ where: { empresaId: user.empresaId, ...daFilial, data: { gte: inicioAnterior } } }),
         prisma.venda.groupBy({
           by: ['status'],
-          where: { empresaId: user.empresaId, createdAt: { gte: inicioPeriodo } },
+          where: { empresaId: user.empresaId, ...daFilial, createdAt: { gte: inicioPeriodo } },
           _count: { _all: true },
         }),
         prisma.venda.groupBy({
           by: ['status'],
-          where: { empresaId: user.empresaId, createdAt: { gte: inicioAnterior, lt: inicioPeriodo } },
+          where: { empresaId: user.empresaId, ...daFilial, createdAt: { gte: inicioAnterior, lt: inicioPeriodo } },
           _count: { _all: true },
         }),
       ]);

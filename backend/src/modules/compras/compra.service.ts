@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
-import { aplicarMovimento } from '../estoque/estoque.service.js';
+import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
 import { registrarHistoricoPrecos } from '../produtos/produto-campos.js';
 import { recalcularCustoDosKits } from '../produtos/kit.service.js';
 import { gerarPdf } from '../../lib/pdf.js';
@@ -103,7 +103,7 @@ export async function confirmarRecebimento(tx: Tx, p: {
 
   const pendente = (i: (typeof compra.itens)[number]) => new Decimal(i.quantidade).minus(i.quantidadeRecebida);
   const linhas = p.itens === 'TOTAL'
-    ? compra.itens.filter((i) => pendente(i).greaterThan(0)).map((i) => ({ item: i, recebido: pendente(i), avariada: new Decimal(0), recusada: new Decimal(0), divergencia: null as string | null }))
+    ? compra.itens.filter((i) => pendente(i).greaterThan(0)).map((i) => ({ item: i, recebido: pendente(i), avariada: new Decimal(0), recusada: new Decimal(0), aceita: pendente(i), divergencia: null as string | null }))
     : p.itens.map((r) => {
         const item = compra.itens.find((i) => i.id === r.compraItemId);
         if (!item) throw NaoEncontrado('Item não pertence a esta compra.');
@@ -114,17 +114,30 @@ export async function confirmarRecebimento(tx: Tx, p: {
         if (recebido.greaterThan(pendente(item))) {
           throw new ErroDeNegocio(`Quantidade recebida (${recebido}) maior que o pendente (${pendente(item)}) no item ${item.id.slice(-6)}.`, 422);
         }
-        return { item, recebido, avariada, recusada, divergencia: r.divergencia?.trim() || null };
+        // P6 — "Recebida" é o que chegou fisicamente; avaria e recusa estão DENTRO
+        // dela. Só a quantidade ACEITA entra no estoque, no custo e na conta a
+        // pagar. Avariada/recusada continuam pendentes no pedido (o fornecedor
+        // repõe, ou alguém usa "Concluir" para encerrar o saldo).
+        if (avariada.plus(recusada).greaterThan(recebido)) {
+          throw new ErroDeNegocio(`Avariada (${avariada}) + recusada (${recusada}) maior que a recebida (${recebido}) no item ${item.id.slice(-6)}. A avaria e a recusa fazem parte do que chegou.`, 422);
+        }
+        const aceita = recebido.minus(avariada).minus(recusada);
+        return { item, recebido, avariada, recusada, aceita, divergencia: r.divergencia?.trim() || null };
       });
   if (new Set(linhas.map((l) => l.item.id)).size !== linhas.length) throw new ErroDeNegocio('Cada item aparece uma vez por recebimento.', 400);
   if (!linhas.some((l) => l.recebido.greaterThan(0))) throw new ErroDeNegocio('Informe ao menos uma quantidade recebida maior que zero.', 400);
 
+  // P1 — trava todas as linhas de estoque do recebimento de uma vez, na ordem
+  // fixa usada pela venda, antes do laço por item.
+  await travarEstoquesEmOrdem(tx, linhas.filter((l) => l.aceita.greaterThan(0)).map((l) => ({ filialId: compra.filialId, produtoId: l.item.produtoId })));
+
   const numero = (await tx.compraRecebimento.count({ where: { compraId: compra.id } })) + 1;
-  // Valor da mercadoria aceita neste recebimento (base do financeiro).
+  // Valor da mercadoria ACEITA neste recebimento (base do financeiro). P6: antes
+  // usava a recebida inteira, e a avaria era paga.
   const valorItens = linhas.reduce((s, l) => {
     const q = Number(l.item.quantidade);
     const unitLiquido = q > 0 ? (q * Number(l.item.valorUnit) - Number(l.item.desconto)) / q : Number(l.item.valorUnit);
-    return s + l.recebido.toNumber() * unitLiquido;
+    return s + l.aceita.toNumber() * unitLiquido;
   }, 0);
   const recebimento = await tx.compraRecebimento.create({
     data: {
@@ -137,15 +150,17 @@ export async function confirmarRecebimento(tx: Tx, p: {
   for (const l of linhas) {
     const item = l.item;
     const fator = item.fatorAplicado && Number(item.fatorAplicado) > 0 ? Number(item.fatorAplicado) : 1;
-    const qtdBase = l.recebido.times(fator).toDecimalPlaces(3).toNumber();
+    // Quantidade que ENTRA no estoque, na unidade base (só o aceito).
+    const qtdBase = l.aceita.times(fator).toDecimalPlaces(3).toNumber();
     await tx.compraRecebimentoItem.create({
       data: {
         empresaId: p.empresaId, recebimentoId: recebimento.id, compraItemId: item.id, produtoId: item.produtoId,
         quantidadeRecebida: l.recebido, quantidadeBase: qtdBase, quantidadeAvariada: l.avariada, quantidadeRecusada: l.recusada, divergencia: l.divergencia,
       },
     });
-    if (l.recebido.lessThanOrEqualTo(0)) continue;
-    await tx.compraItem.update({ where: { id: item.id }, data: { quantidadeRecebida: { increment: l.recebido } } });
+    if (l.aceita.lessThanOrEqualTo(0)) continue;
+    // O saldo do pedido baixa só pelo aceito: avaria e recusa seguem pendentes.
+    await tx.compraItem.update({ where: { id: item.id }, data: { quantidadeRecebida: { increment: l.aceita } } });
 
     const produto = await tx.produto.findFirst({ where: { id: item.produtoId, empresaId: p.empresaId } });
     if (!produto) throw NaoEncontrado('Produto da compra não pertence à empresa.');
@@ -187,7 +202,7 @@ export async function confirmarRecebimento(tx: Tx, p: {
     }
   }
   // Kits que usam algum produto recebido: o custo do kit acompanha (preço de venda não muda).
-  await recalcularCustoDosKits(tx, p.empresaId, [...new Set(linhas.filter((l) => l.recebido.greaterThan(0)).map((l) => l.item.produtoId))], {
+  await recalcularCustoDosKits(tx, p.empresaId, [...new Set(linhas.filter((l) => l.aceita.greaterThan(0)).map((l) => l.item.produtoId))], {
     usuarioId: p.usuarioId, justificativa: `Componente atualizado no recebimento da compra ${compra.id}`, origem: 'COMPRA',
   });
 

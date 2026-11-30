@@ -86,11 +86,11 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
         acao: 'CRIAR',
         entidade: 'Usuario',
         entidadeId: usuario.id,
-        valorNovo: { nome: data.nome, email: data.email, cargo: data.cargo ?? null },
+        valorNovo: { nome: data.nome, email: data.email, cargo: data.cargo ?? null, filialId: data.filialId ?? null },
         origem: data.origem,
         ip: req.ip,
       });
-      return { id: usuario.id, nome: usuario.nome, email: usuario.email, cargo: usuario.cargo };
+      return { id: usuario.id, nome: usuario.nome, email: usuario.email, cargo: usuario.cargo, filialId: usuario.filialId };
     },
   );
 
@@ -125,6 +125,39 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
         contexto: `Cargo alterado para ${ROTULO_CARGO[cargo]}`,
       });
       return { ok: true, cargo };
+    },
+  );
+
+  // P3 — filial do usuário: com filial definida, ele opera e enxerga só ela em
+  // PDV, vendas e estoque (exceto quem tem `administrar` no módulo). `null` =
+  // "Todas as filiais". Não mexe em permissões.
+  app.put(
+    '/usuarios/:id/filial',
+    { preHandler: [app.authenticate, await permissaoMiddleware('usuarios', 'editar')] },
+    async (req: FastifyRequest, reply: any) => {
+      const { id } = req.params as { id: string };
+      const { filialId } = z.object({ filialId: z.string().min(1).nullable() }).parse(req.body);
+      if (id === req.user.id) return reply.code(403).send({ error: 'Você não pode trocar a própria filial. Peça a outro gestor.' });
+      const alvo = await prisma.usuario.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { id: true, filialId: true } });
+      if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
+      if (filialId) {
+        const filial = await prisma.filial.findFirst({ where: { id: filialId, empresaId: req.user.empresaId }, select: { id: true } });
+        if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
+      }
+      await prisma.usuario.update({ where: { id }, data: { filialId } });
+      await registrarAuditoria({
+        usuarioId: req.user.id,
+        empresaId: req.user.empresaId,
+        acao: 'EDITAR',
+        entidade: 'Usuario',
+        entidadeId: id,
+        valorAnterior: { filialId: alvo.filialId },
+        valorNovo: { filialId },
+        origem: 'MANUAL',
+        ip: req.ip,
+        contexto: filialId ? 'Filial do usuário definida' : 'Usuário liberado para todas as filiais',
+      });
+      return { ok: true, filialId };
     },
   );
 

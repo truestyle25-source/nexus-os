@@ -5,7 +5,7 @@
  *  - criar (número sequencial), editar, visualizar; totais (itens − desconto + frete + outras);
  *  - fluxo: rascunho → aprovação (quando exigida) → envio → confirmação; transições inválidas recusadas;
  *  - fornecedor bloqueado não recebe pedido nem envio; dados do fornecedor carregados na ficha;
- *  - PEDIDO NÃO MOVIMENTA ESTOQUE; recebimento parcial (80 de 100 kg) → +80 no estoque, saldo 20,
+ *  - PEDIDO NÃO MOVIMENTA ESTOQUE; recebimento parcial (80 de 100 kg, 2 avariados) → +78 no estoque (P6), saldo 22,
  *    status PARCIAL; recebimento do saldo → RECEBIDA; quantidade maior que o pendente recusada;
  *    avaria/recusa/divergência registradas; chave repetida não duplica; conversão CX → UN;
  *  - financeiro proporcional (sem duplicar; fecha o total no último recebimento), parcelas;
@@ -192,7 +192,7 @@ test('compras — ficha completa, fluxo e recebimento parcial', { skip: !BANCO_D
     (globalThis as any).__nf = nf.b.id;
   });
 
-  await t.test('recebimento parcial: 80 de 100 kg → estoque +80, saldo 20, PARCIAL, financeiro proporcional', async () => {
+  await t.test('recebimento parcial: 80 de 100 kg, 2 avariados → estoque +78 (P6), saldo 22, PARCIAL, financeiro proporcional ao aceito', async () => {
     const antes = await saldo(P.FAR);
     const maior = await call('POST', `/api/v1/compras/${compraId}/recebimentos`, H, { idempotencyKey: `r-${SUF}-maior`, itens: [{ compraItemId: itemFarinha, quantidadeRecebida: 101 }] });
     assert.equal(maior.s, 422, 'acima do pendente');
@@ -202,10 +202,11 @@ test('compras — ficha completa, fluxo e recebimento parcial', { skip: !BANCO_D
     });
     assert.equal(r.s, 201, JSON.stringify(r.b).slice(0, 300));
     assert.equal(r.b.ficha.compra.status, 'PARCIAL');
-    assert.equal(await saldo(P.FAR), antes + 80, 'entraram 80 kg');
+    // P6: dos 80 kg que chegaram, 2 vieram avariados — entram só os 78 aceitos.
+    assert.equal(await saldo(P.FAR), antes + 78, 'entraram 78 kg (80 − 2 avariados)');
     assert.equal(await saldo(P.OVO), 12, '1 CX = 12 UN no estoque');
     const far = r.b.ficha.itens.find((i: any) => i.id === itemFarinha);
-    assert.equal(far.quantidadePendente, 20);
+    assert.equal(far.quantidadePendente, 22, 'os 2 avariados seguem pendentes para reposição');
     assert.equal(far.situacao, 'PARCIAL');
     const rec = r.b.ficha.recebimentos[0];
     assert.equal(rec.itens.find((i: any) => i.compraItemId === itemFarinha).avariada, 2);
@@ -213,14 +214,14 @@ test('compras — ficha completa, fluxo e recebimento parcial', { skip: !BANCO_D
     const mov = await prisma.estoqueMovimentacao.findFirst({ where: { recebimentoId: r.b.recebimentoId, produtoId: P.FAR } });
     assert.equal(mov?.tipo, 'COMPRA'); assert.equal(mov?.documento, compraId); assert.equal(mov?.filialId, A.fA.id);
     assert.equal(await saldo(P.FAR, A.fB.id), 0, 'outra filial intacta');
-    // financeiro: (80×5,2 + 12) / 764 × 789 = 428 / 764 × 789 = 442,0 em 2 parcelas
+    // financeiro sobre o ACEITO (P6): (78×5,2 + 12) / 764 × 789 = 417,6 / 764 × 789 = 431,26 em 2 parcelas
     const fin = await prisma.financeiro.findMany({ where: { compraId }, orderBy: { vencimento: 'asc' } });
     assert.equal(fin.length, 2, '2 parcelas');
-    assert.equal(Math.round(fin.reduce((s, f) => s + Number(f.valor), 0) * 100) / 100, 442.01);
+    assert.equal(Math.round(fin.reduce((s, f) => s + Number(f.valor), 0) * 100) / 100, 431.26);
     // repetir a mesma chave não duplica nada
     const dup = await call('POST', `/api/v1/compras/${compraId}/recebimentos`, H, { idempotencyKey: `r-${SUF}-1`, itens: [{ compraItemId: itemFarinha, quantidadeRecebida: 80 }] });
     assert.equal(dup.s, 200); assert.equal(dup.b.duplicado, true);
-    assert.equal(await saldo(P.FAR), antes + 80, 'sem entrada dobrada');
+    assert.equal(await saldo(P.FAR), antes + 78, 'sem entrada dobrada');
     assert.equal(await prisma.financeiro.count({ where: { compraId } }), 2, 'sem conta dobrada');
     assert.equal((await call('POST', `/compras/${compraId}/cancelar`, H, { motivo: 'teste' })).s, 409, 'parcial não cancela');
   });

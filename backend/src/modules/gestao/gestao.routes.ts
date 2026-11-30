@@ -5,6 +5,9 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { filtroMetas } from '../../lib/escopo-proprio.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
+import { ErroDeNegocio } from '../../lib/erros.js';
+import { filialDoUsuario, GESTAO_FINANCEIRO } from '../../lib/escopo-filial.js';
+import { ehSoData, instanteDoDiaLocal } from '../../lib/periodo-relatorio.js';
 
 /**
  * Categorias de lançamento que entram como DEDUÇÃO DA RECEITA, e não como
@@ -47,9 +50,12 @@ export async function gestaoRoutes(app: FastifyInstance) {
   // passam a ser calculados sobre o conjunto INTEIRO do filtro (aggregate),
   // não sobre a página exibida.
   app.get('/financeiro', { preHandler: [app.authenticate, await permissaoMiddleware('financeiro', 'visualizar')] }, async (req:any, reply:any) => {
-    const { tipo, status, periodoInicio, periodoFim } = req.query as any;
+    const { tipo, status, periodoInicio, periodoFim, filialId } = req.query as any;
     const where:any = { empresaId: req.user.empresaId };
     if (tipo) where.tipo = tipo;
+    // P8: filtro por filial; `filialId=GERAL` = lançamentos gerais da empresa (sem filial).
+    if (filialId === 'GERAL') where.filialId = null;
+    else if (filialId) where.filialId = String(filialId);
     // `VENCIDO` é DERIVADO (abaixo), nunca gravado. Filtrar por ele no banco
     // como `status = 'VENCIDO'` nunca encontraria nada, porque o valor real é
     // PENDENTE — o filtro "Vencido" voltaria vazio mesmo com contas vencidas na
@@ -163,10 +169,27 @@ export async function gestaoRoutes(app: FastifyInstance) {
         .refine((v) => v === undefined || !Number.isNaN(new Date(v).getTime()), {
           message: 'Vencimento inválido. Use uma data real.',
         }),
-      status: z.enum(['PENDENTE','PAGO','VENCIDO','CANCELADO']).default('PENDENTE'),
-      origem: z.enum(['MANUAL','IMPORTADO','API','AUTOMATICO']).default('MANUAL')
+      // P7: VENCIDO é calculado na leitura (PENDENTE com vencimento passado) e
+      // CANCELADO só existe por `POST /financeiro/:id/cancelar`, com motivo e
+      // auditoria. Na criação, só PENDENTE ou PAGO (já quitado).
+      status: z.enum(['PENDENTE','PAGO']).default('PENDENTE'),
+      origem: z.enum(['MANUAL','IMPORTADO','API','AUTOMATICO']).default('MANUAL'),
+      // P8: filial do lançamento. Vazio/null = "Geral da empresa" (custo que
+      // não é de uma filial só). Antes o campo não existia e todo lançamento
+      // manual nascia sem filial, sumindo do DRE por filial.
+      filialId: z.string().trim().min(1).nullable().optional(),
     });
     const data = schema.parse(req.body);
+    // Escopo do P3: quem está limitado a uma filial lança sempre nela.
+    const limiteFilial = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_FINANCEIRO);
+    let filialId: string | null = data.filialId ?? null;
+    if (limiteFilial) {
+      if (filialId && filialId !== limiteFilial) throw new ErroDeNegocio('Você só pode lançar na sua filial.', 403);
+      filialId = limiteFilial;
+    } else if (filialId) {
+      const filial = await prisma.filial.findFirst({ where: { id: filialId, empresaId: req.user.empresaId }, select: { id: true } });
+      if (!filial) throw new ErroDeNegocio('Filial não encontrada nesta empresa.', 404);
+    }
     const fin = await prisma.financeiro.create({
       data: {
         empresaId: req.user.empresaId,
@@ -177,11 +200,89 @@ export async function gestaoRoutes(app: FastifyInstance) {
         valor: data.valor,
         vencimento: data.vencimento ? new Date(data.vencimento) : null,
         status: data.status as any,
+        filialId,
+        // P7: lançamento criado já pago guarda a data do pagamento.
+        ...(data.status === 'PAGO' ? { pagoEm: new Date() } : {}),
         origem: data.origem as any
       }
     });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'CRIAR', entidade: 'Financeiro', entidadeId: fin.id, valorNovo: fin, origem: data.origem as any, ip: req.ip });
     return fin;
+  });
+
+  // ── P7: baixa, estorno de baixa e cancelamento de títulos ─────────────
+  // Antes não existia nenhuma rota que mudasse o status: contas a pagar de
+  // compras, aluguel e salários ficavam PENDENTE para sempre, o Fluxo de Caixa
+  // nunca via a saída e a conciliação bancária (que só aceita PAGO) não tinha
+  // com o que casar o extrato. Cada transição é condicionada ao status atual
+  // no próprio UPDATE (`updateMany` com `status` no where), então dois cliques
+  // simultâneos não dão baixa duas vezes.
+  const cobrancaAtiva = (f: { cobrancaId: string | null; cobrancaStatus: string | null }) =>
+    Boolean(f.cobrancaId) && f.cobrancaStatus !== 'CANCELADA';
+  const tituloDaEmpresa = async (id: string, empresaId: string) => {
+    const f = await prisma.financeiro.findFirst({ where: { id, empresaId } });
+    if (!f) throw new ErroDeNegocio('Lançamento não encontrado.', 404);
+    return f;
+  };
+  const resposta = (l: any) => {
+    const hoje0 = new Date(); hoje0.setHours(0, 0, 0, 0);
+    return l.status === 'PENDENTE' && l.vencimento && l.vencimento < hoje0 ? { ...l, status: 'VENCIDO' } : l;
+  };
+
+  app.post('/financeiro/:id/baixa', { preHandler: [(app as any).authenticate, await permissaoMiddleware('financeiro', 'editar')] }, async (req: any) => {
+    const { id } = req.params as { id: string };
+    const empresaId = req.user.empresaId;
+    const body = z.object({
+      // Dia do pagamento (AAAA-MM-DD). Sem ele, hoje. Não aceita data futura.
+      dataPagamento: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a data no formato AAAA-MM-DD.').optional(),
+    }).parse(req.body ?? {});
+    const f = await tituloDaEmpresa(id, empresaId);
+    if (f.status !== 'PENDENTE') throw new ErroDeNegocio(`Este lançamento já está ${f.status === 'PAGO' ? 'pago' : 'cancelado'}.`, 409);
+    if (cobrancaAtiva(f)) throw new ErroDeNegocio('Este lançamento tem cobrança em andamento no provedor: a baixa acontece quando o provedor confirmar o pagamento.', 409);
+    const fuso = (await prisma.empresa.findUnique({ where: { id: empresaId }, select: { fusoHorario: true } }))?.fusoHorario || 'America/Sao_Paulo';
+    const hojeLocal = new Intl.DateTimeFormat('en-CA', { timeZone: fuso, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const dia = body.dataPagamento ?? hojeLocal;
+    if (!ehSoData(dia)) throw new ErroDeNegocio('Data do pagamento inválida.', 400);
+    if (dia > hojeLocal) throw new ErroDeNegocio('A data do pagamento não pode ser futura.', 400);
+    // Meio-dia local do dia informado: o dia não muda ao converter de fuso.
+    const pagoEm = body.dataPagamento ? new Date(instanteDoDiaLocal(dia, fuso).getTime() + 12 * 3600_000) : new Date();
+    const r = await prisma.financeiro.updateMany({ where: { id, empresaId, status: 'PENDENTE' }, data: { status: 'PAGO', pagoEm } });
+    if (r.count === 0) throw new ErroDeNegocio('O lançamento mudou enquanto a baixa era feita. Atualize a tela.', 409);
+    const depois = await prisma.financeiro.findUnique({ where: { id } });
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'EDITAR', entidade: 'Financeiro', entidadeId: id, valorAnterior: { status: f.status }, valorNovo: { status: 'PAGO', pagoEm: pagoEm.toISOString(), acao: 'BAIXA' }, origem: 'MANUAL', ip: req.ip, contexto: 'Baixa manual de título (P7)' });
+    return resposta(depois);
+  });
+
+  app.post('/financeiro/:id/estornar-baixa', { preHandler: [(app as any).authenticate, await permissaoMiddleware('financeiro', 'editar')] }, async (req: any) => {
+    const { id } = req.params as { id: string };
+    const empresaId = req.user.empresaId;
+    const body = z.object({ motivo: z.string().trim().min(10, 'Explique o estorno (mínimo 10 letras).').max(300) }).parse(req.body ?? {});
+    const f = await tituloDaEmpresa(id, empresaId);
+    if (f.status !== 'PAGO') throw new ErroDeNegocio('Só um lançamento pago pode ter a baixa estornada.', 409);
+    if (f.vendaId) throw new ErroDeNegocio('Receita de venda: para desfazer, cancele a venda com estorno do financeiro.', 409);
+    if (f.pagamentoExternoId) throw new ErroDeNegocio('Pagamento confirmado pelo provedor da cobrança: não pode ser estornado aqui.', 409);
+    const conciliado = await prisma.conciliacaoBancaria.findFirst({ where: { empresaId, financeiroId: id, desfeitaEm: null }, select: { id: true } });
+    if (conciliado) throw new ErroDeNegocio('Lançamento conciliado com o extrato: desfaça a conciliação no Fluxo de Caixa antes.', 409);
+    const r = await prisma.financeiro.updateMany({ where: { id, empresaId, status: 'PAGO' }, data: { status: 'PENDENTE', pagoEm: null } });
+    if (r.count === 0) throw new ErroDeNegocio('O lançamento mudou enquanto o estorno era feito. Atualize a tela.', 409);
+    const depois = await prisma.financeiro.findUnique({ where: { id } });
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'EDITAR', entidade: 'Financeiro', entidadeId: id, valorAnterior: { status: 'PAGO', pagoEm: f.pagoEm ? f.pagoEm.toISOString() : null }, valorNovo: { status: 'PENDENTE', acao: 'ESTORNO_BAIXA', motivo: body.motivo }, origem: 'MANUAL', ip: req.ip, contexto: 'Estorno de baixa (P7)' });
+    return resposta(depois);
+  });
+
+  app.post('/financeiro/:id/cancelar', { preHandler: [(app as any).authenticate, await permissaoMiddleware('financeiro', 'cancelar')] }, async (req: any) => {
+    const { id } = req.params as { id: string };
+    const empresaId = req.user.empresaId;
+    const body = z.object({ motivo: z.string().trim().min(10, 'Explique o cancelamento (mínimo 10 letras).').max(300) }).parse(req.body ?? {});
+    const f = await tituloDaEmpresa(id, empresaId);
+    if (f.status !== 'PENDENTE') throw new ErroDeNegocio(`Só um lançamento em aberto pode ser cancelado (este está ${f.status === 'PAGO' ? 'pago' : 'cancelado'}).`, 409);
+    if (f.vendaId) throw new ErroDeNegocio('Receita de venda: cancele pela venda, que estorna o financeiro junto.', 409);
+    if (cobrancaAtiva(f)) throw new ErroDeNegocio('Este lançamento tem cobrança em andamento no provedor: cancele a cobrança antes.', 409);
+    const r = await prisma.financeiro.updateMany({ where: { id, empresaId, status: 'PENDENTE' }, data: { status: 'CANCELADO' } });
+    if (r.count === 0) throw new ErroDeNegocio('O lançamento mudou enquanto o cancelamento era feito. Atualize a tela.', 409);
+    const depois = await prisma.financeiro.findUnique({ where: { id } });
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'EDITAR', entidade: 'Financeiro', entidadeId: id, valorAnterior: { status: f.status }, valorNovo: { status: 'CANCELADO', acao: 'CANCELAMENTO', motivo: body.motivo }, origem: 'MANUAL', ip: req.ip, contexto: 'Cancelamento de título (P7)' });
+    return depois;
   });
 
   // Fluxo de caixa (item do menu "Fluxo" — antes não existia nenhum
@@ -218,7 +319,9 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const proximos30 = new Date(hoje); proximos30.setDate(proximos30.getDate() + 30);
 
     const realizados = await prisma.financeiro.findMany({
-      where: { empresaId: req.user.empresaId, status: 'PAGO', createdAt: { gte: inicio, lte: fim } },
+      // P7: realizado pela DATA DO PAGAMENTO (pagoEm); sem ela (vendas e
+      // lançamentos antigos), pela data de criação — a mesma regra da IA.
+      where: { empresaId: req.user.empresaId, status: 'PAGO', OR: [{ pagoEm: { gte: inicio, lte: fim } }, { pagoEm: null, createdAt: { gte: inicio, lte: fim } }] },
       orderBy: { createdAt: 'asc' },
     });
     // Contas em aberto que entram na projeção: PENDENTE com vencimento ATÉ +30 dias.
@@ -257,7 +360,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
 
     const porDia: Record<string, { entradas: number; saidas: number }> = {};
     for (const l of realizados) {
-      const dia = diaDe(l.createdAt);
+      const dia = diaDe(l.pagoEm ?? l.createdAt);
       porDia[dia] = porDia[dia] || { entradas: 0, saidas: 0 };
       if (l.tipo === 'RECEITA') porDia[dia].entradas += Number(l.valor); else porDia[dia].saidas += Number(l.valor);
     }
@@ -310,27 +413,61 @@ export async function gestaoRoutes(app: FastifyInstance) {
     if (inicio > fim) {
       return reply.status(400).send({ error: 'O início do período é posterior ao fim.' });
     }
-    const whereFin:any = { empresaId: req.user.empresaId, createdAt: { gte: inicio, lte: fim }, status: { not: 'CANCELADO' } };
+    // ── P4: REGIME DE COMPETÊNCIA ────────────────────────────────────────
+    // Antes: tudo pelo `createdAt` (data de lançamento) — um aluguel lançado
+    // em 29/11 com vencimento em 10/12 entrava em novembro. Agora:
+    //   • receita de VENDA entra pela data da venda (a mesma base do CMV);
+    //   • demais lançamentos entram pelo VENCIMENTO; sem vencimento, pelo
+    //     lançamento.
+    const periodo = { gte: inicio, lte: fim };
+    const whereFin:any = {
+      empresaId: req.user.empresaId,
+      status: { not: 'CANCELADO' },
+      OR: [
+        { vendaId: { not: null }, createdAt: periodo },
+        { vendaId: null, vencimento: periodo },
+        { vendaId: null, vencimento: null, createdAt: periodo },
+      ],
+    };
     if (filialId) whereFin.filialId = filialId;
 
     const financeiros = await prisma.financeiro.findMany({ where: whereFin });
+    // P8: no DRE por filial, os lançamentos SEM filial ("Geral da empresa") não
+    // são de nenhuma filial e não são rateados. Saem à parte, informativos,
+    // para que soma das filiais + geral = DRE da empresa.
+    const gerais = filialId ? await prisma.financeiro.findMany({ where: { ...whereFin, filialId: null } }) : [];
     const receitas = financeiros.filter((f:any)=>f.tipo==='RECEITA');
-    const despesas = financeiros.filter((f:any)=>f.tipo==='DESPESA');
+    // ── P4: COMPRA DE MERCADORIA NÃO É DESPESA DO DRE ────────────────────
+    // A conta a pagar do recebimento de compra (`compraId`) é estoque: vira
+    // custo quando a mercadoria é vendida, e isso já entra pelo CMV. Somá-la
+    // às despesas contava o custo duas vezes. Ela continua no Financeiro e no
+    // Fluxo de Caixa; aqui só aparece como informação (`comprasParaEstoque`).
+    const comprasParaEstoque = financeiros.filter((f:any)=>f.tipo==='DESPESA' && f.compraId);
+    const despesas = financeiros.filter((f:any)=>f.tipo==='DESPESA' && !f.compraId);
+    const somaCentavos = (lista:any[]) => lista.reduce((s:number,f:any)=>s+Math.round(Number(f.valor)*100),0);
+    const reais = (centavos:number) => Math.round(centavos) / 100;
 
-    const receitaBruta = receitas.reduce((s:number,f:any)=>s+Number(f.valor),0);
+    const receitaBrutaC = somaCentavos(receitas);
     // Deduções = impostos sobre vendas e devoluções. Só contam lançamentos de
     // DESPESA: um lançamento de RECEITA com categoria "impostos" (estorno,
     // por exemplo) NÃO reduz a receita — ele já entra em `receitaBruta` pelo
     // próprio tipo, e descontá-lo aqui contaria o mesmo valor duas vezes.
-    const deducoes = despesas.filter((f:any)=>ehDeducao(f.categoria)).reduce((s:number,f:any)=>s+Number(f.valor),0);
-    const receitaLiquida = receitaBruta - deducoes;
+    const deducoesC = somaCentavos(despesas.filter((f:any)=>ehDeducao(f.categoria)));
+    const receitaLiquidaC = receitaBrutaC - deducoesC;
 
     // Custos = custo dos produtos vendidos - calcular pelas vendas no período
     const vendasPeriodo = await prisma.venda.findMany({ where: { empresaId: req.user.empresaId, createdAt: { gte: inicio, lte: fim }, status: 'FINALIZADA', ...(filialId?{filialId}:{}) }, include: { itens: true } });
-    const custos = vendasPeriodo.reduce((s,v)=>s+v.itens.reduce((si,item)=>si+Number(item.custoUnitario)*Number(item.quantidade),0),0);
+    const custosC = vendasPeriodo.reduce((s,v)=>s+v.itens.reduce((si,item)=>si+Number(item.custoUnitario)*Number(item.quantidade)*100,0),0);
 
-    const despesasOperacionais = despesas.filter((f:any)=>!CATEGORIAS_DEDUCAO.includes(f.categoria)).reduce((s:number,f:any)=>s+Number(f.valor),0);
-    const resultadoOperacional = receitaLiquida - custos - despesasOperacionais;
+    // P4: a MESMA regra de dedução (sem diferenciar caixa e acento) separa as
+    // despesas operacionais — antes "Impostos" entrava nas duas linhas.
+    const despesasC = somaCentavos(despesas.filter((f:any)=>!ehDeducao(f.categoria)));
+    const receitaBruta = reais(receitaBrutaC);
+    const deducoes = reais(deducoesC);
+    const receitaLiquida = reais(receitaLiquidaC);
+    const custos = reais(custosC);
+    const despesasOperacionais = reais(despesasC);
+    const resultadoOperacional = reais(receitaLiquidaC - Math.round(custosC) - despesasC);
     const lucroPrejuizo = resultadoOperacional; // simplificado sem IR
 
     // ── MARGEM SEM RECEITA NÃO É "0%", é "não calculável" ────────────────
@@ -360,7 +497,24 @@ export async function gestaoRoutes(app: FastifyInstance) {
       origem: 'AUTOMATICO',
     };
 
-    return { dre, detalhes: { receitaBruta, deducoes, receitaLiquida, custos, despesas: despesasOperacionais, resultadoOperacional, lucroPrejuizo, margemBruta, margemLiquida, qtdVendas: vendasPeriodo.length } };
+    return {
+      dre,
+      detalhes: { receitaBruta, deducoes, receitaLiquida, custos, despesas: despesasOperacionais, resultadoOperacional, lucroPrejuizo, margemBruta, margemLiquida, qtdVendas: vendasPeriodo.length },
+      // P4: informativo — não entra no resultado (vira custo pelo CMV quando vendido).
+      comprasParaEstoque: reais(somaCentavos(comprasParaEstoque)),
+      ...(filialId ? {
+        // P8: informativo — lançamentos gerais da empresa no período, fora deste DRE de filial.
+        geralDaEmpresa: (() => {
+          const desp = gerais.filter((f:any)=>f.tipo==='DESPESA' && !f.compraId);
+          return {
+            receitas: reais(somaCentavos(gerais.filter((f:any)=>f.tipo==='RECEITA'))),
+            deducoes: reais(somaCentavos(desp.filter((f:any)=>ehDeducao(f.categoria)))),
+            despesas: reais(somaCentavos(desp.filter((f:any)=>!ehDeducao(f.categoria)))),
+          };
+        })(),
+      } : {}),
+      regime: 'competencia: vendas pela data da venda; demais lançamentos pelo vencimento (sem vencimento, pela data de lançamento)',
+    };
   });
 
   // ROI Seção 17
