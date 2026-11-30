@@ -9,6 +9,7 @@
  * Roda só no Postgres de teste (localhost:5432/nexus_os_test), como compras-ficha.
  */
 import { test } from 'node:test';
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import jwt from '@fastify/jwt';
@@ -35,7 +36,7 @@ test('P6: avaria e recusa não entram no estoque nem na conta a pagar e ficam pe
     if (error?.statusCode >= 400 && error?.statusCode < 500) return reply.status(error.statusCode).send({ error: error.message });
     return reply.status(500).send({ error: 'Erro interno do servidor.', detalhe: String(error?.message).slice(0, 300) });
   });
-  await app.register(jwt, { secret: 'segredo-teste-p6-avaria-0123456789abcdef' });
+  await app.register(jwt, { secret: randomBytes(32).toString('hex') });
   await registerAuthentication(app);
   for (const r of [comprasRoutes, compraFichaRoutes, produtosRoutes, produtoFichaRoutes, fornecedorFichaRoutes]) await app.register(r);
   await app.ready();

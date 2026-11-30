@@ -5,3 +5,7 @@
 # Falso positivo (27/11/2026): segredo inventado no teste do cracha do NEXUS CLUB, ja trocado por valor
 # gerado na hora no commit seguinte. Ignora SO esta ocorrencia; nao e segredo real.
 66f936a6855c9a36632de2794f6ef431e303cf7d:backend/tests/clube-auth.test.ts:generic-api-key:64
+
+# Falso positivo (30/11/2026): segredo JWT inventado no teste P6 (avaria no recebimento), ja trocado por
+# valor gerado na hora no commit seguinte. Ignora SO esta ocorrencia; nao e segredo real.
+b47986e6f44f3b94d1598fdd8a5dc8c3bfbf00bc:backend/tests/p6-avaria-recebimento.test.ts:generic-api-key:38
