@@ -6,7 +6,7 @@ import jwt from '@fastify/jwt';
 import cookie from '@fastify/cookie';
 import dotenv from 'dotenv';
 import { pathToFileURL } from 'node:url';
-import { Prisma } from '@prisma/client';
+import { classificarErro } from './lib/resposta-erro.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { dashboardRealRoutes } from './modules/dashboard/dashboard.routes.js';
 import { empresaRoutes } from './modules/empresa/empresa.routes.js';
@@ -67,9 +67,8 @@ import { fiscalRoutes } from './modules/fiscal/fiscal.routes.js';
 import { registerAuthentication } from './middlewares/auth.js';
 import { prisma } from './lib/prisma.js';
 import { comoSistema } from './lib/tenant-context.js';
-import { ErroDeNegocio } from './lib/erros.js';
 import { opcoesDeLog } from './lib/logger.js';
-import { configuracaoTrustProxy } from './lib/client-ip.js';
+import { avisoConfiguracaoProxy, configuracaoTrustProxy } from './lib/client-ip.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createRateLimiter } from './middlewares/rateLimiter.js';
@@ -164,54 +163,24 @@ await app.register(registerAuthentication);
  *     o detalhe completo vai só para o log do servidor, nunca na resposta.
  */
 app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
+  // P2 — a tradução erro → resposta pública vive em lib/resposta-erro.ts, a
+  // mesma regra que a idempotência das vendas usa ao gravar o desfecho.
   // Nível de log pelo TIPO do erro: falha do cliente (validação, regra de negócio,
   // 4xx) é `info`; só o que vira 500 é `error` — é o que monitoramento e alertas contam.
   const rota = request.routeOptions?.url ?? request.url.split('?')[0];
-  const erroDoCliente = error.name === 'ZodError'
-    || error instanceof ErroDeNegocio && error.status < 500
-    || (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2002' || error.code === 'P2025'))
-    || (typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 500)
-    || error.constructor === Error;
-  // Capacidade esgotada (fila de conexões/transação além do tempo): 503 com Retry-After,
-  // para o cliente tentar de novo — não é bug, é sobrecarga. Registrado para o monitoramento.
-  const sobrecarga = error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2028' || error.code === 'P2024');
-  if (sobrecarga) {
+  const resposta = classificarErro(error, request.id);
+  if (resposta.tipo === 'sobrecarga') {
+    // Capacidade esgotada (fila de conexões/transação além do tempo): 503 com Retry-After,
+    // para o cliente tentar de novo — não é bug, é sobrecarga. Registrado para o monitoramento.
     request.log.warn({ rota, evento: 'capacidade_excedida', mensagem: error.message?.slice(0, 200) }, 'transação sem conexão disponível a tempo');
-    return reply.status(503).header('Retry-After', '2').send({ error: 'Sistema ocupado no momento. Tente novamente em instantes.', referencia: request.id });
-  }
-  if (erroDoCliente) {
+  } else if (resposta.tipo === 'cliente') {
     request.log.info({ rota, erro: error.name, mensagem: error.message?.slice(0, 300) }, 'requisição recusada');
   } else {
     request.log.error({ err: error, rota, evento: 'erro_interno' }, 'erro interno não tratado');
   }
-
-  if (error.name === 'ZodError') {
-    const zodError = error as unknown as { issues: unknown };
-    return reply.status(400).send({ error: 'Dados inválidos.', detalhes: zodError.issues });
-  }
-
-  if (error instanceof ErroDeNegocio) {
-    return reply.status(error.status).send({ error: error.message });
-  }
-
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === 'P2002') return reply.status(409).send({ error: 'Registro duplicado.' });
-    if (error.code === 'P2025') return reply.status(404).send({ error: 'Registro não encontrado.' });
-  }
-
-  // Erros com statusCode proprio (erros do Fastify: parsing de body 400,
-  // content-type 415, rota nao encontrada 404 etc.) ja carregam o status
-  // correto de ERRO DE CLIENTE - devem mante-lo, nao ser mascarados como 500.
-  if (typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 500) {
-    return reply.status(error.statusCode).send({ error: error.message });
-  }
-
-  if (error.constructor === Error) {
-    return reply.status(400).send({ error: error.message });
-  }
-
+  for (const [nome, valor] of Object.entries(resposta.headers ?? {})) reply.header(nome, valor);
   // `referencia` = id da requisição: o usuário pode informá-lo e o erro é achado no log.
-  return reply.status(500).send({ error: 'Erro interno do servidor.', referencia: request.id });
+  return reply.status(resposta.status).send(resposta.corpo);
 });
 
 // Disponibilidade (liveness): o processo responde. Usado pelo health check do Render.
@@ -321,6 +290,9 @@ export { app };
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT || 3333);
   await app.listen({ port, host: '0.0.0.0' });
+  // P13: avisa (uma vez) quando o IP do cliente pode ser forjado.
+  const avisoProxy = process.env.NODE_ENV === 'production' ? avisoConfiguracaoProxy() : null;
+  if (avisoProxy) app.log.warn({ evento: 'config_proxy_ausente' }, avisoProxy);
   // Agendadores rodam fora de requisições: escopo de sistema explícito. Os
   // timers criados aqui herdam este contexto (AsyncLocalStorage).
   void comoSistema('agendador:snapshot-estoque', () => iniciarAgendadorDeSnapshot());

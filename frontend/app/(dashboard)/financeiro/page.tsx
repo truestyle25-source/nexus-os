@@ -21,6 +21,7 @@ import {
 import { formatBRL, formatDate } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 import CobrancaExterna from '@/components/financeiro/CobrancaExterna';
+import AcoesTitulo from '@/components/financeiro/AcoesTitulo';
 import {
   comFuso, diaLocal, intervaloDoPreset, periodoAnterior, type PresetKey,
 } from '@/lib/dashboard';
@@ -37,6 +38,8 @@ type Lanc = {
   /** Campos reais do model Prisma Financeiro usados no detalhe/exportação. */
   origem?: string | null; filialId?: string | null;
   vendaId?: string | null; compraId?: string | null;
+  /** P7: usados pelas ações de baixa/estorno/cancelamento do detalhe. */
+  pagoEm?: string | null; pagamentoExternoId?: string | null; cobrancaId?: string | null; cobrancaStatus?: string | null;
 };
 type LancView = Lanc & { valorNum: number; statusUp: string; tipoUp: string };
 type FinResp = { lancamentos: Lanc[]; fluxo: { receitas: number; despesas: number; resultado: number; contasAPagar: number; contasAReceber: number } };
@@ -269,6 +272,28 @@ export default function Financeiro() {
   const [fValor, setFValor] = useState<number>(100);
   const [fVenc, setFVenc] = useState('');
   const [fCentro, setFCentro] = useState('');
+  // P8: filial do lançamento. '' = "Geral da empresa". Usuário limitado a uma
+  // filial (sem financeiro:administrar) lança sempre na sua — o servidor impõe.
+  const [fFilial, setFFilial] = useState('');
+  const [filiais, setFiliais] = useState<Array<{ id: string; nome: string }>>([]);
+  const [minhaFilial, setMinhaFilial] = useState<{ id: string | null; travada: boolean }>({ id: null, travada: false });
+  useEffect(() => {
+    let vivo = true;
+    void Promise.allSettled([
+      api.get<{ filiais?: Array<{ id: string; nome: string }> }>('/filiais'),
+      api.get<{ filialId?: string | null; permissions?: string[] }>('/auth/me'),
+    ]).then(([f, me]) => {
+      if (!vivo) return;
+      if (f.status === 'fulfilled') setFiliais(f.value.data?.filiais ?? []);
+      if (me.status === 'fulfilled') {
+        const id = me.value.data?.filialId ?? null;
+        const adm = (me.value.data?.permissions ?? []).includes('financeiro:administrar');
+        setMinhaFilial({ id, travada: Boolean(id) && !adm });
+        setFFilial(id ?? '');
+      }
+    });
+    return () => { vivo = false; };
+  }, []);
   const [saving, setSaving] = useState(false);
   /**
    * Lançamento cuja duplicação está em andamento. Sem este estado, dois
@@ -346,9 +371,10 @@ export default function Financeiro() {
     setFTipo(t);
     setFCat(t === 'RECEITA' ? 'vendas' : 'operacionais');
     setFDesc(''); setFValor(100); setFCentro('');
+    setFFilial(minhaFilial.id ?? '');
     setFVenc(diaLocal(new Date()));
     setShowNew(true);
-  }, []);
+  }, [minhaFilial.id]);
 
   // Atalhos: / busca · n novo · d DRE completo · g planejar fluxo · Esc fecha.
   useEffect(() => {
@@ -544,6 +570,8 @@ export default function Financeiro() {
         tipo: fTipo,
         categoria: fCat,
         centroCusto: fCentro.trim() || undefined,
+        // P8: '' = Geral da empresa (sem filial).
+        filialId: fFilial || null,
         descricao,
         valor,
         // Meio-dia local evita que o dia pule ao converter para UTC.
@@ -558,7 +586,7 @@ export default function Financeiro() {
     } catch (err: unknown) {
       addToast(err instanceof Error ? err.message : 'Não foi possível lançar.', 'err');
     } finally { setSaving(false); }
-  }, [fTipo, fCat, fCentro, fDesc, fValor, fVenc, addToast, load, saving]);
+  }, [fTipo, fCat, fCentro, fFilial, fDesc, fValor, fVenc, addToast, load, saving]);
 
   // ── Duplicar ────────────────────────────────────────────────────────────
 // A duplicação é a única forma de repetir um lançamento já existente sem
@@ -1007,6 +1035,14 @@ const duplicar = useCallback(async (l: LancView) => {
                 </div>
               </div>
 
+              <div>
+                <label className="fin-label" htmlFor="fin-filial">Filial</label>
+                <select id="fin-filial" className="fin-input" value={minhaFilial.travada ? (minhaFilial.id ?? '') : fFilial} onChange={(e) => setFFilial(e.target.value)} disabled={minhaFilial.travada} style={{ height: 40 }}>
+                  {!minhaFilial.travada && <option value="">Geral da empresa</option>}
+                  {filiais.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+                </select>
+              </div>
+
               <button type="submit" disabled={saving} style={{ ...btnP, width: '100%' }}>
                 {saving ? 'Lançando…' : 'Lançar'}
               </button>
@@ -1254,6 +1290,13 @@ const duplicar = useCallback(async (l: LancView) => {
                 <datalist id="fin-centros-m">{CENTROS_CUSTO.map((c) => <option key={c} value={c} />)}</datalist>
               </div>
               <div>
+                <label className="fin-label" htmlFor="m-filial">Filial</label>
+                <select id="m-filial" className="fin-input" value={minhaFilial.travada ? (minhaFilial.id ?? '') : fFilial} onChange={(e) => setFFilial(e.target.value)} disabled={minhaFilial.travada}>
+                  {!minhaFilial.travada && <option value="">Geral da empresa</option>}
+                  {filiais.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+                </select>
+              </div>
+              <div>
                 <label className="fin-label" htmlFor="m-status">Status inicial</label>
                 <input id="m-status" className="fin-input" value="PENDENTE" readOnly aria-readonly="true" style={{ color: 'var(--muted)' }} />
               </div>
@@ -1334,20 +1377,12 @@ const duplicar = useCallback(async (l: LancView) => {
 
             <CobrancaExterna lancamento={detail} onAtualizado={(l) => { setDetail({ ...detail, cobrancaProvedor: l.cobrancaProvedor, cobrancaId: l.cobrancaId, cobrancaUrl: l.cobrancaUrl, cobrancaStatus: l.cobrancaStatus, pagoEm: l.pagoEm, statusUp: String(l.status ?? detail.statusUp).toUpperCase() } as typeof detail); void load(); }} />
 
-            <div style={{ marginTop: 16, background: 'var(--card2)', border: '1px solid var(--nexus-border)', borderRadius: 10, padding: 12, fontSize: 11, color: 'var(--muted)', lineHeight: 1.5 }}>
-              A API financeira expõe apenas <code>GET /financeiro</code> e{' '}
-              <code>POST /financeiro</code>: não existe rota de baixa, pagamento,
-              anexo, forma de pagamento nem conta bancária — o modelo do banco
-              não tem esses campos. Por isso não há botão de “pagar” aqui.
-              <br />
-              Na prática: lançamentos criados por esta tela entram sempre como{' '}
-              <strong>PENDENTE</strong> e permanecem assim. Só entram como{' '}
-              <strong>PAGO</strong> os lançamentos gerados por uma venda
-              finalizada, que já nascem quitados. A baixa manual ainda não é
-              possível pelo NEXUS OS. Exceção: contas a receber com cobrança do
-              Asaas ou do Mercado Pago são baixadas automaticamente quando o
-              provedor confirma o pagamento.
-            </div>
+            {/* P7: baixa, estorno e cancelamento. Substitui o aviso de que não havia rota de baixa. */}
+            <AcoesTitulo
+              titulo={detail}
+              avisar={addToast}
+              onAtualizado={(l) => { setDetail({ ...detail, pagoEm: l.pagoEm ?? null, statusUp: String(l.status).toUpperCase() }); void load(); }}
+            />
 
             <div className="fin-wrap" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
               <button type="button" onClick={() => setDetail(null)} style={btnG}>{traduzir('fechar', "Fechar")}</button>

@@ -7,7 +7,10 @@ import {
   type FonteRelatorio,
   type KpiRelatorio,
   type SugestaoGrafico,
+  fusoDaEmpresa,
+  whereVendasPeriodo,
 } from './relatorios.service.js';
+import { centavos, filtroCreatedAt, lerPeriodo, STATUS_VENDA_FATURADA } from '../../lib/periodo-relatorio.js';
 
 export type FonteInterpretada = 'vendas' | 'financeiro' | 'estoque';
 export type AgrupamentoIA = 'porForma' | 'porProduto' | 'porDia';
@@ -28,6 +31,8 @@ export interface DadosRelatorio {
   periodo: { de: string | null; ate: string | null };
   /** true = estrutura montada localmente (Gemini ausente/erro). */
   fallback: boolean;
+  /** Filial a que o relatório foi limitado (usuário com filial definida); null = empresa inteira. */
+  filialId?: string | null;
 }
 
 export interface RelatorioGeradoDTO {
@@ -93,27 +98,9 @@ export function interpretarPergunta(pergunta: string, tab?: string): Interpretac
   return { fonte, agrupamento: 'porDia', tipoGrafico: 'line', metricas };
 }
 
-/** WHERE de período compartilhado pelas agregações do gráfico. */
-function wherePeriodo(empresaId: string, de?: string, ate?: string) {
-  const createdAt: Record<string, Date> = {};
-  if (de) {
-    const d = new Date(de);
-    if (!Number.isNaN(d.getTime())) createdAt.gte = d;
-  }
-  if (ate) {
-    const a = new Date(ate);
-    if (!Number.isNaN(a.getTime())) {
-      a.setHours(23, 59, 59, 999);
-      createdAt.lte = a;
-    }
-  }
-  const where: Record<string, unknown> = { empresaId };
-  if (Object.keys(createdAt).length > 0) where.createdAt = createdAt;
-  return where;
-}
-
 function rotuloDia(d: Date): string {
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  // Mesmo dia da chave (toISOString), independente do fuso do servidor.
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
 }
 
 function agruparPorDia(
@@ -139,61 +126,17 @@ function agruparPorDia(
  */
 export async function montarGrafico(
   interp: InterpretacaoPergunta,
-  args: { empresaId: string; de?: string; ate?: string },
+  args: { empresaId: string; de?: string; ate?: string; filialId?: string },
 ): Promise<SugestaoGrafico> {
-  const where = wherePeriodo(args.empresaId, args.de, args.ate);
   const { empresaId } = args;
 
-  // doughnut por forma de pagamento (agrega vendas por formaPagamento).
-  if (interp.agrupamento === 'porForma') {
-    const vendas = await prisma.venda.findMany({
-      where: where as never,
-      select: { formaPagamento: true, total: true },
-      take: 2000,
-    });
-    const mapa = new Map<string, number>();
-    for (const v of vendas) {
-      const chave = String(v.formaPagamento);
-      mapa.set(chave, (mapa.get(chave) ?? 0) + Number(v.total));
-    }
-    const entradas = [...mapa.entries()].sort((a, b) => b[1] - a[1]);
-    return {
-      tipo: 'doughnut',
-      labels: entradas.map(([k]) => k),
-      values: entradas.map(([, v]) => Number(v.toFixed(2))),
-    };
-  }
-
-  // bar por produto: soma de VendaItem.total agrupada por produtoId.
-  if (interp.agrupamento === 'porProduto' && interp.fonte === 'vendas') {
-    const relWhere: Record<string, unknown> = { empresaId };
-    if (where.createdAt) relWhere.createdAt = where.createdAt;
-    const itens = await prisma.vendaItem.findMany({
-      where: { venda: relWhere } as never,
-      select: { produtoId: true, total: true },
-      take: 5000,
-    });
-    const mapa = new Map<string, number>();
-    for (const i of itens) {
-      mapa.set(i.produtoId, (mapa.get(i.produtoId) ?? 0) + Number(i.total));
-    }
-    const top = [...mapa.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
-    const produtos = await prisma.produto.findMany({
-      where: { id: { in: top.map(([id]) => id) } },
-      select: { id: true, nome: true },
-    });
-    const nomes = new Map(produtos.map((pr) => [pr.id, pr.nome]));
-    return {
-      tipo: 'bar',
-      labels: top.map(([id]) => (nomes.get(id) ?? id).slice(0, 18)),
-      values: top.map(([, v]) => Number(v.toFixed(2))),
-    };
-  }
-
   // line por dia — financeiro (receita - despesa somados por dia).
-  if (interp.fonte === 'financeiro') {
+  // P5: só o período muda aqui (fim do dia no fuso da empresa).
+  if (interp.fonte === 'financeiro' && interp.agrupamento !== 'porForma') {
+    const p = lerPeriodo(args.de, args.ate);
+    const createdAt = filtroCreatedAt(p, p.de || p.ate ? await fusoDaEmpresa(empresaId) : null);
     const lanc = await prisma.financeiro.findMany({
-      where: where as never,
+      where: { empresaId, ...(args.filialId ? { filialId: args.filialId } : {}), ...(createdAt ? { createdAt } : {}) } as never,
       select: { createdAt: true, valor: true, tipo: true },
       take: 2000,
     });
@@ -206,16 +149,68 @@ export async function montarGrafico(
     return { tipo: 'line', labels: dias.labels, values: dias.values };
   }
 
-  // line por dia — vendas (total somado por dia, últimos 30 dias com dados).
-  const vendas = await prisma.venda.findMany({
-    where: where as never,
+  // Vendas: só FINALIZADAS e o período INTEIRO, agregado no banco (antes
+  // somava até 2.000 vendas, com canceladas dentro).
+  const whereBase = await whereVendasPeriodo(args);
+  const where = { AND: [whereBase, { status: STATUS_VENDA_FATURADA }] };
+
+  // doughnut por forma de pagamento.
+  if (interp.agrupamento === 'porForma') {
+    const grupos = await prisma.venda.groupBy({
+      by: ['formaPagamento'],
+      where: where as never,
+      _sum: { total: true },
+    });
+    const entradas = grupos
+      .map((g) => [String(g.formaPagamento), centavos(g._sum.total)] as [string, number])
+      .sort((a, b) => b[1] - a[1]);
+    return {
+      tipo: 'doughnut',
+      labels: entradas.map(([k]) => k),
+      values: entradas.map(([, v]) => v),
+    };
+  }
+
+  // bar por produto: soma de VendaItem.total por produto, top 12.
+  if (interp.agrupamento === 'porProduto' && interp.fonte === 'vendas') {
+    const grupos = await prisma.vendaItem.groupBy({
+      by: ['produtoId'],
+      where: { venda: where } as never,
+      _sum: { total: true },
+      orderBy: { _sum: { total: 'desc' } },
+      take: 12,
+    });
+    const produtos = await prisma.produto.findMany({
+      where: { id: { in: grupos.map((g) => g.produtoId) } },
+      select: { id: true, nome: true },
+    });
+    const nomes = new Map(produtos.map((pr) => [pr.id, pr.nome]));
+    return {
+      tipo: 'bar',
+      labels: grupos.map((g) => (nomes.get(g.produtoId) ?? g.produtoId).slice(0, 18)),
+      values: grupos.map((g) => centavos(g._sum.total)),
+    };
+  }
+
+  // line por dia — vendas por dia operacional (últimos 30 dias com dados).
+  const porDia = await prisma.venda.groupBy({
+    by: ['dataOperacional'],
+    where: { AND: [where, { dataOperacional: { not: null } }] } as never,
+    _sum: { total: true },
+  });
+  const linhas = porDia.map((g) => ({ data: new Date(g.dataOperacional as Date), valor: Number(g._sum.total ?? 0) }));
+  // Venda antiga sem dia operacional: dia local pelo createdAt.
+  const semDia = await prisma.venda.findMany({
+    where: { AND: [where, { dataOperacional: null }] } as never,
     select: { createdAt: true, total: true },
     take: 2000,
   });
-  const dias = agruparPorDia(
-    vendas.map((v) => ({ data: new Date(v.createdAt), valor: Number(v.total) })),
-  );
-  return { tipo: 'line', labels: dias.labels, values: dias.values };
+  for (const v of semDia) {
+    const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(v.createdAt));
+    linhas.push({ data: new Date(`${dia}T00:00:00Z`), valor: Number(v.total) });
+  }
+  const dias = agruparPorDia(linhas);
+  return { tipo: 'line', labels: dias.labels, values: dias.values.map(centavos) };
 }
 
 interface EstruturaIA {
@@ -406,22 +401,23 @@ export async function gerarRelatorioPorIA(args: {
   interpretacao: InterpretacaoPergunta;
   de?: string;
   ate?: string;
+  filialId?: string;
 }): Promise<RelatorioGeradoDTO> {
-  const { empresaId, pergunta, interpretacao, de, ate } = args;
+  const { empresaId, pergunta, interpretacao, de, ate, filialId } = args;
 
   // 1. Fonte de dados REAL do Prisma (o `tab` já age como hint na interpretação).
   const fonte =
     interpretacao.fonte === 'financeiro'
-      ? await getFinanceiro({ empresaId, de, ate })
+      ? await getFinanceiro({ empresaId, de, ate, filialId })
       : interpretacao.fonte === 'estoque'
-        ? await getEstoque({ empresaId })
-        : await getVendas({ empresaId, de, ate });
+        ? await getEstoque({ empresaId, filialId })
+        : await getVendas({ empresaId, de, ate, filialId });
 
   // 2. Gráfico agregado no agrupamento pedido (estoque já vem pronto na fonte).
   let grafico =
     interpretacao.fonte === 'estoque'
       ? fonte.grafico
-      : await montarGrafico(interpretacao, { empresaId, de, ate });
+      : await montarGrafico(interpretacao, { empresaId, de, ate, filialId });
   if (grafico.values.length === 0) grafico = fonte.grafico;
 
   // 3. Estrutura: Gemini quando disponível; senão fallback determinístico.
@@ -437,6 +433,7 @@ export async function gerarRelatorioPorIA(args: {
     fonte: interpretacao.fonte,
     periodo: { de: de ?? null, ate: ate ?? null },
     fallback: ia === null,
+    filialId: filialId ?? null,
   };
 
   // 4. Persistência (id e criadoEm vêm do banco).

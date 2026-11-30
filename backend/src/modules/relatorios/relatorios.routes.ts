@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { createRateLimiter } from '../../middlewares/rateLimiter.js';
+import { lerLimite } from '../../lib/periodo-relatorio.js';
+import { filialDoUsuario, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import {
   interpretarPergunta,
@@ -33,19 +35,31 @@ export function paraDTO(r: {
   };
 }
 
+// P5: a data chega como TEXTO. `z.coerce.date()` transformava "2026-11-29"
+// em 00:00 UTC e a diferença entre "o dia inteiro" e "este instante" se perdia.
+// Aceita AAAA-MM-DD (dia operacional inteiro) ou data/hora ISO.
+const dataPeriodo = z
+  .string()
+  .trim()
+  .optional()
+  .refine((v) => {
+    try { lerLimite(v, 'data'); return true; } catch { return false; }
+  }, 'Data inválida. Use AAAA-MM-DD ou data e hora ISO.')
+  .transform((v) => (v ? v : undefined));
+
 const criarSchema = z.object({
   pergunta: z.string().min(5, 'Pergunta muito curta. Descreva o relatório desejado.'),
   tab: z.string().optional(),
-  de: z.coerce.date().optional(),
-  ate: z.coerce.date().optional(),
+  de: dataPeriodo,
+  ate: dataPeriodo,
 });
 
 const exportSchema = z.object({
   formato: z.enum(['csv', 'excel']).default('excel'),
   relatorioId: z.string().optional(),
   fonte: z.enum(['vendas', 'financeiro', 'estoque', 'geral']).optional(),
-  de: z.coerce.date().optional(),
-  ate: z.coerce.date().optional(),
+  de: dataPeriodo,
+  ate: dataPeriodo,
 });
 
 export async function relatoriosRoutes(app: FastifyInstance): Promise<void> {
@@ -61,13 +75,16 @@ export async function relatoriosRoutes(app: FastifyInstance): Promise<void> {
       const body = criarSchema.parse(req.body ?? {});
       const user = (req as any).user;
       const interpretacao = interpretarPergunta(body.pergunta, body.tab);
+      // Escopo de filial (P3): usuário limitado a uma filial gera relatório só dela.
+      const limiteFilial = await filialDoUsuario(user.id, user.empresaId, GESTAO_RELATORIOS);
       const relatorio = await gerarRelatorioPorIA({
         empresaId: user.empresaId,
         pergunta: body.pergunta,
         tab: body.tab,
         interpretacao,
-        de: body.de?.toISOString(),
-        ate: body.ate?.toISOString(),
+        de: body.de,
+        ate: body.ate,
+        filialId: limiteFilial ?? undefined,
       });
       await registrarAuditoria({
         usuarioId: user.id,
@@ -90,8 +107,14 @@ export async function relatoriosRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [(app as any).authenticate, await permissaoMiddleware('relatorios', 'visualizar')] },
     async (req: FastifyRequest, reply: FastifyReply) => {
       const user = (req as any).user;
+      // Usuário limitado a uma filial só vê os relatórios gerados para ela
+      // (os da empresa inteira ficam de fora).
+      const limiteFilial = await filialDoUsuario(user.id, user.empresaId, GESTAO_RELATORIOS);
       const linhas = await prisma.relatorioGerado.findMany({
-        where: { empresaId: user.empresaId },
+        where: {
+          empresaId: user.empresaId,
+          ...(limiteFilial ? { dados: { path: ['filialId'], equals: limiteFilial } } : {}),
+        },
         orderBy: { criadoEm: 'desc' },
         take: 20,
       });
@@ -107,12 +130,14 @@ export async function relatoriosRoutes(app: FastifyInstance): Promise<void> {
       const body = exportSchema.parse(req.body ?? {});
       const user = (req as any).user;
       const { montarPlanilha } = await import('./export.service.js');
+      const limiteFilial = await filialDoUsuario(user.id, user.empresaId, GESTAO_RELATORIOS);
 
       if (body.relatorioId) {
         const rel = await prisma.relatorioGerado.findFirst({
           where: { id: body.relatorioId, empresaId: user.empresaId },
         });
-        if (!rel) {
+        const filialDoRelatorio = (rel?.dados as { filialId?: string | null } | null)?.filialId ?? null;
+        if (!rel || (limiteFilial && filialDoRelatorio !== limiteFilial)) {
           return reply.status(404).send({ error: 'Relatório não encontrado.' });
         }
         const dto = paraDTO(rel);
@@ -129,10 +154,10 @@ export async function relatoriosRoutes(app: FastifyInstance): Promise<void> {
       const { getVendas, getFinanceiro, getEstoque } = await import('./relatorios.service.js');
       const fonte =
         body.fonte === 'financeiro'
-          ? await getFinanceiro({ empresaId: user.empresaId, de: body.de?.toISOString(), ate: body.ate?.toISOString() })
+          ? await getFinanceiro({ empresaId: user.empresaId, de: body.de, ate: body.ate, filialId: limiteFilial ?? undefined })
           : body.fonte === 'estoque'
-            ? await getEstoque({ empresaId: user.empresaId })
-            : await getVendas({ empresaId: user.empresaId, de: body.de?.toISOString(), ate: body.ate?.toISOString() });
+            ? await getEstoque({ empresaId: user.empresaId, filialId: limiteFilial ?? undefined })
+            : await getVendas({ empresaId: user.empresaId, de: body.de, ate: body.ate, filialId: limiteFilial ?? undefined });
       const { base64, nome } = await montarPlanilha({
         formato: body.formato,
         titulo: fonte.titulo,

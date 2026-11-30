@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Prisma, TipoMovEstoque, Origem } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { TipoMovEstoque, Origem } from '@prisma/client';
 import { ErroDeNegocio, NaoEncontrado, Conflito } from '../../lib/erros.js';
 
 type Tx = Prisma.TransactionClient;
@@ -54,6 +55,31 @@ export interface MovimentoInput {
 }
 
 /**
+ * P1 (deadlock no PDV) — trava as linhas de Estoque que a operação vai tocar,
+ * TODAS de uma vez e SEMPRE na mesma ordem (filialId, produtoId).
+ *
+ * Antes, cada linha era travada no meio da transação, na ordem dos itens do
+ * carrinho/compra. Duas vendas da mesma filial com os mesmos produtos em ordem
+ * diferente travavam X e Y em ordens opostas e o PostgreSQL abortava uma delas
+ * (40P01). Com a ordem fixa não há ciclo: quem chega depois só espera.
+ *
+ * Chamar no início da transação, antes de qualquer UPDATE em Estoque. Linhas
+ * que ainda não existem não são criadas aqui. Devolve a quantidade lida já sob
+ * trava, chaveada por `${filialId}:${produtoId}`.
+ */
+export async function travarEstoquesEmOrdem(tx: Tx, pares: Array<{ filialId: string; produtoId: string }>): Promise<Map<string, number>> {
+  const unicos = [...new Map(pares.map((p) => [`${p.filialId}:${p.produtoId}`, p])).values()];
+  if (!unicos.length) return new Map();
+  const linhas = await tx.$queryRaw<Array<{ filialId: string; produtoId: string; quantidade: Prisma.Decimal }>>`
+    SELECT "filialId", "produtoId", "quantidade" FROM "Estoque"
+    WHERE ("filialId", "produtoId") IN (${Prisma.join(unicos.map((p) => Prisma.sql`(${p.filialId}, ${p.produtoId})`))})
+    ORDER BY "filialId", "produtoId"
+    FOR UPDATE
+  `;
+  return new Map(linhas.map((l) => [`${l.filialId}:${l.produtoId}`, Number(l.quantidade)]));
+}
+
+/**
  * Movimentação de estoque com concorrência segura: o decremento usa
  * updateMany com a condição de quantidade atual na cláusula WHERE, então
  * duas requisições simultâneas não conseguem levar o estoque a negativo
@@ -69,7 +95,15 @@ export async function aplicarMovimento(tx: Tx, input: MovimentoInput) {
   const filial = await tx.filial.findFirst({ where: { id: input.filialId, empresaId: input.empresaId } });
   if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
 
-  const atual = await tx.estoque.findUnique({ where: { filialId_produtoId: { filialId: input.filialId, produtoId: input.produtoId } } });
+  // Leitura SOB TRAVA: saldoAnterior/saldoPosterior e valorTotal saem do saldo
+  // real. Antes era uma leitura sem trava, e uma venda concorrente gravava a
+  // cadeia de saldos errada (P1). Se a linha já foi travada por
+  // travarEstoquesEmOrdem, este FOR UPDATE não espera nada.
+  const [atual] = await tx.$queryRaw<Array<{ id: string; quantidade: Prisma.Decimal }>>`
+    SELECT "id", "quantidade" FROM "Estoque"
+    WHERE "filialId" = ${input.filialId} AND "produtoId" = ${input.produtoId}
+    FOR UPDATE
+  `;
   const qtdAtual = Number(atual?.quantidade ?? 0);
 
   let estoqueId: string;
@@ -182,6 +216,11 @@ export async function transferirEstoque(tx: Tx, input: TransferenciaInput) {
   ]);
   if (!origem || !destino) throw NaoEncontrado('Filial de origem ou destino inválida para esta empresa.');
 
+  // P1 — origem e destino travados juntos, na ordem fixa (filialId, produtoId).
+  await travarEstoquesEmOrdem(tx, [
+    { filialId: input.filialOrigemId, produtoId: input.produtoId },
+    { filialId: input.filialDestinoId, produtoId: input.produtoId },
+  ]);
   const estoqueOrigem = await tx.estoque.findUnique({ where: { filialId_produtoId: { filialId: input.filialOrigemId, produtoId: input.produtoId } } });
   const qtdOrigemAtual = Number(estoqueOrigem?.quantidade ?? 0);
   const negativoAutorizado = produto.permiteTransferenciaNegativa === true && input.autorizadoNegativo === true;

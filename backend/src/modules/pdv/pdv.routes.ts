@@ -15,6 +15,8 @@ import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/aut
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { NaoEncontrado, ErroDeNegocio } from '../../lib/erros.js';
 import { adquirirIdempotencia, concluirIdempotencia } from '../../lib/idempotencia.js';
+import { filialDoUsuario, exigirFilialPermitida, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
+import { DestinoBloqueado, exigirUrlHttpsPublica } from '../../lib/destino-seguro.js';
 import { VALIDADE_LINK_PDV_S, inicioJanelaFotos, linksDasFotos } from '../produtos/produto-foto.js';
 
 /** Soma os totais do turno de caixa: vendas por forma de pagamento,
@@ -23,7 +25,7 @@ import { VALIDADE_LINK_PDV_S, inicioJanelaFotos, linksDasFotos } from '../produt
  * SANGRIA MANUAL x ESTORNO AUTOMÁTICO
  * -----------------------------------
  * O cancelamento de uma venda em dinheiro cria uma `MovimentacaoCaixa` do tipo
- * `SANGRIA` (vendas.routes.ts) e reduz `Caixa.saldo` na mesma transação. Isso é
+ * `ESTORNO` (vendas.routes.ts; até o P14 era `SANGRIA` automática) e reduz `Caixa.saldo` na mesma transação. Isso é
  * correto para o dinheiro — mas a linha "Sangrias" da tela somava as duas
  * coisas, então o operador via "Sangrias: R$ 500" sem nunca ter tirado nada.
  * No fechamento contestado é esse número que cai nele.
@@ -47,6 +49,8 @@ export async function pdvRoutes(app: FastifyInstance) {
       take: z.coerce.number().int().min(1).max(500).default(200),
       skip: z.coerce.number().int().min(0).default(0),
     }).parse(req.query);
+    // P3 — usuário limitado à filial só lê o catálogo (preços e estoque) da própria filial.
+    exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS), query.filialId);
     const filial = await prisma.filial.findFirst({
       where: { id: query.filialId, empresaId: req.user.empresaId, status: 'ATIVO' },
       select: { id: true },
@@ -153,8 +157,14 @@ export async function pdvRoutes(app: FastifyInstance) {
         error: 'Tipo deve ser um de: API_OFICIAL, SDK_OFICIAL, WEBHOOK_OFICIAL, BANCO_AUTORIZADO - NUNCA inventar endpoint',
       }),
     }).parse(req.body ?? {});
+    // P12: mesma regra do WooCommerce — só https:// com host público. Hoje nada
+    // conecta nessa URL, mas ela não pode apontar para a rede interna do servidor
+    // quando a sincronização existir.
+    let urlEquipamento: string;
+    try { urlEquipamento = (await exigirUrlHttpsPublica(body.url)).href; }
+    catch (e) { if (e instanceof DestinoBloqueado) throw new ErroDeNegocio(`Endereço recusado: ${e.message}`, 422); throw e; }
     const integracao = await prisma.integracaoPDV.create({
-      data: { empresaId: req.user.empresaId, nome: body.nome, tipo: body.tipo, url: body.url, status: 'NAO_CONFIGURADO', origem: 'INTEGRACAO' }
+      data: { empresaId: req.user.empresaId, nome: body.nome, tipo: body.tipo, url: urlEquipamento, status: 'NAO_CONFIGURADO', origem: 'INTEGRACAO' }
     });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'CRIAR', entidade: 'IntegracaoPDV', entidadeId: integracao.id, valorNovo: integracao, origem: 'INTEGRACAO', ip: req.ip });
     return integracao;
@@ -187,6 +197,8 @@ export async function pdvRoutes(app: FastifyInstance) {
       filialId: z.string(),
       fundoTroco: z.number().min(0).default(0),
     }).parse(req.body);
+    // P3 — usuário limitado à filial só abre caixa na própria filial.
+    exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS), data.filialId);
     const caixa = await prisma.$transaction(async (tx) => {
       const lockKey = `pdv-caixa:${req.user.empresaId}:${req.user.id}`;
       await tx.$queryRaw<Array<{ locked: boolean }>>`
@@ -196,10 +208,21 @@ export async function pdvRoutes(app: FastifyInstance) {
       if (aberto) throw new ErroDeNegocio('Você já tem um caixa aberto. Feche-o antes de abrir outro.', 409);
       const filial = await tx.filial.findFirst({ where: { id: data.filialId, empresaId: req.user.empresaId } });
       if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
+      // P15 — Número do caixa: sequência por filial (1, 2, 3…), um por turno.
+      // Antes nenhum código preenchia `numero`. A trava por filial impede que
+      // duas aberturas simultâneas peguem o mesmo número; o UNIQUE
+      // (filialId, numero) do banco continua como garantia final.
+      const lockFilial = `pdv-caixa-numero:${data.filialId}`;
+      await tx.$queryRaw<Array<{ locked: boolean }>>`
+        SELECT pg_advisory_xact_lock(hashtextextended(${lockFilial}, 0)) IS NULL AS "locked"
+      `;
+      const ultimo = await tx.caixa.aggregate({ where: { filialId: data.filialId }, _max: { numero: true } });
+      const numero = (ultimo._max.numero ?? 0) + 1;
       return tx.caixa.create({
         data: {
           empresaId: req.user.empresaId,
           filialId: data.filialId,
+          numero,
           usuarioId: req.user.id,
           fundoTroco: data.fundoTroco,
           saldo: data.fundoTroco,
@@ -466,8 +489,10 @@ export async function pdvRoutes(app: FastifyInstance) {
   // ===== Relatório de fechamento e histórico de caixas =====
   app.get('/pdv/caixa/historico', { preHandler: [app.authenticate, await permissaoMiddleware('pdv', 'visualizar')] }, async (req: any) => {
     const supervisor = await ehSupervisorDeCaixa(req.user.id);
+    // P3 — supervisor limitado à filial vê só os caixas da própria filial.
+    const limiteFilial = supervisor ? await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS) : null;
     const caixas = await prisma.caixa.findMany({
-      where: { empresaId: req.user.empresaId, status: 'FECHADO', ...(supervisor ? {} : { usuarioId: req.user.id }) },
+      where: { empresaId: req.user.empresaId, status: 'FECHADO', ...(supervisor ? {} : { usuarioId: req.user.id }), ...(limiteFilial ? { filialId: limiteFilial } : {}) },
       orderBy: { fechadoEm: 'desc' }, take: 30,
       select: { id: true, numero: true, abertoEm: true, fechadoEm: true, valorContado: true, diferenca: true, usuario: { select: { nome: true } }, filial: { select: { nome: true } } },
     });
@@ -476,9 +501,11 @@ export async function pdvRoutes(app: FastifyInstance) {
 
   app.get('/pdv/caixa/:id/relatorio', { preHandler: [app.authenticate, await permissaoMiddleware('pdv', 'visualizar')] }, async (req: any) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
-    const caixa = await prisma.caixa.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { usuarioId: true } });
+    const caixa = await prisma.caixa.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { usuarioId: true, filialId: true } });
     if (!caixa) throw NaoEncontrado('Caixa não encontrado.');
     if (caixa.usuarioId !== req.user.id && !(await ehSupervisorDeCaixa(req.user.id))) throw new ErroDeNegocio('Só o operador do caixa ou um supervisor veem este relatório.', 403);
+    // P3 — supervisor limitado à filial só vê caixa da própria filial.
+    if (caixa.usuarioId !== req.user.id) exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS), caixa.filialId);
     return relatorioDoCaixa(req.user.empresaId, id);
   });
 }

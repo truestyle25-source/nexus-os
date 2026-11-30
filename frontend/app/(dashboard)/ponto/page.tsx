@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import api, { getToken } from '@/lib/api';
+import { mensagemDeErroApi } from '@/lib/erros-api';
 import ModuleHeader from '@/components/ModuleHeader';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 
@@ -156,7 +157,9 @@ export default function Ponto() {
       setNotice(`${TIPOS[tipo]} registrada em ${p.dataMarcacao}.`);
       await load();
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Não foi possível bater o ponto.');
+      // P10: o cliente da API lança ApiHttpError (sem `response`); a mensagem do
+      // servidor ("Registre a entrada antes da saída.") estava sendo descartada.
+      setError(mensagemDeErroApi(err, 'Não foi possível bater o ponto.'));
     }
   }
 

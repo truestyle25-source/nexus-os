@@ -11,6 +11,8 @@ import { clean } from '../../lib/format.js';
 import { enviarEmailRecuperacaoSenha } from '../../lib/email.js';
 import { isValidCnpj } from '../../domain/cnpj.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
+import { diagnosticoCadeiaIp, ipDoCliente } from '../../lib/client-ip.js';
+import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { comoSistema, definirSistemaDaRequisicao } from '../../lib/tenant-context.js';
 
 // Tempo de validade de um token de recuperação de senha (Seção 5).
@@ -20,6 +22,9 @@ const hashToken = (token: string): string => createHash('sha256').update(token).
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   const loginLimiter = createLoginRateLimiter(10, 60_000);
+  // P11: confirmação de senha na troca de e-mail — mesmo limite do login.
+  const MAX_FALHAS_CONFIRMACAO_SENHA = 10;
+  const JANELA_CONFIRMACAO_SENHA_MS = 60_000;
   const registerLimiter = createRateLimiter(5, 60_000);
   const recuperacaoLimiter = createRateLimiter(5, 60_000);
 
@@ -242,6 +247,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   const perfilSchema = z.object({
     nome: z.string().min(2).max(160).optional(),
     email: z.string().email().max(180).optional(),
+    // P11: exigida só quando o e-mail muda. Nunca é gravada nem auditada.
+    senhaAtual: z.string().max(200).optional(),
   });
 
   /**
@@ -253,7 +260,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
    *   • a unicidade é checada no banco (índice `Usuario.email_key`) e
    *     devolvida como 409 legível, sem stacktrace;
    *   • a troca de e-mail é registrada na auditoria com o valor anterior;
-   *   • a senha NÃO é alterada aqui — troca de credencial tem rota própria.
+   *   • a senha NÃO é alterada aqui — troca de credencial tem rota própria;
+   *   • P11: trocar o e-mail exige a SENHA ATUAL. Sem isso, um token vazado
+   *     bastaria para apontar a recuperação de senha para outro endereço e
+   *     tomar a conta. Trocar só o nome continua sem senha. As senhas
+   *     erradas contam no mesmo limite do login (10 por minuto), pela conta
+   *     — não pelo `email` do corpo, que aqui é o endereço NOVO e poderia
+   *     ser trocado a cada tentativa (ou usado para travar o login alheio).
    *
    * `app.authenticate` já garante que o usuário existe e o token é válido.
    */
@@ -263,7 +276,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     const anterior = await prisma.usuario.findUnique({
       where: { id: usuarioId },
-      select: { nome: true, email: true, status: true },
+      select: { nome: true, email: true, status: true, senhaHash: true },
     });
     if (!anterior) throw new ErroDeNegocio('Usuário não encontrado.', 404);
     if (anterior.status !== 'ATIVO') throw new ErroDeNegocio('Conta inativa — não é possível editar o perfil.', 403);
@@ -273,6 +286,36 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (dados.email !== undefined) {
       const email = dados.email.toLowerCase().trim();
       if (email !== anterior.email) {
+        // P11: a troca de e-mail exige a senha atual, conferida antes de
+        // qualquer outra checagem (inclusive a de e-mail já usado, para não
+        // revelar se um endereço existe a quem não sabe a senha).
+        if (!dados.senhaAtual) {
+          return reply.status(400).send({ error: 'Informe a sua senha atual para trocar o e-mail.' });
+        }
+        const desde = new Date(Date.now() - JANELA_CONFIRMACAO_SENHA_MS);
+        const falhasRecentes = await comoSistema('auth:confirmar-senha', () =>
+          prisma.loginAttempt.count({ where: { email: anterior.email, sucesso: false, createdAt: { gte: desde } } }),
+        );
+        if (falhasRecentes >= MAX_FALHAS_CONFIRMACAO_SENHA) {
+          reply.header('Retry-After', String(Math.ceil(JANELA_CONFIRMACAO_SENHA_MS / 1000)));
+          return reply.status(429).send({ error: 'Muitas tentativas. Tente novamente em instantes.' });
+        }
+        if (!(await verificarSenha(dados.senhaAtual, anterior.senhaHash))) {
+          await comoSistema('auth:confirmar-senha', () =>
+            prisma.loginAttempt.create({ data: { ip: ipDoCliente(req), email: anterior.email, sucesso: false } }),
+          );
+          await registrarAuditoria({
+            usuarioId,
+            empresaId,
+            acao: 'ALTERAR_CONFIG',
+            entidade: 'Usuario',
+            entidadeId: usuarioId,
+            origem: 'MANUAL',
+            ip: req.ip,
+            contexto: 'Tentativa de trocar o e-mail da conta recusada — senha atual incorreta.',
+          });
+          return reply.status(401).send({ error: 'Senha atual incorreta.' });
+        }
         // E-mail é único no sistema inteiro: checagem em escopo de sistema (RLS).
         const dono = await comoSistema('auth:email-unico', () =>
           prisma.usuario.findUnique({ where: { email }, select: { id: true } }),
@@ -364,6 +407,14 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true, mensagem: 'Senha alterada. Entre novamente com a nova senha.' };
   });
 
+  /**
+   * P13 — diagnóstico da cadeia de proxies (só administrador da empresa). Mostra,
+   * para a requisição de QUEM CHAMA, que IP o servidor escolheria com 0..3
+   * proxies confiáveis — é o que define `TRUST_PROXY_HOPS` sem chute. Não lê nem
+   * mostra IP de mais ninguém.
+   */
+  app.get('/auth/diagnostico-ip', { preHandler: [app.authenticate, await permissaoMiddleware('empresa', 'administrar')] }, async (req: FastifyRequest) => diagnosticoCadeiaIp(req));
+
   app.get('/auth/me', { preHandler: [app.authenticate] }, async (req: FastifyRequest, reply: FastifyReply) => {
     const { id } = req.user as any;
     const usuario = await prisma.usuario.findUnique({
@@ -382,6 +433,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       name: usuario.nome,
       email: usuario.email,
       status: usuario.status,
+      // P8: filial do usuário (null = todas). A tela usa como padrão do lançamento.
+      filialId: usuario.filialId ?? null,
       company: {
         id: usuario.empresa.id,
         nome: usuario.empresa.nome,

@@ -8,6 +8,35 @@ import { filtroPonto } from '../../lib/escopo-proprio.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { decryptSecret, encryptSecret } from '../../lib/secrets.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
+import { DestinoBloqueado, pedidoFixado, resolverUrlHttpPublica } from '../../lib/destino-seguro.js';
+
+/**
+ * P12 — toda conversa com o relógio de ponto passa por aqui: o endereço é validado
+ * de novo a cada chamada (só hosts públicos), a conexão vai ao IP validado,
+ * redirecionamentos não são seguidos e há timeout e limite de resposta. Antes era um
+ * `fetch` direto na URL gravada, que mandava usuário e senha do equipamento para
+ * qualquer endereço — inclusive a rede interna do servidor.
+ */
+async function chamarEquipamento(base: string, caminho: string, corpo: unknown = {}) {
+  const { url, ip } = await resolverUrlHttpPublica(base);
+  const [rota, consulta] = caminho.split('?');
+  const alvo = new URL(url.href);
+  alvo.pathname = `${url.pathname}${rota}`;
+  alvo.search = consulta ? `?${consulta}` : '';
+  const r = await pedidoFixado(alvo, ip, {
+    method: 'POST',
+    cabecalhos: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    corpo: JSON.stringify(corpo),
+  });
+  if (r.status >= 300 && r.status < 400) {
+    throw new DestinoBloqueado('O equipamento respondeu com um redirecionamento, que não é seguido por segurança.');
+  }
+  return {
+    ok: r.status >= 200 && r.status < 300,
+    status: r.status,
+    json: (): any => { try { return JSON.parse(r.corpo); } catch { return null; } },
+  };
+}
 import { normalizeCpf, isValidCpf, formatCpf } from '../../domain/cpf.js';
 // Fuso da empresa: decide a que dia pertence uma marcação de ponto.
 import { dataNoFuso, instanteNaHoraLocal, normalizarFuso } from '../../lib/fuso.js';
@@ -904,6 +933,39 @@ export async function rhRoutes(app: FastifyInstance) {
     };
     const coluna = COLUNA[marcacao.tipo];
 
+    // P10 — Ordem das batidas. Antes gravava qualquer sequência (saída 07:00 e
+    // depois entrada 09:00) e só anotava a inconsistência; e bater o mesmo tipo
+    // de novo trocava o horário anterior sem aviso.
+    // - Batida do momento (sem `hora`): o tipo não pode já existir no dia (409)
+    //   e precisa da batida anterior (intervalo e saída pedem a entrada; o
+    //   retorno pede a saída para intervalo).
+    // - Correção (com `hora`): pode trocar um horário e lançar em qualquer
+    //   ordem, e a auditoria guarda o valor anterior.
+    // - Sempre: os horários que existirem precisam ficar em ordem cronológica.
+    const ORDEM = ['entrada', 'saidaIntervalo', 'retornoIntervalo', 'saida'] as const;
+    const ROTULO: Record<(typeof ORDEM)[number], string> = { entrada: 'entrada', saidaIntervalo: 'saída para intervalo', retornoIntervalo: 'volta do intervalo', saida: 'saída' };
+    const hhmm = (d: Date) => new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, hour: '2-digit', minute: '2-digit' }).format(d);
+    const existente = await prisma.ponto.findUnique({ where: { funcionarioId_data: { funcionarioId: funcionario.id, data: dataPonto } } });
+    const correcao = Boolean(marcacao.hora);
+    if (!correcao && existente?.[coluna]) {
+      const r = ROTULO[coluna];
+      throw new ErroDeNegocio(`${r[0].toUpperCase()}${r.slice(1)} já registrada hoje às ${hhmm(existente[coluna] as Date)}. Para mudar o horário, faça uma correção com o horário certo.`, 409);
+    }
+    if (!correcao) {
+      const exige: Partial<Record<(typeof ORDEM)[number], (typeof ORDEM)[number]>> = { saidaIntervalo: 'entrada', retornoIntervalo: 'saidaIntervalo', saida: 'entrada' };
+      const antes = exige[coluna];
+      if (antes && !existente?.[antes]) throw new ErroDeNegocio(`Registre a ${ROTULO[antes]} antes da ${ROTULO[coluna]}.`, 422);
+    }
+    const horarios = { entrada: existente?.entrada ?? null, saidaIntervalo: existente?.saidaIntervalo ?? null, retornoIntervalo: existente?.retornoIntervalo ?? null, saida: existente?.saida ?? null, [coluna]: instante };
+    for (let i = 0; i < ORDEM.length; i++) {
+      for (let j = i + 1; j < ORDEM.length; j++) {
+        const a = horarios[ORDEM[i]], b = horarios[ORDEM[j]];
+        if (a && b && b.getTime() <= a.getTime()) {
+          throw new ErroDeNegocio(`A ${ROTULO[ORDEM[j]]} (${hhmm(b)}) precisa ser depois da ${ROTULO[ORDEM[i]]} (${hhmm(a)}).`, 422);
+        }
+      }
+    }
+
     const ponto = await prisma.ponto.upsert({
       where: { funcionarioId_data: { funcionarioId: funcionario.id, data: dataPonto } },
       // Só o campo do tipo é tocado. Os outros ficam: registrar a saída não pode
@@ -966,11 +1028,14 @@ export async function rhRoutes(app: FastifyInstance) {
     });
 
     // Fluxo: PONTO -> RH -> INDICADORES -> DASHBOARD -> IA (Seção 21)
+    // P10: a correção que troca um horário guarda o registro anterior.
+    const trocou = Boolean(existente?.[coluna]);
     await registrarAuditoria({
-      usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'CRIAR',
+      usuarioId: req.user.id, empresaId: req.user.empresaId, acao: trocou ? 'EDITAR' : 'CRIAR',
       entidade: 'Ponto', entidadeId: ponto.id, valorNovo: pontoAtualizado,
+      ...(trocou && existente ? { valorAnterior: existente } : {}),
       origem: 'MANUAL', ip: req.ip,
-      contexto: `Marcação ${marcacao.tipo} em ${dia} (fuso ${fuso}). Ponto -> RH -> Indicadores -> Dashboard -> IA`,
+      contexto: `${trocou ? `Correção da marcação ${marcacao.tipo} (antes ${hhmm(existente![coluna] as Date)})` : `Marcação ${marcacao.tipo}`} em ${dia} (fuso ${fuso}). Ponto -> RH -> Indicadores -> Dashboard -> IA`,
     });
     // `fuso` e `dia` voltam junto para a tela confirmar o que foi gravado, sem
     // precisar recalcular a data no navegador (e errar o fuso de novo).
@@ -1012,7 +1077,11 @@ export async function rhRoutes(app: FastifyInstance) {
   // Integração ControlID iDClass: somente endpoints documentados pelo fabricante.
   app.post('/ponto/integracao', { preHandler: [(app as any).authenticate, await permissaoMiddleware('ponto', 'criar')] }, async (req:any) => {
     const data=z.object({nome:z.string().min(2),url:z.string().url(),usuario:z.string().min(1),senha:z.string().min(1)}).parse(req.body);
-    const integracao=await prisma.integracaoPonto.create({data:{empresaId:req.user.empresaId,nome:data.nome,url:data.url.replace(/\/$/,''),usuario:data.usuario,senhaCriptografada:encryptSecret(data.senha),status:'NAO_CONFIGURADO'}});
+    // P12: só endereço público (http/https, sem usuário/senha na URL).
+    let urlEquipamento: string;
+    try { urlEquipamento = (await resolverUrlHttpPublica(data.url)).url.href.replace(/\/$/,''); }
+    catch (e) { if (e instanceof DestinoBloqueado) throw new ErroDeNegocio(`Endereço do equipamento recusado: ${e.message}`, 422); throw e; }
+    const integracao=await prisma.integracaoPonto.create({data:{empresaId:req.user.empresaId,nome:data.nome,url:urlEquipamento,usuario:data.usuario,senhaCriptografada:encryptSecret(data.senha),status:'NAO_CONFIGURADO'}});
     return {integracao:{...integracao,senhaCriptografada:undefined},aviso:'Credencial armazenada criptografada no backend. A sincronização usa somente /login.fcgi, /load_objects.fcgi e /logout.fcgi da API oficial Control iD.'};
   });
 
@@ -1021,23 +1090,23 @@ export async function rhRoutes(app: FastifyInstance) {
     let session:string|undefined;
     try {
       if(!integracao.senhaCriptografada) throw new Error('Credencial da integração não configurada. Reconfigure a integração.'); const senha=decryptSecret(integracao.senhaCriptografada);
-      const loginResp=await fetch(`${integracao.url}/login.fcgi`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login:integracao.usuario,password:senha})});
+      const loginResp=await chamarEquipamento(integracao.url,'/login.fcgi',{login:integracao.usuario,password:senha});
       if(!loginResp.ok)throw new Error(`Falha no login do equipamento: HTTP ${loginResp.status}`);
-      const loginBody:any=await loginResp.json(); session=loginBody.session; if(!session)throw new Error('Equipamento não retornou sessão.');
+      const loginBody:any=loginResp.json()??{}; session=loginBody.session; if(!session)throw new Error('Equipamento não retornou sessão.');
       const logs:any[]=[]; let offset=0; const ultimaSync=integracao.ultimaSincronizacao?Math.floor(integracao.ultimaSincronizacao.getTime()/1000):null;
-      while(true){const body:any={object:'access_logs',fields:['id','time','event','user_id'],limit:1000,offset};if(ultimaSync)body.where=[{object:'access_logs',field:'time',operator:'>',value:ultimaSync}];const logsResp=await fetch(`${integracao.url}/load_objects.fcgi?session=${encodeURIComponent(session)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!logsResp.ok)throw new Error(`Falha ao carregar access_logs: HTTP ${logsResp.status}`);const logsBody:any=await logsResp.json();const page=Array.isArray(logsBody.access_logs)?logsBody.access_logs:[];logs.push(...page);if(page.length<1000)break;offset+=1000;}
+      while(true){const body:any={object:'access_logs',fields:['id','time','event','user_id'],limit:1000,offset};if(ultimaSync)body.where=[{object:'access_logs',field:'time',operator:'>',value:ultimaSync}];const logsResp=await chamarEquipamento(integracao.url,`/load_objects.fcgi?session=${encodeURIComponent(session)}`,body);if(!logsResp.ok)throw new Error(`Falha ao carregar access_logs: HTTP ${logsResp.status}`);const logsBody:any=logsResp.json()??{};const page=Array.isArray(logsBody.access_logs)?logsBody.access_logs:[];logs.push(...page);if(page.length<1000)break;offset+=1000;}
       const logsValidos=logs.filter((l:any)=>Number(l.event)===7 && l.user_id!==undefined && l.time!==undefined).sort((a:any,b:any)=>Number(a.time)-Number(b.time));
       const porFuncionario=new Map<string,any[]>();
       for(const log of logsValidos){const func=await prisma.funcionario.findFirst({where:{empresaId:req.user.empresaId,idExternoPonto:String(log.user_id)}});if(!func)continue;const dataLog=new Date(Number(log.time)*1000);const dia=new Date(Date.UTC(dataLog.getUTCFullYear(),dataLog.getUTCMonth(),dataLog.getUTCDate()));const key=`${func.id}:${dia.toISOString().slice(0,10)}`;if(!porFuncionario.has(key))porFuncionario.set(key,[]);porFuncionario.get(key)!.push({func,dataLog,log,dia});}
       let processados=0;
       for(const batidas of porFuncionario.values()){const {func,dia}=batidas[0];const ordered=batidas.slice(0,4);const dados:any={entrada:ordered[0]?.dataLog||null,saidaIntervalo:ordered[1]?.dataLog||null,retornoIntervalo:ordered[2]?.dataLog||null,saida:ordered[3]?.dataLog||null,origem:'PONTO'};const ids=ordered.map((b:any)=>String(b.log.id));const inconsistencia=batidas.length>4?'Mais de quatro batidas no dia; somente as quatro primeiras foram vinculadas aos campos disponíveis.':null;await prisma.ponto.upsert({where:{funcionarioId_data:{funcionarioId:func.id,data:dia}},update:{...dados,idExterno:ids[ids.length-1],inconsistencia},create:{empresaId:req.user.empresaId,funcionarioId:func.id,data:dia,...dados,idExterno:ids[ids.length-1],inconsistencia}});processados++;}
       await prisma.integracaoPonto.update({where:{id:integracao.id},data:{status:'CONECTADO',ultimaSincronizacao:new Date(),qtdRegistros:processados,erros:Prisma.JsonNull}});
-      await fetch(`${integracao.url}/logout.fcgi?session=${encodeURIComponent(session)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({})}).catch(()=>undefined);
+      await chamarEquipamento(integracao.url,`/logout.fcgi?session=${encodeURIComponent(session)}`).catch(()=>undefined);
       await registrarAuditoria({usuarioId:req.user.id,empresaId:req.user.empresaId,acao:'SINCRONIZAR',entidade:'IntegracaoPonto',entidadeId:integracao.id,origem:'PONTO',ip:req.ip,contexto:`Control iD: ${processados} registros processados`});
       return {ok:true,processados,status:'CONECTADO',metodoOficial:['POST /login.fcgi','POST /load_objects.fcgi','POST /logout.fcgi']};
     } catch(error:any) {
       await prisma.integracaoPonto.update({where:{id:integracao.id},data:{status:'ERRO',erros:{message:error?.message||'Falha na sincronização'}}}).catch(()=>undefined);
-      if(session) await fetch(`${integracao.url}/logout.fcgi?session=${encodeURIComponent(session)}`,{method:'POST'}).catch(()=>undefined);
+      if(session) await chamarEquipamento(integracao.url,`/logout.fcgi?session=${encodeURIComponent(session)}`).catch(()=>undefined);
       return reply.status(502).send({error:'Falha na sincronização com o equipamento.',detalhe:error?.message||'Erro desconhecido',status:'ERRO'});
     }
   });
@@ -1096,11 +1165,11 @@ export async function rhRoutes(app: FastifyInstance) {
     try {
       if (!integracao.senhaCriptografada) throw new Error('Credencial do equipamento não configurada.');
       const senha = decryptSecret(integracao.senhaCriptografada);
-      const resp = await fetch(`${integracao.url}/login.fcgi`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login: integracao.usuario, password: senha }), signal: AbortSignal.timeout(6000) });
+      const resp = await chamarEquipamento(integracao.url, '/login.fcgi', { login: integracao.usuario, password: senha });
       if (resp.ok) {
         status = 'CONECTADO'; detalhe = null;
-        const b: any = await resp.json().catch(() => null);
-        if (b?.session) await fetch(`${integracao.url}/logout.fcgi?session=${encodeURIComponent(b.session)}`, { method: 'POST' }).catch(() => undefined);
+        const b: any = resp.json();
+        if (b?.session) await chamarEquipamento(integracao.url, `/logout.fcgi?session=${encodeURIComponent(b.session)}`).catch(() => undefined);
       } else { status = 'ERRO'; detalhe = `Equipamento respondeu HTTP ${resp.status}`; }
     } catch (e: any) { status = 'ERRO'; detalhe = e?.message || 'Equipamento inacessível'; }
     if (status !== integracao.status) await prisma.integracaoPonto.update({ where: { id: integracao.id }, data: { status } }).catch(() => undefined);

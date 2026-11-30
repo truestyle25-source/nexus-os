@@ -108,7 +108,7 @@ async function main() {
     console.log('\n1. PUT /auth/me — perfil do usuario');
     const perfil = await app.inject({
       method: 'PUT', url: '/auth/me', headers: H,
-      payload: { nome: 'Admin Renomeado', email: `config-novo-${SUFIXO}@teste.local` },
+      payload: { nome: 'Admin Renomeado', email: `config-novo-${SUFIXO}@teste.local`, senhaAtual: 'senha12345' }, // P11: trocar e-mail exige a senha
     });
     ok('PUT /auth/me -> 200', perfil.statusCode === 200, `status=${perfil.statusCode} corpo=${perfil.body.slice(0, 200)}`);
     ok('devolve o nome gravado', perfil.json().nome === 'Admin Renomeado', `nome=${perfil.json().nome}`);
@@ -119,7 +119,7 @@ async function main() {
     ok('e-mail PERSISTIDO no PostgreSQL', relido?.email === `config-novo-${SUFIXO}@teste.local`);
     const emailChave = relido?.email as string;
     const emailB = await app.inject({
-      method: 'PUT', url: '/auth/me', headers: H2, payload: { email: emailChave },
+      method: 'PUT', url: '/auth/me', headers: H2, payload: { email: emailChave, senhaAtual: 'senha12345' },
     });
     ok('e-mail ja usado por outra empresa -> 409', emailB.statusCode === 409, `status=${emailB.statusCode}`);
     const semNome = await app.inject({ method: 'PUT', url: '/auth/me', headers: H, payload: { nome: 'a' } });

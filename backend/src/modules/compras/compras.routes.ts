@@ -8,6 +8,8 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { NaoEncontrado, Conflito, ErroDeNegocio } from '../../lib/erros.js';
 import { clean } from '../../lib/format.js';
+import { formatCpf, isValidCpf } from '../../domain/cpf.js';
+import { formatCnpj, isValidCnpj } from '../../domain/cnpj.js';
 import { aplicarMovimento } from '../estoque/estoque.service.js';
 import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js';
 import { recalcularCustoDosKits } from '../produtos/kit.service.js';
@@ -484,6 +486,22 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     origem: origemSchema.default('MANUAL'),
   });
 
+  /**
+   * P9 — Documento do cliente: CPF (11 dígitos) ou CNPJ (14) com dígitos
+   * verificadores válidos. Grava só os dígitos. Vazio = sem documento.
+   */
+  function documentoValido(valor: string | undefined): string | undefined {
+    if (!valor?.trim()) return undefined;
+    const d = clean(valor) ?? '';
+    if ((d.length === 11 && isValidCpf(d)) || (d.length === 14 && isValidCnpj(d))) return d;
+    throw new ErroDeNegocio('CPF/CNPJ inválido. Confira os números do documento.', 400);
+  }
+
+  /** O mesmo documento nas formas em que pode estar gravado (só dígitos ou com pontuação). */
+  function formasDoDocumento(d: string): string[] {
+    return d.length === 11 ? [d, formatCpf(d)] : d.length === 14 ? [d, formatCnpj(d)] : [d];
+  }
+
   /** Arquivar é "excluir" no catálogo de permissões (mesma regra do PATCH). */
   async function podeMudarStatus(
     usuarioId: string,
@@ -543,6 +561,23 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     };
   }
 
+  /**
+   * P9 — Busca por nome ou documento. Quando o termo é um documento (só
+   * dígitos e pontuação, com 3 ou mais dígitos), compara também os dígitos (acha o CPF digitado com ou sem pontuação) e as formas
+   * com pontuação de cadastros antigos.
+   */
+  function condicoesBusca(termo: string): Prisma.ClienteWhereInput[] {
+    const condicoes: Prisma.ClienteWhereInput[] = [
+      { nome: { contains: termo, mode: 'insensitive' } },
+      { documento: { contains: termo.trim() } },
+    ];
+    const digitos = termo.replace(/\D/g, '');
+    if (digitos.length >= 3 && /^[\d.\-/\s]+$/.test(termo.trim())) {
+      for (const forma of formasDoDocumento(digitos)) condicoes.push({ documento: { contains: forma } });
+    }
+    return condicoes;
+  }
+
   app.get(
     '/clientes',
     { preHandler: [app.authenticate, await permissaoMiddleware('clientes', 'visualizar')] },
@@ -554,7 +589,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         prisma.cliente.findMany({
           where: {
             empresaId: req.user.empresaId,
-            ...(query.search ? { nome: { contains: query.search, mode: 'insensitive' } } : {}),
+            ...(query.search ? { OR: condicoesBusca(query.search) } : {}),
             ...(query.status ? { status: query.status } : { status: { in: ['ATIVO', 'INATIVO'] } }),
           },
           orderBy: { nome: 'asc' },
@@ -593,9 +628,9 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       if (!(await podeMudarStatus(req.user.id, data.status))) {
         throw new ErroDeNegocio('Sem permissão: clientes.excluir (necessário para cadastrar já arquivado).', 403);
       }
-      const documento = clean(data.documento);
+      const documento = documentoValido(data.documento);
       if (documento) {
-        const existente = await prisma.cliente.findFirst({ where: { empresaId: req.user.empresaId, documento } });
+        const existente = await prisma.cliente.findFirst({ where: { empresaId: req.user.empresaId, documento: { in: formasDoDocumento(documento) } } });
         if (existente) throw Conflito('Já existe um cliente com este documento nesta empresa.');
       }
       const cliente = await prisma.cliente.create({ data: { empresaId: req.user.empresaId, ...data, documento, origem: data.origem } });
@@ -624,9 +659,15 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       }
       const anterior = await prisma.cliente.findFirst({ where: { id, empresaId: req.user.empresaId } });
       if (!anterior) throw NaoEncontrado('Cliente não encontrado nesta empresa.');
-      const documento = data.documento !== undefined ? clean(data.documento) : undefined;
-      if (documento && documento !== anterior.documento) {
-        const existente = await prisma.cliente.findFirst({ where: { empresaId: req.user.empresaId, documento, NOT: { id } } });
+      // P9: valida só quando o documento muda; um cadastro antigo com documento
+      // ruim ainda pode ter os outros campos editados.
+      if (data.documento?.trim() && !clean(data.documento)) documentoValido(data.documento); // só letras → 400
+      const novoDocumento = data.documento !== undefined ? clean(data.documento) : undefined;
+      const documento = novoDocumento && novoDocumento !== clean(anterior.documento ?? undefined)
+        ? documentoValido(novoDocumento)
+        : novoDocumento;
+      if (documento && documento !== clean(anterior.documento ?? undefined)) {
+        const existente = await prisma.cliente.findFirst({ where: { empresaId: req.user.empresaId, documento: { in: formasDoDocumento(documento) }, NOT: { id } } });
         if (existente) throw Conflito('Já existe um cliente com este documento nesta empresa.');
       }
       const cliente = await prisma.cliente.update({ where: { id }, data: { ...data, documento, updatedAt: new Date() } });

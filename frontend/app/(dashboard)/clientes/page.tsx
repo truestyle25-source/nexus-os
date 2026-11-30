@@ -265,10 +265,14 @@ export default function ClientesPage() {
 
   const clientesFiltrados = useMemo(() => {
     const termo = busca.trim().toLocaleLowerCase('pt-BR');
+    // P9: quando o termo é um documento (só dígitos e pontuação), compara também só os dígitos do documento
+    // (acha "123.456.789-09" gravado como "12345678909" e vice-versa).
+    const digitos = /^[\d.\-/\s]+$/.test(termo) ? termo.replace(/\D/g, '') : '';
     const resultado = clientes.filter((cliente) => {
       const combinaStatus = tab === 'TODOS' || cliente.status === tab;
       const pesquisa = !termo || [cliente.nome, cliente.documento, cliente.telefone, cliente.email, cliente.endereco]
-        .some((valor) => valor?.toLocaleLowerCase('pt-BR').includes(termo));
+        .some((valor) => valor?.toLocaleLowerCase('pt-BR').includes(termo))
+        || (digitos.length >= 3 && Boolean(cliente.documento?.replace(/\D/g, '').includes(digitos)));
       return combinaStatus && pesquisa;
     });
     return [...resultado].sort((a, b) => {

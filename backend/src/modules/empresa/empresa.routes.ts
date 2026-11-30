@@ -238,6 +238,9 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
           { modulo: 'estoque', acao: 'visualizar' },
           { modulo: 'pdv', acao: 'visualizar' },
           { modulo: 'vendas', acao: 'visualizar' },
+          // P8: o lançamento financeiro escolhe a filial, então quem vê o
+          // Financeiro precisa da lista (só nomes e ids das filiais).
+          { modulo: 'financeiro', acao: 'visualizar' },
         ]),
       ],
     },
