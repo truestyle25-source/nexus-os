@@ -6,6 +6,7 @@
  * Uma duração gravada que não bate com o horário do convite é exatamente o
  * tipo de incoerência que ninguém nota até o convite impresso chegar errado.
  */
+import { MENSAGEM_SEM_PROVEDOR } from '../src/lib/ia-mensagens.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -224,7 +225,7 @@ test('sem GEMINI_API_KEY, sugerirTreinamento falha de forma explícita', async (
     const r = await sugerirTreinamento(CTX);
     assert.equal(r.ok, false);
     if (!r.ok) {
-      assert.match(r.motivo, /GEMINI_API_KEY/);
+      assert.equal(r.motivo, MENSAGEM_SEM_PROVEDOR); // 3a: diz que falta o provedor de IA e onde configurar
       assert.equal(r.dadosInsuficientes, false);
     }
   } finally {

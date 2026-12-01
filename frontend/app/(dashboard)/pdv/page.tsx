@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import api, { getApiBaseUrl, getToken } from '@/lib/api';
 import ModuleHeader from '@/components/ModuleHeader';
 import PixQrCodeModal from '@/components/PixQrCodeModal';
+import CartaoPointModal from '@/components/CartaoPointModal';
 import Modal, { estiloLabel } from '@/components/pdv/Modal';
 import IntegracoesPDV from '@/components/pdv/IntegracoesPDV';
 // Respeita as preferências de Moeda / Formato de hora / Idioma da aba
@@ -27,11 +28,11 @@ import { novaIdempotencyKey, novoId } from '@/lib/pdv/idempotency';
 import { backendAlcancavel, estaOnline } from '@/lib/pdv/offline';
 import { avaliarFormaOffline } from '@/lib/pdv/politicaOffline';
 import { recuperarCarrinho, salvarCarrinho, limparCarrinho as limparCarrinhoPersistido } from '@/lib/pdv/cartSession';
-import { adicionarProduto, alterarQuantidade, removerProduto, subtotalDoCarrinho, totalComDesconto } from '@/lib/pdv/carrinho';
+import { adicionarProduto, alterarQuantidade, removerProduto, subtotalDoCarrinho, totalComDesconto, aplicarPrecosClube, brutoDaLinha, descricaoPrecoDaLinha, type PrecoClube } from '@/lib/pdv/carrinho';
 import type { ContextoLocal } from '@/lib/pdv/tipos';
 
 /** Uma parcela do pagamento múltiplo da venda. `recebido` = dinheiro entregue (troco = recebido − valor). */
-type PagamentoVenda = { id: string; forma: 'DINHEIRO' | 'PIX'; valor: number; recebido?: number; referencia?: string };
+type PagamentoVenda = { id: string; forma: 'DINHEIRO' | 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO'; valor: number; recebido?: number; referencia?: string };
 const reaisParaCentavos = (v: number) => Math.round(v * 100);
 const centavosParaReais = (c: number) => c / 100;
 /** Formas exibidas no painel de pagamento; cartão aparece desativado (sem TEF). */
@@ -247,8 +248,22 @@ export default function PDV() {
   const [buscaAdiada, setBuscaAdiada] = useState('');
   useEffect(() => { const t = setTimeout(() => setBuscaAdiada(busca), 200); return () => clearTimeout(t); }, [busca]);
 
-  const { descontoAplicado: descontoNum, total, descontoInvalido } = totalComDesconto(carrinho, Number(descontoGeral) || 0);
-  const subtotal = useMemo(() => subtotalDoCarrinho(carrinho), [carrinho]);
+  // Plano 5a — preços do NEXUS CLUB (promoções "para todos" e, com cliente membro, "só membros").
+  // Só para a tela: o servidor recalcula a venda com a mesma regra. Sem conexão, fica o preço normal.
+  const [precosClube, setPrecosClube] = useState<PrecoClube[]>([]);
+  const idsNoCarrinho = useMemo(() => [...new Set(carrinho.map((i) => i.produtoId))].sort().join(','), [carrinho]);
+  useEffect(() => {
+    if (!filialId || !idsNoCarrinho) { setPrecosClube([]); return; }
+    let ativo = true;
+    api.post('/pdv/precos-clube', { filialId, clienteId: clienteId || null, produtoIds: idsNoCarrinho.split(',') })
+      .then(({ data }) => { if (ativo) setPrecosClube(Array.isArray(data?.precos) ? data.precos : []); })
+      .catch(() => { if (ativo) setPrecosClube([]); });
+    return () => { ativo = false; };
+  }, [filialId, clienteId, idsNoCarrinho]);
+  const carrinhoTela = useMemo(() => aplicarPrecosClube(carrinho, precosClube), [carrinho, precosClube]);
+
+  const { descontoAplicado: descontoNum, total, descontoInvalido } = totalComDesconto(carrinhoTela, Number(descontoGeral) || 0);
+  const subtotal = useMemo(() => subtotalDoCarrinho(carrinhoTela), [carrinhoTela]);
   const descontoInformado = Number(descontoGeral) || 0;
   // ===== Pagamento múltiplo =====
   // O operador adiciona quantas parcelas quiser (dinheiro e PIX; cartão fica
@@ -258,22 +273,26 @@ export default function PDV() {
   // "Valor do pagamento".
   const [pagamentosVenda, setPagamentosVenda] = useState<PagamentoVenda[]>([]);
   const [pixPendente, setPixPendente] = useState<number | null>(null);
+  // Plano 2: cartão na maquininha Mercado Pago Point, quando a empresa tem uma configurada.
+  const [cartaoDisponivel, setCartaoDisponivel] = useState(false);
+  const [cartaoPendente, setCartaoPendente] = useState<{ valor: number; tipo: 'CREDITO' | 'DEBITO' } | null>(null);
+  useEffect(() => { api.get<{ disponivel: boolean }>('/api/v1/pdv/cartao/disponivel').then(({ data }) => setCartaoDisponivel(!!data.disponivel)).catch(() => setCartaoDisponivel(false)); }, []);
   const totalPago = centavosParaReais(pagamentosVenda.reduce((s, p) => s + reaisParaCentavos(p.valor), 0));
   const restante = centavosParaReais(Math.max(0, reaisParaCentavos(total) - reaisParaCentavos(totalPago)));
   const excedente = reaisParaCentavos(totalPago) > reaisParaCentavos(total);
   const troco = centavosParaReais(pagamentosVenda.reduce((s, p) => s + (p.recebido != null ? reaisParaCentavos(p.recebido) - reaisParaCentavos(p.valor) : 0), 0));
   // PIX já recebido: a venda não pode encolher (tirar itens, limpar, aumentar desconto),
   // senão o pago passaria do total e a venda travaria com dinheiro do cliente dentro.
-  const temPixPago = pagamentosVenda.some((p) => p.forma === 'PIX');
+  const temPixPago = pagamentosVenda.some((p) => p.forma !== 'DINHEIRO');
   const temPixPagoRef = useRef(false);
   const carrinhoRef = useRef(carrinho);
   carrinhoRef.current = carrinho;
   const pedirCancelamentoItemRef = useRef<(id: string) => void>(() => undefined);
   temPixPagoRef.current = temPixPago;
-  const avisoPix = 'Há PIX já pago nesta venda: não é possível retirar itens nem aumentar o desconto. Finalize a venda (e cancele depois, se preciso).';
+  const avisoPix = 'Há PIX ou cartão já pago nesta venda: não é possível retirar itens nem aumentar o desconto. Finalize a venda (e cancele depois, se preciso).';
   const pagamentoFechado = carrinho.length > 0 && total > 0 && restante === 0 && !excedente;
   const podeCobrar = !finalizando && !operacaoCarrinhoPendente && !descontoInvalido && pagamentoFechado;
-  const subtotalBruto = carrinho.reduce((s, i) => s + i.preco * i.quantidade, 0);
+  const subtotalBruto = carrinhoTela.reduce((s, i) => s + brutoDaLinha(i), 0);
 
   /** Confere a alçada de desconto; abre a janela do supervisor se precisar. */
   async function alcadaOk(): Promise<boolean> {
@@ -308,6 +327,11 @@ export default function PDV() {
       setPixPendente(valor);
       setMostrarPix(true);
       return;
+    } else if (cartaoDisponivel && (forma === 'CARTAO_CREDITO' || forma === 'CARTAO_DEBITO')) {
+      if (valor > restante) { setError(`O cartão não pode passar do que falta (${brl(restante)}).`); return; }
+      if (!(await alcadaOk())) return;
+      setCartaoPendente({ valor, tipo: forma === 'CARTAO_CREDITO' ? 'CREDITO' : 'DEBITO' });
+      return;
     } else {
       setError('Cartão indisponível: a maquininha (TEF) ainda não está integrada ao sistema.');
       return;
@@ -316,7 +340,7 @@ export default function PDV() {
   }
 
   function removerPagamento(id: string) {
-    setPagamentosVenda((ps) => ps.filter((p) => p.id !== id || p.forma === 'PIX'));
+    setPagamentosVenda((ps) => ps.filter((p) => p.id !== id || p.forma !== 'DINHEIRO'));
   }
 
   /** Botão "Finalizar venda", F4 e a barra do celular passam todos por aqui. */
@@ -955,7 +979,7 @@ export default function PDV() {
         setCarrinho([]); setDescontoGeral('0'); setClienteId(''); setValorRecebido(''); setParcelas('1'); setPagamentosVenda([]); setBusca(''); setAutorizacaoDesconto(null);
         return true;
       }
-      const itensCupom = carrinho.map((i) => ({ nome: i.nome, quantidade: i.quantidade, total: i.preco * i.quantidade - i.desconto }));
+      const itensCupom = carrinhoTela.map((i) => ({ nome: i.nome, quantidade: i.quantidade, total: brutoDaLinha(i) - i.desconto }));
       setCupom({
         id: data.venda.id, criadoEm: data.venda.createdAt ?? new Date().toISOString(),
         filialNome: filiais.find((f) => f.id === filialId)?.nome ?? '',
@@ -1370,7 +1394,7 @@ export default function PDV() {
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {carrinho.map((i) => (
+                  {carrinhoTela.map((i) => (
                     <div key={i.produtoId} className="admin-list-row" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px' }}>
                       <span aria-hidden style={{ width: 36, height: 36, borderRadius: 8, overflow: 'hidden', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, rgba(124,58,237,.18), rgba(124,58,237,.06))', fontSize: 16 }}>
                         {i.imagem ? (
@@ -1380,7 +1404,7 @@ export default function PDV() {
                       </span>
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <strong style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 13 }}>{i.nome}</strong>
-                        <span style={{ fontSize: 11.5, opacity: 0.75 }}>{brl(i.preco)} × {i.quantidade} = <strong style={{ color: 'var(--nexus-accent-2)' }}>{brl(i.preco * i.quantidade - i.desconto)}</strong></span>
+                        <span style={{ fontSize: 11.5, opacity: 0.75 }}>{descricaoPrecoDaLinha(i, brl)} = <strong style={{ color: 'var(--nexus-accent-2)' }}>{brl(brutoDaLinha(i) - i.desconto)}</strong></span>
                       </div>
                       <div style={{ display: 'flex', gap: 3, alignItems: 'center', flexShrink: 0 }}>
                         <button type="button" className="admin-secondary pdv-mini" disabled={temPixPago} title={temPixPago ? avisoPix : undefined} onClick={() => pedirCancelamentoItem(i.produtoId, Math.min(1, i.quantidade))} aria-label={`Diminuir ${i.nome}`}>−</button>
@@ -1424,7 +1448,7 @@ export default function PDV() {
           <section className="admin-panel pdv-area-pagamento" aria-label="Pagamento">
             <div className="pdv-pag-cabecalho">
               <span>💳 <strong>Pagamento</strong> <small>— adicione uma ou mais formas; a venda fecha quando o total estiver pago <kbd className="pdv-kbd">F5</kbd> troca a forma</small></span>
-              {pagamentosVenda.length > 0 && !pagamentosVenda.some((p) => p.forma === 'PIX') && (
+              {pagamentosVenda.length > 0 && !temPixPago && (
                 <button type="button" className="admin-secondary" style={{ padding: '3px 10px', fontSize: 12 }} onClick={() => setPagamentosVenda([])}>✕ Limpar pagamentos</button>
               )}
             </div>
@@ -1432,7 +1456,7 @@ export default function PDV() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 6 }}>
                   {FORMAS_PAINEL.map((f) => {
-                    const ativa = FORMAS_ATIVAS.has(f);
+                    const ativa = FORMAS_ATIVAS.has(f) || (cartaoDisponivel && (f === 'CARTAO_CREDITO' || f === 'CARTAO_DEBITO'));
                     return (
                       <button key={f} type="button" disabled={!ativa}
                         title={ativa ? undefined : 'Maquininha (TEF) ainda não integrada ao sistema'}
@@ -1460,7 +1484,7 @@ export default function PDV() {
                   <span style={{ fontSize: 12, opacity: 0.55 }}>Nenhum pagamento ainda.</span>
                 ) : pagamentosVenda.map((p) => (
                   <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                    <span>{p.forma === 'DINHEIRO' ? '💵 Dinheiro' : '⚡ PIX'}{p.forma === 'DINHEIRO' && p.recebido != null && p.recebido > p.valor ? <small style={{ opacity: 0.7 }}> (recebido {brl(p.recebido)})</small> : null}{p.forma === 'PIX' ? <small style={{ opacity: 0.7 }}> ✓ confirmado</small> : null}</span>
+                    <span>{p.forma === 'DINHEIRO' ? '💵 Dinheiro' : p.forma === 'PIX' ? '⚡ PIX' : p.forma === 'CARTAO_CREDITO' ? '💳 Crédito' : '🏧 Débito'}{p.forma === 'DINHEIRO' && p.recebido != null && p.recebido > p.valor ? <small style={{ opacity: 0.7 }}> (recebido {brl(p.recebido)})</small> : null}{p.forma === 'PIX' ? <small style={{ opacity: 0.7 }}> ✓ confirmado</small> : p.forma !== 'DINHEIRO' ? <small style={{ opacity: 0.7 }}> ✓ aprovado</small> : null}</span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <strong>{brl(p.valor)}</strong>
                       {p.forma === 'DINHEIRO' && (
@@ -1490,6 +1514,20 @@ export default function PDV() {
                 </button>
               </div>
             </div>
+            {cartaoPendente && (
+              <CartaoPointModal
+                valor={cartaoPendente.valor}
+                tipo={cartaoPendente.tipo}
+                parcelas={Number(parcelas) || 1}
+                onClose={() => setCartaoPendente(null)}
+                onAprovado={async (cobrancaId) => {
+                  const c = cartaoPendente;
+                  setPagamentosVenda((ps) => [...ps, { id: novoId(), forma: c.tipo === 'CREDITO' ? 'CARTAO_CREDITO' : 'CARTAO_DEBITO', valor: c.valor, referencia: cobrancaId }]);
+                  setCartaoPendente(null);
+                  setNotice(`Cartão de ${brl(c.valor)} aprovado na maquininha.`);
+                }}
+              />
+            )}
             {mostrarPix && pixPendente != null && (
               <PixQrCodeModal
                 valor={pixPendente}
@@ -1696,15 +1734,15 @@ export default function PDV() {
         );
       })()}
       {itemACancelar && (() => {
-        const itens = carrinho.filter((i) => itemACancelar.produtoIds.includes(i.produtoId));
+        const itens = carrinhoTela.filter((i) => itemACancelar.produtoIds.includes(i.produtoId));
         const unico = itens.length === 1 ? itens[0] : null;
         const qtd = itemACancelar.todos || !unico ? null : Math.min(unico.quantidade, Number(String(itemACancelar.quantidade).replace(',', '.')) || 0);
-        const valor = itemACancelar.todos || !unico ? itens.reduce((s, i) => s + i.preco * i.quantidade, 0) : unico.preco * (qtd ?? 0);
+        const valor = itemACancelar.todos || !unico ? itens.reduce((s, i) => s + brutoDaLinha(i), 0) : unico.preco * (qtd ?? 0);
         return (
           <Modal titulo={itemACancelar.todos ? 'Cancelar todos os itens' : 'Cancelar item'} onFechar={() => { if (!cancelandoItem) setItemACancelar(null); }}>
             <div style={{ background: 'var(--nexus-panel-2)', border: '1px solid var(--nexus-border)', borderRadius: 12, padding: '10px 12px', marginBottom: 12, fontSize: 13 }}>
               {itens.map((i) => (
-                <div key={i.produtoId} style={{ display: 'flex', justifyContent: 'space-between' }}><span>{i.nome} · {i.quantidade} × {brl(i.preco)}</span><strong>{brl(i.preco * i.quantidade)}</strong></div>
+                <div key={i.produtoId} style={{ display: 'flex', justifyContent: 'space-between' }}><span>{i.nome} · {i.quantidade} × {brl(i.preco)}</span><strong>{brl(brutoDaLinha(i))}</strong></div>
               ))}
             </div>
             {unico && (

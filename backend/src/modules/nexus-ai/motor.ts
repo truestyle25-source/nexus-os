@@ -19,6 +19,8 @@ import { ProvedorIndisponivel, ProvedorRecusou } from './tipos.js';
 import { agente as buscarAgente } from './agentes/registro.js';
 import { executarFerramenta, ferramenta as buscarFerramenta, FerramentaNegada } from './ferramentas/registro.js';
 import { provedorAtual } from './provedores/roteador.js';
+import { MENSAGEM_SEM_PROVEDOR, MENSAGEM_PROVEDOR_RECUSOU } from '../../lib/ia-mensagens.js';
+export { MENSAGEM_SEM_PROVEDOR, MENSAGEM_PROVEDOR_RECUSOU };
 import { custoCentavos, registrarConsumo, situacaoConsumo } from './consumo.js';
 import { filtrarSaida, pareceInjecao, REGRAS_GERAIS } from './seguranca.js';
 import { extrairNumeros, numerosConhecidos, verificarResposta, type ResultadoVerificacao } from './verificador.js';
@@ -92,6 +94,14 @@ export async function iniciarInvestigacao(ctx: ContextoIA, p: { agenteId: string
     const resposta = 'Não posso atender a esse pedido: ele tenta alterar minhas regras ou obter informações protegidas. O pedido foi registrado.';
     await finalizar(ex.id, ctx, conversaId, { status: 'BLOQUEADA', resposta, verificacao: null, fontes: [], modelo: null });
     return montarResultado(ex.id);
+  }
+
+  // Plano 3a — sem provedor configurado não adianta começar: responde já, com o motivo real,
+  // sem chamar ferramentas nem contar consumo (antes virava "FALHOU" com frase genérica).
+  if (!provedorAtual().configurado()) {
+    const semProv = await prisma.aIExecucao.create({ data: { empresaId: ctx.empresaId, usuarioId: ctx.usuarioId, conversaId, agente: a.id, origem: p.origem ?? 'PERGUNTA', entrada: pergunta, status: 'SEM_PROVEDOR', erro: 'Provedor de IA não configurado no servidor.', idempotencyKey: p.idempotencyKey ?? null } });
+    await finalizar(semProv.id, ctx, conversaId, { status: 'SEM_PROVEDOR', resposta: MENSAGEM_SEM_PROVEDOR, verificacao: null, fontes: [], modelo: null });
+    return montarResultado(semProv.id);
   }
 
   const ex = await prisma.aIExecucao.create({ data: { empresaId: ctx.empresaId, usuarioId: ctx.usuarioId, conversaId, agente: a.id, origem: p.origem ?? 'PERGUNTA', entrada: pergunta, status: 'EXECUTANDO', etapas: [], idempotencyKey: p.idempotencyKey ?? null } });
@@ -189,7 +199,8 @@ async function executarLaco(ctxBase: ContextoIA, a: Agente, execucaoId: string, 
     const custo = custoCentavos(tokensE, tokensS);
     await registrarConsumo(ctx.empresaId, { tokensEntrada: tokensE, tokensSaida: tokensS, custoCentavos: custo });
     const indisponivel = e instanceof ProvedorIndisponivel;
-    await prisma.aIExecucao.update({ where: { id: execucaoId }, data: { status: indisponivel ? 'AGUARDANDO_PROVEDOR' : 'FALHOU', erro: e instanceof Error ? e.message.slice(0, 300) : 'erro', modelo, tokensEntrada: { increment: tokensE }, tokensSaida: { increment: tokensS }, custoCentavos: { increment: custo }, duracaoMs: Date.now() - inicio } });
+    const recusou = e instanceof ProvedorRecusou;
+    await prisma.aIExecucao.update({ where: { id: execucaoId }, data: { status: indisponivel ? 'AGUARDANDO_PROVEDOR' : recusou ? 'PROVEDOR_RECUSOU' : 'FALHOU', erro: e instanceof Error ? e.message.slice(0, 300) : 'erro', modelo, tokensEntrada: { increment: tokensE }, tokensSaida: { increment: tokensS }, custoCentavos: { increment: custo }, duracaoMs: Date.now() - inicio } });
     if (!indisponivel && !(e instanceof ProvedorRecusou)) throw e;
     return montarResultado(execucaoId);
   }
@@ -217,7 +228,10 @@ export async function montarResultado(execucaoId: string): Promise<ResultadoInve
   const limitacoes = ex.resposta?.match(/Limita[cç][oõ]es:\s*(.+)$/im)?.[1]?.trim() ?? null;
   return {
     execucaoId: ex.id, conversaId: ex.conversaId, status: ex.status,
-    resposta: ex.resposta ?? (ex.status === 'AGUARDANDO_PROVEDOR' ? 'O provedor de IA está indisponível no momento. A investigação foi guardada e pode ser retomada sem refazer o que já foi feito.' : ex.status === 'FALHOU' ? 'A investigação não pôde ser concluída.' : null),
+    resposta: ex.resposta ?? (ex.status === 'AGUARDANDO_PROVEDOR' ? 'O provedor de IA está indisponível no momento. A investigação foi guardada e pode ser retomada sem refazer o que já foi feito.'
+      : ex.status === 'SEM_PROVEDOR' ? MENSAGEM_SEM_PROVEDOR
+      : ex.status === 'PROVEDOR_RECUSOU' ? MENSAGEM_PROVEDOR_RECUSOU
+      : ex.status === 'FALHOU' ? 'A investigação não pôde ser concluída.' : null),
     detalhes: { fontes: ex.ferramentas.filter((f) => f.ok).map((f) => ({ ferramenta: f.ferramenta, args: f.entrada })), verificacao: (ex.verificacao as any) ?? null, limitacoes, agente: ex.agente, modelo: ex.modelo, avaliacao: ex.avaliacao ?? null },
   };
 }

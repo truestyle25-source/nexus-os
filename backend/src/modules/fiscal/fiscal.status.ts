@@ -38,12 +38,19 @@ function ausentes<T extends Record<string, unknown>>(registro: T, campos: Array<
  * Produz apenas um diagnóstico do cadastro que já existe. Não valida
  * enquadramento tributário nem declara aptidão legal para emitir documentos.
  */
-export function avaliarStatusFiscal(empresa: CadastroFiscalEmpresa, filiais: CadastroFiscalFilial[]) {
+export function avaliarStatusFiscal(
+  empresa: CadastroFiscalEmpresa,
+  filiais: CadastroFiscalFilial[],
+  // Fase 4 · plano 3: Focus NFe conectada na Central de Integrações (null = não conectada).
+  conexao: { provedor: 'FOCUS_NFE'; ambiente: 'HOMOLOGACAO' | 'PRODUCAO'; emitirAutomatico: boolean } | null = null,
+) {
   return {
-    provedor: null,
-    integracaoConfigurada: false,
-    emissaoHabilitada: false,
-    motivoBloqueio: 'ADAPTADOR_FISCAL_NAO_IMPLEMENTADO',
+    provedor: conexao?.provedor ?? null,
+    ambiente: conexao?.ambiente ?? null,
+    emitirAutomatico: conexao?.emitirAutomatico ?? false,
+    integracaoConfigurada: !!conexao,
+    emissaoHabilitada: !!conexao,
+    motivoBloqueio: conexao ? null : 'PROVEDOR_FISCAL_NAO_CONECTADO',
     aviso: 'A conferência cadastral é informativa e não substitui validação fiscal/contábil.',
     cadastro: {
       empresa: { camposCadastraisAusentes: ausentes(empresa, CAMPOS_EMPRESA) },
@@ -54,9 +61,9 @@ export function avaliarStatusFiscal(empresa: CadastroFiscalEmpresa, filiais: Cad
       })),
     },
     requisitosPendentes: [
-      'Selecionar e homologar um provedor fiscal compatível com NF-e/NFC-e.',
-      'Implementar armazenamento dedicado e rotacionável para credenciais fiscais.',
+      ...(conexao ? [] : ['Conectar a Focus NFe em Central de Integrações (token da API; comece em homologação).']),
+      'Cadastrar no painel da Focus NFe, para cada CNPJ que emite: certificado A1, inscrição estadual e CSC da SEFAZ.',
       'Definir e validar os dados tributários da empresa, estabelecimentos e produtos com a contabilidade.',
     ],
-  } as const;
+  };
 }

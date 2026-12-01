@@ -296,4 +296,28 @@ const email: Adaptador = {
   },
 };
 
-export const ADAPTADORES: Record<string, Adaptador> = { asaas, woocommerce, mercadopago, whatsapp, 'email-conta': email };
+// ---------------------------------------------------------------------------
+// Focus NFe — https://focusnfe.com.br/doc/  (Fase 4 · plano 3)
+// Base: produção https://api.focusnfe.com.br | homologação https://homologacao.focusnfe.com.br
+// Autenticação HTTP Basic com o token como usuário e senha vazia.
+// Leitura de prova: GET /v2/nfce/<referência que não existe>. Com o token aceito a Focus
+// responde 404 (nota não encontrada); com o token recusado, 401/403. Não cria nada.
+// ---------------------------------------------------------------------------
+export const FOCUS_BASE: Record<string, string> = {
+  PRODUCAO: 'https://api.focusnfe.com.br',
+  HOMOLOGACAO: 'https://homologacao.focusnfe.com.br',
+};
+const focusnfe: Adaptador = {
+  async testar(config, segredos) {
+    const token = (segredos.token ?? '').trim();
+    if (!token) return { ok: false, codigo: 'CONFIGURACAO_INCOMPLETA', mensagem: 'Informe o token da API da Focus NFe.' };
+    const base = FOCUS_BASE[config.ambiente] ?? FOCUS_BASE.HOMOLOGACAO;
+    const r = await requisitar(`${base}/v2/nfce/nexus-teste-de-conexao`, { Authorization: basicAuth(token, '') });
+    if (!(r instanceof Response)) return r;
+    if (r.status === 404) return { ok: true, codigo: 'OK', mensagem: `Token aceito pela Focus NFe (${config.ambiente === 'PRODUCAO' ? 'produção' : 'homologação'}).`, conta: { nome: 'Conta Focus NFe' } };
+    if (r.status === 401 || r.status === 403) return { ok: false, codigo: 'CREDENCIAL_INVALIDA', mensagem: 'Token recusado pela Focus NFe. Confira o token e o ambiente.' };
+    return porStatusHttp(r.status);
+  },
+};
+
+export const ADAPTADORES: Record<string, Adaptador> = { asaas, woocommerce, mercadopago, whatsapp, 'email-conta': email, focusnfe };

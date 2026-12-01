@@ -49,6 +49,7 @@ import { integracoesRoutes } from './modules/integracoes/integracoes.routes.js';
 import { shopeeRoutes } from './modules/integracoes/shopee/shopee.routes.js';
 import { centralIntegracoesRoutes, whatsappWebhookRoutes, cobrancasWebhookRoutes } from './modules/integracoes/central/central.routes.js';
 import { pixRoutes } from './modules/payments/pix.routes.js';
+import { cartaoRoutes } from './modules/payments/cartao.routes.js';
 import { lgpdRoutes } from './modules/lgpd/lgpd.routes.js';
 import { apiPublicaRoutes } from './modules/api-publica/api-publica.routes.js';
 import { ttsRoutes } from './modules/tts/tts.controller.js';
@@ -79,6 +80,7 @@ import { iniciarAgendadorShopee, pararAgendadorShopee } from './modules/integrac
 import { iniciarAgendadorIntegracoes, pararAgendadorIntegracoes } from './modules/integracoes/central/integracoes-agendador.js';
 import { nexusAiRoutes } from './modules/nexus-ai/gateway.routes.js';
 import { iniciarMonitorNexusAI, pararMonitorNexusAI } from './modules/nexus-ai/eventos/agendador.js';
+import { iniciarAgendadorDeAutomacoes, pararAgendadorDeAutomacoes } from './modules/ia/automacoes-agendador.js';
 import { registrarExportacaoSeFor } from './modules/nexus-ai/eventos/exportacoes.js';
 
 dotenv.config();
@@ -175,6 +177,9 @@ app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: Fastif
     request.log.warn({ rota, evento: 'capacidade_excedida', mensagem: error.message?.slice(0, 200) }, 'transação sem conexão disponível a tempo');
   } else if (resposta.tipo === 'cliente') {
     request.log.info({ rota, erro: error.name, mensagem: error.message?.slice(0, 300) }, 'requisição recusada');
+  } else if (resposta.tipo === 'indisponivel') {
+    // Plano 7.1 — "não configurado" (PIX, cartão, fiscal…) não é falha do servidor: aviso, não erro.
+    request.log.warn({ rota, evento: 'funcionalidade_nao_configurada', mensagem: error.message?.slice(0, 300) }, 'funcionalidade não configurada');
   } else {
     request.log.error({ err: error, rota, evento: 'erro_interno' }, 'erro interno não tratado');
   }
@@ -261,6 +266,7 @@ await app.register(whatsappWebhookRoutes);
 await app.register(cobrancasWebhookRoutes);
 await app.register(nexusAiRoutes);
 await app.register(pixRoutes);
+await app.register(cartaoRoutes);
 await app.register(lgpdRoutes);
 await app.register(apiPublicaRoutes);
 await app.register(ttsRoutes);
@@ -305,6 +311,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   void comoSistema('agendador:integracoes', () => iniciarAgendadorIntegracoes());
   // NEXUS AI: monitoramento de segurança determinístico (funciona sem o provedor de IA). NEXUS_AI_MONITOR=false desliga.
   void comoSistema('agendador:nexus-ai-monitor', () => iniciarMonitorNexusAI());
+  // Regras SE/ENTÃO da aba Alertas a cada AUTOMACOES_INTERVALO_MIN (15). AUTOMACOES_AGENDADAS=false desliga.
+  void comoSistema('agendador:automacoes', () => iniciarAgendadorDeAutomacoes());
 
   async function encerrarComCuidado(sinal: string) {
     app.log.info(`${sinal} recebido, encerrando NEXUS OS...`);
@@ -313,6 +321,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await pararAgendadorShopee();
     await pararAgendadorIntegracoes();
     pararMonitorNexusAI();
+    pararAgendadorDeAutomacoes();
     await app.close();
     await prisma.$disconnect();
   }

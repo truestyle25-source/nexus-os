@@ -16,6 +16,7 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { NaoEncontrado, ErroDeNegocio } from '../../lib/erros.js';
 import { adquirirIdempotencia, concluirIdempotencia } from '../../lib/idempotencia.js';
 import { filialDoUsuario, exigirFilialPermitida, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
+import { carregarPromocoesClube, dividirLinhaPeloClube } from '../clube/preco-clube-pdv.js';
 import { DestinoBloqueado, exigirUrlHttpsPublica } from '../../lib/destino-seguro.js';
 import { VALIDADE_LINK_PDV_S, inicioJanelaFotos, linksDasFotos } from '../produtos/produto-foto.js';
 
@@ -130,6 +131,47 @@ export async function pdvRoutes(app: FastifyInstance) {
       take: query.take,
       skip: query.skip,
     };
+  });
+
+  // Plano 5a — preços do NEXUS CLUB para o caixa mostrar o valor certo antes de finalizar.
+  // O cálculo é o MESMO do POST /vendas (preco-clube-pdv.ts); a venda recalcula no servidor.
+  app.post('/pdv/precos-clube', { preHandler: [(app as any).authenticate, await permissaoQualquerDas([{ modulo: 'pdv', acao: 'visualizar' }, { modulo: 'vendas', acao: 'criar' }])] }, async (req: any) => {
+    const data = z.object({
+      filialId: z.string().min(1),
+      clienteId: z.string().min(1).optional().nullable(),
+      produtoIds: z.array(z.string().min(1)).max(300),
+    }).parse(req.body ?? {});
+    const empresaId = req.user.empresaId as string;
+    exigirFilialPermitida(await filialDoUsuario(req.user.id, empresaId, GESTAO_PDV_VENDAS), data.filialId);
+    const filial = await prisma.filial.findFirst({ where: { id: data.filialId, empresaId }, select: { id: true } });
+    if (!filial) throw NaoEncontrado('Filial não encontrada.');
+    if (data.clienteId) {
+      const cliente = await prisma.cliente.findFirst({ where: { id: data.clienteId, empresaId }, select: { id: true } });
+      if (!cliente) throw NaoEncontrado('Cliente inválido para esta empresa.');
+    }
+    const ids = [...new Set(data.produtoIds)];
+    if (!ids.length) return { membro: false, precos: [] };
+    const agora = new Date();
+    return prisma.$transaction(async (tx) => {
+      const clube = await carregarPromocoesClube(tx, { empresaId, filialId: data.filialId, clienteId: data.clienteId, produtoIds: ids, agora });
+      if (!clube.promocoes.length) return { membro: clube.membro, precos: [] };
+      const comPromo = [...new Set(clube.promocoes.map((x) => x.produtoId))];
+      const [produtos, configs] = await Promise.all([
+        tx.produto.findMany({ where: { id: { in: comPromo }, empresaId }, select: { id: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true } }),
+        tx.produtoFilial.findMany({ where: { produtoId: { in: comPromo }, filialId: data.filialId }, select: { produtoId: true, precoVenda: true } }),
+      ]);
+      const cfg = new Map(configs.map((c) => [c.produtoId, c]));
+      const precos = produtos.flatMap((pr) => {
+        const base = Math.round(Number(cfg.get(pr.id)?.precoVenda ?? pr.precoVenda) * 100) / 100;
+        const naJanela = pr.precoPromocional != null && (!pr.promocaoInicio || pr.promocaoInicio <= agora) && (!pr.promocaoFim || pr.promocaoFim >= agora);
+        const normal = Math.round(Number(naJanela ? pr.precoPromocional : base) * 100) / 100;
+        const [parte] = dividirLinhaPeloClube({ produtoId: pr.id, quantidade: 1, precoBase: base, precoSemClube: normal }, clube.promocoes, { filialId: data.filialId, membro: clube.membro, agora }, new Map());
+        if (!parte?.promocaoId) return [];
+        const promo = clube.promocoes.find((x) => x.id === parte.promocaoId)!;
+        return [{ produtoId: pr.id, precoNormal: normal, precoClube: parte.preco, limitePorCliente: promo.limitePorCliente, promocaoId: promo.id, soMembros: promo.tipo === 'MEMBROS' }];
+      });
+      return { membro: clube.membro, precos };
+    });
   });
 
   app.get('/pdv/integracoes', { preHandler: [(app as any).authenticate, await permissaoMiddleware('pdv', 'visualizar')] }, async (req:any) => {

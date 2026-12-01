@@ -20,6 +20,54 @@ export interface ItemCarrinho {
   imagem?: string;
   /** Produto vendido em fração (kg, metro…). */
   fracionado?: boolean;
+  /** Plano 5a — preço do NEXUS CLUB aplicado nesta linha (`preco` passa a ser o do Clube). */
+  precoNormal?: number;
+  limiteClube?: number | null;
+}
+
+/** Preço do Clube de um produto, como vem de POST /pdv/precos-clube. */
+export interface PrecoClube {
+  produtoId: string;
+  precoNormal: number;
+  precoClube: number;
+  limitePorCliente: number | null;
+}
+
+const arred2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Plano 5a — aplica os preços do Clube às linhas do carrinho, só para a TELA. O servidor
+ * recalcula tudo em POST /vendas com a mesma regra; aqui só se mostra o valor que ele cobrará.
+ */
+export function aplicarPrecosClube(itens: ItemCarrinho[], precos: PrecoClube[]): ItemCarrinho[] {
+  if (!precos.length) return itens;
+  const porProduto = new Map(precos.map((p) => [p.produtoId, p]));
+  return itens.map((i) => {
+    const p = porProduto.get(i.produtoId);
+    if (!p || !(p.precoClube < i.preco)) return i;
+    return { ...i, preco: p.precoClube, precoNormal: i.preco, limiteClube: p.limitePorCliente };
+  });
+}
+
+/** Quanto da linha sai pelo preço do Clube e quanto pelo normal (limite por compra). */
+export function partesDaLinha(i: ItemCarrinho): { clube: number; normal: number } {
+  if (i.precoNormal == null) return { clube: 0, normal: i.quantidade };
+  const clube = i.limiteClube == null ? i.quantidade : Math.max(0, Math.min(i.quantidade, i.limiteClube));
+  return { clube, normal: Math.round((i.quantidade - clube) * 1000) / 1000 };
+}
+
+/** Valor bruto da linha (sem desconto), igual ao servidor: cada parte arredondada a centavos. */
+export function brutoDaLinha(i: ItemCarrinho): number {
+  if (i.precoNormal == null) return i.preco * i.quantidade;
+  const { clube, normal } = partesDaLinha(i);
+  return arred2(i.preco * clube) + arred2(i.precoNormal * normal);
+}
+
+/** Texto "preço × quantidade" da linha, com as duas partes quando passa do limite do Clube. */
+export function descricaoPrecoDaLinha(i: ItemCarrinho, brl: (v: number) => string): string {
+  const { clube, normal } = partesDaLinha(i);
+  if (i.precoNormal == null || normal === 0) return `${brl(i.preco)} × ${i.quantidade}`;
+  return `${brl(i.preco)} × ${clube} + ${brl(i.precoNormal)} × ${normal}`;
 }
 
 /** Produto do catálogo local, como chega em `adicionarAoCarrinho`. */
@@ -127,7 +175,7 @@ export function removerProduto(itens: ItemCarrinho[], produtoId: string): ItemCa
  * que a tela sempre mostrou; isolado aqui para ser testado de forma determinística.
  */
 export function subtotalDoCarrinho(itens: ItemCarrinho[]): number {
-  return itens.reduce((s, i) => s + i.preco * i.quantidade - i.desconto, 0);
+  return itens.reduce((s, i) => s + brutoDaLinha(i) - i.desconto, 0);
 }
 
 /**

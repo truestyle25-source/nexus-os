@@ -82,7 +82,34 @@ type ItemNfe = {
   data: string; iso: string; valor: number; tipo: NfeTipo; status: NfeStatus; origem: string;
   chave: string; natureza: string; protocolo: string;
   itens: { descricao: string; qtd: number; valor: number }[];
+  /** Fase 4 · plano 3: links da Focus NFe e motivo (rejeição ou dado faltando). */
+  urlDanfe?: string | null; urlXml?: string | null; mensagem?: string | null; ambiente?: string | null; vendaId?: string;
 };
+
+/** Documento fiscal como o backend devolve (GET /fiscal/documentos). */
+type DocumentoApi = {
+  id: string; vendaId: string; modelo: string; ambiente: string; status: string; numero: string | null; serie: string | null;
+  chave: string | null; protocolo: string | null; mensagem: string | null; urlDanfe: string | null; urlXml: string | null;
+  createdAt: string; autorizadaEm: string | null;
+  venda: { total: number; data: string; cliente: string | null; documento: string | null; itens: { descricao: string; qtd: number; valor: number }[] } | null;
+};
+
+const STATUS_DA_API: Record<string, NfeStatus> = {
+  AUTORIZADO: 'Emitida', CANCELADO: 'Cancelada', REJEITADO: 'Erro',
+  PENDENTE: 'Pendente', ENVIANDO: 'Pendente', DESCONHECIDO: 'Pendente', PENDENTE_DADOS: 'Pendente',
+};
+
+function notaDaApi(d: DocumentoApi): ItemNfe {
+  const quando = d.autorizadaEm ?? d.venda?.data ?? d.createdAt;
+  return {
+    kind: 'nfe', id: d.id, numero: d.numero ?? '—', serie: d.serie ?? '—',
+    cliente: d.venda?.cliente ?? 'Consumidor final', doc: d.venda?.documento ?? '—',
+    data: new Date(quando).toLocaleString('pt-BR'), iso: quando, valor: d.venda?.total ?? 0,
+    tipo: d.modelo === 'NFCE' ? 'NFC-e' : 'NF-e', status: STATUS_DA_API[d.status] ?? 'Pendente', origem: 'PDV',
+    chave: d.chave ?? '—', natureza: 'Venda ao consumidor', protocolo: d.protocolo ?? '—',
+    itens: d.venda?.itens ?? [], urlDanfe: d.urlDanfe, urlXml: d.urlXml, mensagem: d.mensagem, ambiente: d.ambiente, vendaId: d.vendaId,
+  };
+}
 type ItemPix = {
   kind: 'pix'; id: string; cliente: string; doc: string; data: string; iso: string; valor: number;
   tipo: 'Estático' | 'Dinâmico'; status: PixStatus; origem: string; txid: string; expira: string;
@@ -103,9 +130,11 @@ type DocComDados = Exclude<Documento, ItemRelatorio>;
 
 type StatusFiscal = {
   provedor: string | null;
+  ambiente?: string | null;
+  emitirAutomatico?: boolean;
   integracaoConfigurada: boolean;
   emissaoHabilitada: boolean;
-  motivoBloqueio: string;
+  motivoBloqueio: string | null;
   aviso: string;
   cadastro: {
     empresa: { camposCadastraisAusentes: string[] };
@@ -910,12 +939,17 @@ function DrawerDocumento({
   onCopiar,
   onImprimir,
   onBaixar,
+  onConsultarNfe,
+  onCancelarNfe,
 }: {
   doc: Documento;
   onClose: () => void;
   onCopiar: (texto: string, rotulo: string) => void;
   onImprimir: (doc: Documento) => void;
   onBaixar: (rotulo: string) => void;
+  /** Fase 4 · plano 3: nota real da Focus NFe (consultar/reenviar e cancelar). */
+  onConsultarNfe?: (doc: ItemNfe) => void;
+  onCancelarNfe?: (doc: ItemNfe) => void;
 }) {
   const cab = cabecalhoDoc(doc);
   const id = identificador(doc);
@@ -976,6 +1010,8 @@ function DrawerDocumento({
                 <LinhaDoc rotulo="Natureza da operação" valor={doc.natureza} />
                 <LinhaDoc rotulo="Emissão" valor={doc.data} />
                 <LinhaDoc rotulo="Protocolo SEFAZ" valor={doc.protocolo} mono />
+                {doc.mensagem && doc.status !== 'Emitida' && <LinhaDoc rotulo="Motivo" valor={doc.mensagem} />}
+                {doc.ambiente === 'HOMOLOGACAO' && <LinhaDoc rotulo="Ambiente" valor="Homologação (sem validade fiscal)" />}
               </BlocoLinhas>
             </SecaoDrawer>
           )}
@@ -1059,9 +1095,11 @@ function DrawerDocumento({
           <button
             type="button"
             onClick={() =>
-              onBaixar(
-                doc.kind === 'relatorio' ? `Relatório ${doc.nome}` : `XML do documento ${doc.id}`,
-              )
+              doc.kind === 'nfe' && doc.urlXml
+                ? window.open(doc.urlXml, '_blank', 'noopener,noreferrer')
+                : onBaixar(
+                    doc.kind === 'relatorio' ? `Relatório ${doc.nome}` : `XML do documento ${doc.id}`,
+                  )
             }
             className="flex h-9 items-center gap-2 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-4 text-[12px] text-[var(--nx-ink-2)] transition-all hover:bg-[var(--nx-surface-3)] hover:text-[var(--nx-ink)]"
           >
@@ -1074,12 +1112,22 @@ function DrawerDocumento({
           </button>
           <button
             type="button"
-            onClick={() => onBaixar(`Consulta de ${cab.titulo}`)}
+            onClick={() => (doc.kind === 'nfe' && onConsultarNfe ? onConsultarNfe(doc) : onBaixar(`Consulta de ${cab.titulo}`))}
             className="flex h-9 items-center gap-2 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-4 text-[12px] text-[var(--nx-ink-2)] transition-all hover:bg-[var(--nx-surface-3)] hover:text-[var(--nx-ink)]"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            Consultar
+            {doc.kind === 'nfe' && onConsultarNfe && doc.status !== 'Emitida' && doc.status !== 'Cancelada' ? 'Emitir de novo' : 'Consultar'}
           </button>
+          {doc.kind === 'nfe' && onCancelarNfe && doc.status === 'Emitida' && (
+            <button
+              type="button"
+              onClick={() => onCancelarNfe(doc)}
+              className="flex h-9 items-center gap-2 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-4 text-[12px] text-[var(--nx-red,#f87171)] transition-all hover:bg-[var(--nx-surface-3)]"
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              Cancelar nota
+            </button>
+          )}
         </footer>
       </aside>
     </div>
@@ -1391,8 +1439,50 @@ export default function FiscalPage() {
   const [statusFiscal, setStatusFiscal] = useState<StatusFiscal | null>(null);
   const [carregandoStatus, setCarregandoStatus] = useState(true);
   const [erroStatus, setErroStatus] = useState<string | null>(null);
-  // O backend só habilitará a integração após implementar e validar o provedor.
+  // Integração ligada quando a Focus NFe está conectada na Central de Integrações (Fase 4 · plano 3).
   const integracaoConectada = statusFiscal?.integracaoConfigurada === true;
+  const [notas, setNotas] = useState<ItemNfe[]>([]);
+  const carregarNotas = useCallback(async () => {
+    try {
+      const { data } = await api.get<DocumentoApi[]>('/fiscal/documentos');
+      setNotas(data.map(notaDaApi));
+    } catch {
+      setNotas([]);
+    }
+  }, []);
+  useEffect(() => { if (integracaoConectada) void carregarNotas(); }, [integracaoConectada, carregarNotas]);
+  const dados = useMemo<Record<Aba, Documento[]>>(() => ({ ...BASE, nfe: notas }), [notas]);
+  /** Reabre o detalhe com a nota como o servidor devolveu. */
+  const atualizarNota = useCallback(async (id: string) => {
+    const { data } = await api.get<DocumentoApi[]>('/fiscal/documentos');
+    const lista = data.map(notaDaApi);
+    setNotas(lista);
+    const atual = lista.find((n) => n.id === id);
+    if (atual) setDrawerDoc(atual);
+    return atual;
+  }, []);
+  const consultarNfe = useCallback(async (doc: ItemNfe) => {
+    try {
+      // Nota emitida: só consulta. Pendente ou rejeitada: emite de novo (o servidor consulta antes de reenviar).
+      if (doc.status === 'Emitida' || doc.status === 'Cancelada') await api.post(`/fiscal/documentos/${doc.id}/consultar`, {});
+      else if (doc.vendaId) await api.post(`/fiscal/vendas/${doc.vendaId}/nfce`, {});
+      const atual = await atualizarNota(doc.id);
+      setToast(atual ? `NFC-e: ${atual.status}${atual.mensagem && atual.status !== 'Emitida' ? ` (${atual.mensagem})` : ''}` : 'Nota atualizada.');
+    } catch (e: any) {
+      setToast(e?.response?.data?.error || 'Não foi possível falar com o provedor fiscal.');
+    }
+  }, [atualizarNota]);
+  const cancelarNfe = useCallback(async (doc: ItemNfe) => {
+    const justificativa = window.prompt('Motivo do cancelamento (15 a 255 caracteres). O cancelamento é enviado à SEFAZ e não pode ser desfeito.');
+    if (!justificativa) return;
+    try {
+      await api.post(`/fiscal/documentos/${doc.id}/cancelar`, { justificativa });
+      await atualizarNota(doc.id);
+      setToast('NFC-e cancelada.');
+    } catch (e: any) {
+      setToast(e?.response?.data?.error || 'Não foi possível cancelar a nota.');
+    }
+  }, [atualizarNota]);
 
   const [drawerDoc, setDrawerDoc] = useState<Documento | null>(null);
   const [printNfe, setPrintNfe] = useState<ItemNfe | null>(null);
@@ -1458,7 +1548,11 @@ export default function FiscalPage() {
 
   const imprimirVia = useCallback(
     (doc: Documento) => {
-      if (doc.kind === 'nfe') setPrintNfe(doc);
+      if (doc.kind === 'nfe') {
+        // Nota real: abre o DANFE da Focus NFe. Sem autorização ainda, não há DANFE para imprimir.
+        if (doc.urlDanfe) window.open(doc.urlDanfe, '_blank', 'noopener,noreferrer');
+        else showToast(doc.status === 'Emitida' ? 'DANFE indisponível no provedor.' : 'O DANFE fica disponível depois da autorização da nota.');
+      }
       else if (doc.kind === 'pix') setPrintPix(doc);
       else if (doc.kind === 'boleto') setPrintBoleto(doc);
       else showToast('Relatórios não possuem via de impressão');
@@ -1483,7 +1577,7 @@ export default function FiscalPage() {
 
   /* ---- Dados derivados ---------------------------------------------------- */
 
-  const documentos = BASE[aba];
+  const documentos = dados[aba];
 
   const filtrados = useMemo(() => {
     const termo = semAcento(busca);
@@ -1497,7 +1591,7 @@ export default function FiscalPage() {
   }, [documentos, busca, statusFilter, tipoFilter, origemFilter, periodoFilter]);
 
   const opcoes = useMemo(() => {
-    const daAba = BASE[aba];
+    const daAba = dados[aba];
     const origens = daAba
       .map((doc) => ('origem' in doc ? doc.origem : null))
       .filter((valor): valor is string => Boolean(valor));
@@ -1506,10 +1600,10 @@ export default function FiscalPage() {
       tipo: ['Todos', ...Array.from(new Set(daAba.map((doc) => doc.tipo)))],
       origem: ['Todos', ...Array.from(new Set(origens))],
     };
-  }, [aba]);
+  }, [aba, dados]);
 
   const kpis = useMemo(() => {
-    const docs = [...BASE.nfe, ...BASE.pix, ...BASE.boleto];
+    const docs = [...dados.nfe, ...dados.pix, ...dados.boleto];
     const total = docs.length;
     const valor = docs.reduce((soma, doc) => soma + valorDoDoc(doc), 0);
     const concluidos = docs.filter((doc) => tomDoStatus(doc.status) === 'ok').length;
@@ -1522,7 +1616,7 @@ export default function FiscalPage() {
       taxa: total > 0 ? `${Math.round((concluidos / total) * 100)}%` : '—',
       atencao,
     };
-  }, []);
+  }, [dados]);
 
   const todosSelecionados =
     filtrados.length > 0 && filtrados.every((doc) => selecionados.includes(doc.id));
@@ -1711,7 +1805,7 @@ export default function FiscalPage() {
                         : 'border border-[var(--nx-border)] bg-[var(--nx-surface-2)] text-[var(--nx-ink-3)]'
                     }`}
                   >
-                    {integracaoConectada ? 'Prévia' : 'Inativo'}
+                    {integracaoConectada ? (statusFiscal?.ambiente === 'PRODUCAO' ? 'Produção' : 'Homologação') : 'Inativo'}
                   </span>
                 </div>
                 <p className="mt-0.5 text-[12px] text-[var(--nx-ink-2)]">
@@ -1720,7 +1814,7 @@ export default function FiscalPage() {
                     : erroStatus
                       ? `Status fiscal indisponível: ${erroStatus}`
                       : statusFiscal?.emissaoHabilitada
-                        ? 'Emissão habilitada conforme configuração do backend'
+                        ? `NFC-e pela Focus NFe${statusFiscal?.emitirAutomatico ? ', emitida ao finalizar a venda do PDV' : ', emitida pela ação "Emitir" de cada venda'}`
                         : 'Backend consultado; emissão fiscal permanece desabilitada'}
                 </p>
               </div>
@@ -1728,7 +1822,7 @@ export default function FiscalPage() {
 
             <div className="flex flex-wrap gap-2">
               <span className="inline-flex h-8 items-center rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-3 text-[12px] text-[var(--nx-ink-2)]">
-                {statusFiscal?.provedor ?? 'Nenhum adaptador fiscal implementado'}
+                {statusFiscal?.provedor === 'FOCUS_NFE' ? 'Focus NFe' : statusFiscal?.provedor ?? 'Nenhum provedor fiscal conectado'}
               </span>
             </div>
 
@@ -1738,14 +1832,14 @@ export default function FiscalPage() {
                 <input
                   type="text"
                   readOnly
-                  value={carregandoStatus ? 'Consultando status…' : 'Credenciais fiscais indisponíveis'}
+                  value={carregandoStatus ? 'Consultando status…' : integracaoConectada ? 'Token cifrado na Central' : 'Credenciais fiscais indisponíveis'}
                   aria-label="API Key do provedor fiscal"
                   className="h-9 w-full rounded-[10px] border border-[var(--nx-border)] bg-[var(--nx-surface-2)] pl-9 pr-3 font-mono text-[12px] tracking-wide text-[var(--nx-ink-2)] outline-none"
                 />
               </div>
               <span className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-3 text-[12px] text-[var(--nx-ink-2)]">
                 <ShieldAlert className="h-3.5 w-3.5 text-[var(--nx-ink-3)]" />
-                Configuração segura de certificado pendente
+                {integracaoConectada ? 'Certificado A1 e CSC ficam no painel da Focus NFe' : 'Configuração segura de certificado pendente'}
               </span>
             </div>
           </div>
@@ -1755,11 +1849,11 @@ export default function FiscalPage() {
             <div className="flex items-center gap-3 text-[11.5px] text-[var(--nx-ink-3)]">
               <span className="inline-flex items-center gap-1.5">
                 <Activity className="h-3.5 w-3.5" />
-                {erroStatus ? 'Falha ao consultar backend' : 'Integração indisponível'}
+                {erroStatus ? 'Falha ao consultar backend' : integracaoConectada ? 'Integração conectada' : 'Integração indisponível'}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Info className="h-3.5 w-3.5" />
-                Aguardando configuração oficial
+                {integracaoConectada ? 'Conexão testada na Central de Integrações' : 'Aguardando configuração oficial'}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1784,7 +1878,7 @@ export default function FiscalPage() {
                 }`}
               >
                 <PlugZap className="h-3.5 w-3.5" />
-                Integração indisponível
+                {integracaoConectada ? 'Integração conectada' : 'Integração indisponível'}
               </button>
             </div>
           </div>
@@ -1797,7 +1891,7 @@ export default function FiscalPage() {
         >
           {TABS.map((tab) => {
             const ativo = aba === tab.key;
-            const total = BASE[tab.key].length;
+            const total = dados[tab.key].length;
             return (
               <button
                 key={tab.key}
@@ -1884,7 +1978,7 @@ export default function FiscalPage() {
                   Gerar relatório
                 </button>
               )}
-              <BotaoIcone rotulo="Atualizar listagem indisponível sem integração" disabled onClick={() => undefined}>
+              <BotaoIcone rotulo={integracaoConectada ? 'Atualizar listagem' : 'Atualizar listagem indisponível sem integração'} disabled={!integracaoConectada} onClick={() => void carregarNotas()}>
                 <RefreshCw className="h-3.5 w-3.5" />
               </BotaoIcone>
               <BotaoIcone rotulo="Exportação indisponível sem dados" disabled onClick={() => undefined}>
@@ -1956,10 +2050,10 @@ export default function FiscalPage() {
             <ShieldAlert className="h-4 w-4" />
           </span>
           <p className="text-[11.5px] leading-relaxed text-[var(--nx-ink-2)]">
-            <strong className="text-[var(--nx-ink)]">Fiscal Brasil</strong> • esta aba não possui conexão
-            com SEFAZ, PSP ou banco no backend. Emissão de documentos, cobranças e relatórios está
-            indisponível até que uma integração oficial seja implementada e configurada. Nenhum
-            documento, pagamento ou certificado é simulado.
+            <strong className="text-[var(--nx-ink)]">Fiscal Brasil</strong> •{' '}
+            {integracaoConectada
+              ? 'as NFC-e desta lista vêm da Focus NFe, que transmite à SEFAZ. PIX, boletos e relatórios fiscais ainda não têm integração. Nenhum documento é simulado.'
+              : 'esta aba não possui conexão com SEFAZ, PSP ou banco no backend. Emissão de documentos, cobranças e relatórios está indisponível até que uma integração oficial seja implementada e configurada. Nenhum documento, pagamento ou certificado é simulado.'}
           </p>
         </div>
       </div>
@@ -1984,6 +2078,7 @@ export default function FiscalPage() {
           onCopiar={copiar}
           onImprimir={imprimirVia}
           onBaixar={baixar}
+          {...(integracaoConectada ? { onConsultarNfe: consultarNfe, onCancelarNfe: cancelarNfe } : {})}
         />
       )}
       {printNfe && (

@@ -1,0 +1,331 @@
+/**
+ * Fase 4 · plano 3 — NFC-e da venda do PDV pela Focus NFe.
+ *
+ * Regras de segurança:
+ *  - Um documento por venda (`@@unique([empresaId, vendaId, modelo])`) e uma referência fixa
+ *    (`ref`) enviada ao provedor: reenviar a mesma `ref` nunca gera duas notas.
+ *  - Timeout ou erro de rede vira DESCONHECIDO. A próxima ação CONSULTA pela referência antes de
+ *    qualquer reenvio: o sistema nunca reenvia às cegas.
+ *  - Só uma requisição por vez para o mesmo documento (status ENVIANDO reivindicado no banco).
+ *  - A nota não mexe em estoque nem no Financeiro. A venda vale mesmo com a nota rejeitada.
+ *  - Dado fiscal faltando (NCM, CFOP, CSOSN/CST, PIS, COFINS) não é inventado: a nota fica
+ *    PENDENTE_DADOS dizendo o que falta, para o gestor e o contador completarem.
+ *
+ * Focus NFe (focusnfe.com.br/doc/#nfc-e): POST /v2/nfce?ref=REF (síncrono: responde autorizado
+ * ou erro_autorizacao), GET /v2/nfce/REF, DELETE /v2/nfce/REF {justificativa}. Os dados do
+ * emitente (IE, endereço, certificado A1, CSC) vêm do cadastro da empresa NO PAINEL da Focus,
+ * pelo CNPJ: o NEXUS não guarda certificado nem CSC.
+ */
+import { prisma } from '../../lib/prisma.js';
+import { ErroDeNegocio, FuncionalidadeNaoConfigurada, NaoEncontrado } from '../../lib/erros.js';
+import { logDe } from '../../lib/logger.js';
+import { credenciaisInternas } from '../integracoes/central/central.service.js';
+import { basicAuth, FOCUS_BASE } from '../integracoes/central/adaptadores.js';
+
+const log = logDe('fiscal-nfce');
+
+export const mensagemFiscalSemProvedor =
+  'Emissão fiscal indisponível: conecte a Focus NFe em Central de Integrações (comece em homologação).';
+
+export type StatusDocumento = 'PENDENTE' | 'ENVIANDO' | 'DESCONHECIDO' | 'AUTORIZADO' | 'REJEITADO' | 'PENDENTE_DADOS' | 'CANCELADO';
+
+/** O que o provedor respondeu, já traduzido. `desconhecido` = não sabemos se a nota existe. */
+export interface RespostaFiscal {
+  situacao: 'autorizado' | 'rejeitado' | 'processando' | 'cancelado' | 'nao_encontrado' | 'desconhecido';
+  mensagem?: string | null;
+  numero?: string | null;
+  serie?: string | null;
+  chave?: string | null;
+  protocolo?: string | null;
+  urlXml?: string | null;
+  urlDanfe?: string | null;
+  qrcodeUrl?: string | null;
+  urlConsulta?: string | null;
+}
+
+export interface ProvedorFiscal {
+  ambiente: 'HOMOLOGACAO' | 'PRODUCAO';
+  emitirAutomatico: boolean;
+  emitir(ref: string, nota: Record<string, unknown>): Promise<RespostaFiscal>;
+  consultar(ref: string): Promise<RespostaFiscal>;
+  cancelar(ref: string, justificativa: string): Promise<RespostaFiscal>;
+}
+
+let provedorDeTeste: ((empresaId: string) => ProvedorFiscal | null) | null = null;
+/** Só para testes automáticos: nenhuma nota de verdade é emitida. */
+export function definirProvedorFiscalDeTeste(fn: ((empresaId: string) => ProvedorFiscal | null) | null): void {
+  if (fn && process.env.NODE_ENV === 'production') throw new Error('provedor fiscal de teste não pode ser usado em produção');
+  provedorDeTeste = fn;
+}
+
+const TIMEOUT = 30_000;
+const UA = 'NexusOS/1.0';
+
+function traduzirFocus(status: number, json: any, base: string): RespostaFiscal {
+  const abs = (c?: string | null) => (c ? (/^https?:\/\//.test(c) ? c : `${base}${c}`) : null);
+  const s = String(json?.status ?? '');
+  const comum = {
+    numero: json?.numero != null ? String(json.numero) : null, serie: json?.serie != null ? String(json.serie) : null,
+    chave: json?.chave_nfe ? String(json.chave_nfe).replace(/^NFe/, '') : null, protocolo: json?.protocolo ? String(json.protocolo) : null,
+    urlXml: abs(json?.caminho_xml_nota_fiscal), urlDanfe: abs(json?.caminho_danfe), qrcodeUrl: json?.qrcode_url ?? null, urlConsulta: json?.url_consulta_nf ?? null,
+  };
+  if (s === 'autorizado') return { situacao: 'autorizado', ...comum, mensagem: json?.mensagem_sefaz ?? null };
+  if (s === 'cancelado') return { situacao: 'cancelado', ...comum, mensagem: json?.mensagem_sefaz ?? null };
+  if (s === 'erro_autorizacao' || s === 'denegado') return { situacao: 'rejeitado', mensagem: json?.mensagem_sefaz ?? json?.mensagem ?? s };
+  if (s === 'processando_autorizacao') return { situacao: 'processando' };
+  if (status === 404) return { situacao: 'nao_encontrado' };
+  if (status === 401 || status === 403) return { situacao: 'rejeitado', mensagem: 'Token recusado pela Focus NFe. Reconecte em Central de Integrações.' };
+  if (status === 422 || status === 400) {
+    const erros = Array.isArray(json?.erros) ? json.erros.map((e: any) => e?.mensagem).filter(Boolean).join('; ') : '';
+    return { situacao: 'rejeitado', mensagem: erros || json?.mensagem || `Focus NFe recusou os dados (HTTP ${status}).` };
+  }
+  return { situacao: 'desconhecido', mensagem: `Focus NFe respondeu HTTP ${status}.` };
+}
+
+function provedorFocus(token: string, ambiente: 'HOMOLOGACAO' | 'PRODUCAO', emitirAutomatico: boolean): ProvedorFiscal {
+  const base = FOCUS_BASE[ambiente];
+  const h = { Authorization: basicAuth(token, ''), 'User-Agent': UA, Accept: 'application/json' };
+  const chamar = async (caminho: string, init: { method?: string; body?: unknown } = {}): Promise<RespostaFiscal> => {
+    try {
+      const r = await fetch(`${base}${caminho}`, {
+        method: init.method ?? 'GET', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT),
+        headers: { ...h, ...(init.body ? { 'Content-Type': 'application/json' } : {}) }, ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+      });
+      return traduzirFocus(r.status, await r.json().catch(() => ({})), base);
+    } catch {
+      return { situacao: 'desconhecido', mensagem: 'Sem resposta da Focus NFe (timeout ou rede).' };
+    }
+  };
+  return {
+    ambiente, emitirAutomatico,
+    emitir: (ref, nota) => chamar(`/v2/nfce?ref=${encodeURIComponent(ref)}`, { method: 'POST', body: nota }),
+    consultar: (ref) => chamar(`/v2/nfce/${encodeURIComponent(ref)}`),
+    cancelar: (ref, justificativa) => chamar(`/v2/nfce/${encodeURIComponent(ref)}`, { method: 'DELETE', body: { justificativa } }),
+  };
+}
+
+export async function provedorFiscalDaEmpresa(empresaId: string): Promise<ProvedorFiscal | null> {
+  if (provedorDeTeste) return provedorDeTeste(empresaId);
+  const cred = await credenciaisInternas(empresaId, 'focusnfe').catch(() => null);
+  if (!cred || cred.status !== 'CONECTADO' || !cred.segredos.token) return null;
+  const ambiente = cred.config.ambiente === 'PRODUCAO' ? 'PRODUCAO' : 'HOMOLOGACAO';
+  return provedorFocus(cred.segredos.token, ambiente, cred.config.emitirAutomatico === 'SIM');
+}
+
+const arred2 = (v: number) => Math.round(v * 100) / 100;
+const FORMA_SEFAZ: Record<string, string> = { DINHEIRO: '01', CARTAO_CREDITO: '03', CARTAO_DEBITO: '04', PIX: '17', BOLETO: '15', TRANSFERENCIA: '18', OUTRO: '99' };
+
+/** Monta a NFC-e no formato da Focus. Devolve a lista do que falta quando o cadastro está incompleto. */
+export async function montarNfce(empresaId: string, vendaId: string): Promise<{ nota: Record<string, unknown> } | { faltando: string[] }> {
+  const venda = await prisma.venda.findFirst({
+    where: { id: vendaId, empresaId },
+    include: { itens: true, pagamentos: { orderBy: { ordem: 'asc' } }, cliente: { select: { documento: true } } },
+  });
+  if (!venda) throw NaoEncontrado('Venda não encontrada.');
+  const [empresa, filial] = await Promise.all([
+    prisma.empresa.findUnique({ where: { id: empresaId }, select: { cnpj: true, regimeTributario: true } }),
+    prisma.filial.findFirst({ where: { id: venda.filialId, empresaId }, select: { cnpj: true } }),
+  ]);
+  const faltando: string[] = [];
+  const cnpj = String(filial?.cnpj || empresa?.cnpj || '').replace(/\D/g, '');
+  if (cnpj.length !== 14) faltando.push('CNPJ da filial ou da empresa');
+  const simples = !empresa?.regimeTributario || empresa.regimeTributario.startsWith('SIMPLES');
+  if (!empresa?.regimeTributario) faltando.push('regime tributário da empresa');
+
+  const produtos = await prisma.produto.findMany({
+    where: { empresaId, id: { in: venda.itens.map((i) => i.produtoId) } },
+    select: { id: true, nome: true, ncm: true, unidade: true, codigoBarras: true, fiscal: true },
+  });
+  const porId = new Map(produtos.map((p) => [p.id, p]));
+
+  // Desconto da venda rateado entre os itens (a soma fecha com o total da venda).
+  const brutos = venda.itens.map((i) => arred2(Number(i.quantidade) * Number(i.preco)));
+  const somaBruta = brutos.reduce((s, v) => s + v, 0);
+  const descontoItens = venda.itens.map((i) => Number(i.desconto ?? 0));
+  const descontoGeral = arred2(somaBruta - descontoItens.reduce((s, v) => s + v, 0) - Number(venda.total));
+  const rateio = brutos.map((b) => (somaBruta > 0 ? arred2((descontoGeral * b) / somaBruta) : 0));
+  const sobra = arred2(descontoGeral - rateio.reduce((s, v) => s + v, 0));
+  if (rateio.length) rateio[rateio.length - 1] = arred2(rateio[rateio.length - 1] + sobra);
+
+  const items = venda.itens.map((i, n) => {
+    const p = porId.get(i.produtoId);
+    const f = p?.fiscal;
+    const nome = p?.nome ?? i.produtoId;
+    const ncm = String(p?.ncm ?? '').replace(/\D/g, '');
+    if (ncm.length !== 8) faltando.push(`NCM de "${nome}"`);
+    if (!f?.cfopSaida) faltando.push(`CFOP de saída de "${nome}"`);
+    if (simples ? !f?.csosn : !f?.cstIcms) faltando.push(`${simples ? 'CSOSN' : 'CST do ICMS'} de "${nome}"`);
+    if (!f?.cstPis) faltando.push(`CST do PIS de "${nome}"`);
+    if (!f?.cstCofins) faltando.push(`CST do COFINS de "${nome}"`);
+    const qtd = Number(i.quantidade);
+    const desconto = arred2(descontoItens[n] + rateio[n]);
+    const gtin = /^\d{8,14}$/.test(String(p?.codigoBarras ?? '')) ? String(p!.codigoBarras) : 'SEM GTIN';
+    return {
+      numero_item: n + 1, codigo_produto: i.produtoId.slice(-20), descricao: nome.slice(0, 120), codigo_ncm: ncm,
+      cfop: f?.cfopSaida ?? '', unidade_comercial: (p?.unidade ?? 'UN').slice(0, 6), quantidade_comercial: qtd, valor_unitario_comercial: Number(i.preco),
+      unidade_tributavel: (p?.unidade ?? 'UN').slice(0, 6), quantidade_tributavel: qtd, valor_unitario_tributavel: Number(i.preco),
+      valor_bruto: brutos[n], ...(desconto > 0 ? { valor_desconto: desconto } : {}),
+      codigo_barras_comercial: gtin, codigo_barras_tributavel: gtin,
+      icms_origem: f?.origemMercadoria ?? 0, icms_situacao_tributaria: (simples ? f?.csosn : f?.cstIcms) ?? '',
+      pis_situacao_tributaria: f?.cstPis ?? '', cofins_situacao_tributaria: f?.cstCofins ?? '',
+      ...(f?.cest ? { cest: f.cest } : {}),
+    };
+  });
+  if (items.length === 0) faltando.push('itens da venda');
+  if (faltando.length) return { faltando: [...new Set(faltando)] };
+
+  const pagamentos = venda.pagamentos.length ? venda.pagamentos : [{ forma: venda.formaPagamento, valor: venda.total, troco: null }];
+  const troco = venda.pagamentos.reduce((s, p) => s + Number(p.troco ?? 0), 0);
+  const doc = String(venda.cliente?.documento ?? '').replace(/\D/g, '');
+  return {
+    nota: {
+      cnpj_emitente: cnpj, data_emissao: new Date().toISOString(), natureza_operacao: 'VENDA AO CONSUMIDOR',
+      presenca_comprador: 1, modalidade_frete: 9, local_destino: 1, consumidor_final: 1,
+      ...(doc.length === 11 ? { cpf_destinatario: doc } : doc.length === 14 ? { cnpj_destinatario: doc } : {}),
+      items,
+      formas_pagamento: pagamentos.map((p: any) => ({
+        forma_pagamento: FORMA_SEFAZ[String(p.forma)] ?? '99', valor_pagamento: arred2(Number(p.valor) + Number(p.troco ?? 0)),
+        // Cartão pela maquininha Point: tipo de integração "2" (cartão não integrado ao emissor da nota).
+        ...(String(p.forma).startsWith('CARTAO') ? { tipo_integracao: 2 } : {}),
+      })),
+      ...(troco > 0 ? { valor_troco: arred2(troco) } : {}),
+    },
+  };
+}
+
+async function registrar(empresaId: string, documentoId: string, tipo: string, resultado: string, mensagem: string | null | undefined, usuarioId: string | null) {
+  await prisma.fiscalEvento.create({ data: { empresaId, documentoId, tipo, resultado: resultado.slice(0, 40), mensagem: mensagem ? String(mensagem).slice(0, 1000) : null, usuarioId } }).catch(() => undefined);
+}
+
+function dadosAutorizados(r: RespostaFiscal) {
+  return { numero: r.numero ?? null, serie: r.serie ?? null, chave: r.chave ?? null, protocolo: r.protocolo ?? null, urlXml: r.urlXml ?? null, urlDanfe: r.urlDanfe ?? null, qrcodeUrl: r.qrcodeUrl ?? null, urlConsulta: r.urlConsulta ?? null };
+}
+
+/** Grava o que o provedor respondeu, a partir do status ENVIANDO. */
+async function aplicarResposta(doc: { id: string; empresaId: string }, r: RespostaFiscal, tipo: string, usuarioId: string | null): Promise<StatusDocumento> {
+  let status: StatusDocumento;
+  if (r.situacao === 'autorizado') status = 'AUTORIZADO';
+  else if (r.situacao === 'cancelado') status = 'CANCELADO';
+  else if (r.situacao === 'rejeitado') status = 'REJEITADO';
+  else if (r.situacao === 'nao_encontrado') status = 'PENDENTE';
+  else status = 'DESCONHECIDO'; // processando ou sem resposta: consultar depois
+  await prisma.fiscalDocumento.updateMany({
+    where: { id: doc.id, status: 'ENVIANDO' },
+    data: {
+      status, mensagem: r.mensagem ? String(r.mensagem).slice(0, 1000) : null,
+      ...(status === 'AUTORIZADO' ? { ...dadosAutorizados(r), autorizadaEm: new Date() } : {}),
+      ...(status === 'CANCELADO' ? { ...dadosAutorizados(r), canceladaEm: new Date() } : {}),
+    },
+  });
+  await registrar(doc.empresaId, doc.id, tipo, r.situacao, r.mensagem, usuarioId);
+  return status;
+}
+
+/**
+ * Emite (ou continua emitindo) a NFC-e da venda. Seguro para chamar mais de uma vez:
+ * nota já autorizada volta como está; resultado desconhecido é consultado antes de reenviar.
+ */
+export async function emitirNfceDaVenda(empresaId: string, vendaId: string, usuarioId: string | null = null) {
+  const provedor = await provedorFiscalDaEmpresa(empresaId);
+  if (!provedor) throw new FuncionalidadeNaoConfigurada(mensagemFiscalSemProvedor);
+  const venda = await prisma.venda.findFirst({ where: { id: vendaId, empresaId }, select: { id: true, filialId: true, status: true } });
+  if (!venda) throw NaoEncontrado('Venda não encontrada.');
+  if (venda.status === 'CANCELADA') throw new ErroDeNegocio('Venda cancelada não recebe nota fiscal.', 409);
+
+  const referencia = `nx-${vendaId}`;
+  let doc = await prisma.fiscalDocumento.findUnique({ where: { empresaId_vendaId_modelo: { empresaId, vendaId, modelo: 'NFCE' } } });
+  if (!doc) {
+    doc = await prisma.fiscalDocumento.upsert({
+      where: { empresaId_vendaId_modelo: { empresaId, vendaId, modelo: 'NFCE' } },
+      update: {},
+      create: { empresaId, vendaId, filialId: venda.filialId, ambiente: provedor.ambiente, referencia },
+    });
+  }
+  if (doc.status === 'AUTORIZADO' || doc.status === 'CANCELADO' || doc.status === 'ENVIANDO') return doc;
+
+  // Reivindica o envio: só uma requisição por vez para este documento.
+  const anterior = doc.status as StatusDocumento;
+  const reivindicou = await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: anterior }, data: { status: 'ENVIANDO', tentativas: { increment: 1 } } });
+  if (!reivindicou.count) return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
+
+  try {
+    // Resultado desconhecido antes: pergunta primeiro. Só reenvia se a Focus não conhece a nota
+    // (nao_encontrado) ou se ela foi rejeitada (a Focus aceita reenviar a mesma referência).
+    if (anterior === 'DESCONHECIDO') {
+      const c = await provedor.consultar(doc.referencia);
+      if (c.situacao !== 'nao_encontrado' && c.situacao !== 'rejeitado') {
+        await aplicarResposta(doc, c, 'CONSULTAR', usuarioId);
+        return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
+      }
+    }
+    const montada = await montarNfce(empresaId, vendaId);
+    if ('faltando' in montada) {
+      const msg = `Faltam dados fiscais: ${montada.faltando.slice(0, 12).join(', ')}${montada.faltando.length > 12 ? '…' : ''}.`;
+      await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: 'ENVIANDO' }, data: { status: 'PENDENTE_DADOS', mensagem: msg } });
+      await registrar(empresaId, doc.id, 'EMITIR', 'pendente_dados', msg, usuarioId);
+      return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
+    }
+    const r = await provedor.emitir(doc.referencia, montada.nota);
+    await aplicarResposta(doc, r, 'EMITIR', usuarioId);
+  } catch (err) {
+    // Erro do nosso lado no meio do envio: não sabemos se a Focus recebeu. Consultar depois.
+    await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: 'ENVIANDO' }, data: { status: 'DESCONHECIDO', mensagem: 'Falha durante o envio; a nota será consultada antes de qualquer reenvio.' } });
+    log.warn({ err: err instanceof Error ? err.message : 'erro', documentoId: doc.id }, 'falha ao emitir NFC-e');
+  }
+  return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
+}
+
+/** Consulta a nota no provedor e atualiza (botão "Consultar" e notas em DESCONHECIDO). */
+export async function consultarDocumento(empresaId: string, id: string, usuarioId: string | null = null) {
+  const doc = await prisma.fiscalDocumento.findFirst({ where: { id, empresaId } });
+  if (!doc) throw NaoEncontrado('Documento fiscal não encontrado.');
+  if (!['DESCONHECIDO', 'AUTORIZADO', 'REJEITADO'].includes(doc.status)) return doc;
+  const provedor = await provedorFiscalDaEmpresa(empresaId);
+  if (!provedor) throw new FuncionalidadeNaoConfigurada(mensagemFiscalSemProvedor);
+  const r = await provedor.consultar(doc.referencia);
+  if (r.situacao === 'desconhecido' || r.situacao === 'processando') return doc;
+  if (r.situacao === 'nao_encontrado') {
+    // A Focus não recebeu a nota: pode reenviar com segurança.
+    await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: 'DESCONHECIDO' }, data: { status: 'PENDENTE' } });
+  } else {
+    const reivindicou = await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: doc.status }, data: { status: 'ENVIANDO' } });
+    if (reivindicou.count) await aplicarResposta(doc, r, 'CONSULTAR', usuarioId);
+  }
+  return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
+}
+
+/** Cancela uma NFC-e autorizada (operação fiscal separada, com justificativa de 15 a 255 letras). */
+export async function cancelarDocumento(empresaId: string, id: string, justificativa: string, usuarioId: string | null) {
+  const texto = justificativa.trim();
+  if (texto.length < 15 || texto.length > 255) throw new ErroDeNegocio('A justificativa do cancelamento precisa ter de 15 a 255 caracteres.', 422);
+  const doc = await prisma.fiscalDocumento.findFirst({ where: { id, empresaId } });
+  if (!doc) throw NaoEncontrado('Documento fiscal não encontrado.');
+  if (doc.status === 'CANCELADO') return doc;
+  if (doc.status !== 'AUTORIZADO') throw new ErroDeNegocio('Só uma nota autorizada pode ser cancelada.', 409);
+  const provedor = await provedorFiscalDaEmpresa(empresaId);
+  if (!provedor) throw new FuncionalidadeNaoConfigurada(mensagemFiscalSemProvedor);
+  const reivindicou = await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: 'AUTORIZADO' }, data: { status: 'ENVIANDO' } });
+  if (!reivindicou.count) return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
+  const r = await provedor.cancelar(doc.referencia, texto);
+  if (r.situacao === 'cancelado') {
+    await aplicarResposta(doc, r, 'CANCELAR', usuarioId);
+  } else {
+    // Cancelamento recusado (ex.: fora do prazo da UF) ou sem resposta: a nota continua autorizada.
+    await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: 'ENVIANDO' }, data: { status: 'AUTORIZADO' } });
+    await registrar(empresaId, doc.id, 'CANCELAR', r.situacao, r.mensagem, usuarioId);
+    if (r.situacao === 'desconhecido') throw new ErroDeNegocio('Sem resposta da Focus NFe. Consulte a nota antes de tentar cancelar de novo.', 502);
+    throw new ErroDeNegocio(`Cancelamento recusado: ${r.mensagem ?? 'motivo não informado'}`, 422);
+  }
+  return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
+}
+
+/** Depois da venda do PDV: emite sozinha só se a empresa ligou "emitir automaticamente". Nunca derruba a venda. */
+export async function emitirNfceAposVenda(empresaId: string, vendaId: string, usuarioId: string | null): Promise<void> {
+  try {
+    const provedor = await provedorFiscalDaEmpresa(empresaId);
+    if (!provedor?.emitirAutomatico) return;
+    await emitirNfceDaVenda(empresaId, vendaId, usuarioId);
+  } catch (err) {
+    log.warn({ err: err instanceof Error ? err.message : 'erro', vendaId }, 'NFC-e automática não emitida; fica pendente na tela Fiscal');
+  }
+}

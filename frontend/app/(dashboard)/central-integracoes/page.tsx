@@ -166,6 +166,8 @@ const VENDORS: Vendor[] = [
   { id: 'open-banking', nome: 'Bancos Open Banking', descricao: 'Conciliação automática de extratos e movimentações.', categoria: 'financeiro', icone: Landmark, meta: 'Pluggy / Belvo • Open Banking', badge: 'Financeiro' },
   { id: 'asaas', nome: 'Asaas', descricao: 'Cobrança, boletos e conciliação de recebimentos.', categoria: 'financeiro', icone: Receipt, meta: 'API REST • chave de API', badge: 'Financeiro' },
   { id: 'mercadopago', nome: 'Mercado Pago', descricao: 'Recebimentos e estornos conciliados no Financeiro.', categoria: 'financeiro', icone: CreditCard, meta: 'API REST • Access Token', badge: 'Financeiro' },
+  // Fase 4 · plano 3 — NFC-e do PDV. Certificado A1, IE e CSC ficam no painel da Focus (por CNPJ).
+  { id: 'focusnfe', nome: 'Focus NFe', descricao: 'Emissão de NFC-e das vendas do PDV, com DANFE, consulta e cancelamento.', categoria: 'financeiro', icone: Receipt, meta: 'API REST • token • homologação/produção', badge: 'Fiscal' },
   { id: 'pix', nome: 'PIX', descricao: 'Recebimento BR Code (EMV BACEN) direto na conta da empresa.', categoria: 'financeiro', icone: QrCode, meta: 'BR Code • EMV • BACEN', badge: 'Financeiro', destino: '/configuracoes' },
   // ---- Logística ----
   { id: 'melhor-envio', nome: 'Melhor Envio', descricao: 'Cotação e compra de frete direto no PDV.', categoria: 'logistica', icone: Truck, meta: 'API pública', badge: 'Logística' },

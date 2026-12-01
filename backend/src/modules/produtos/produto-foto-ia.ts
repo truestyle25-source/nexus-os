@@ -13,7 +13,7 @@
  * A contagem do mês é feita sobre essa trilha, sem tabela nova.
  */
 import { prisma } from '../../lib/prisma.js';
-import { ErroDeNegocio } from '../../lib/erros.js';
+import { ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../../lib/erros.js';
 import { formatoPeloConteudo } from './produto-foto.js';
 
 export const LIMITE_MENSAL_FOTOS_IA = 30;
@@ -82,7 +82,7 @@ export function montarPromptFoto(p: DadosProdutoParaFoto, detalhes?: string | nu
  */
 export async function gerarImagemProduto(prompt: string, log?: { warn: (o: unknown, m: string) => void }): Promise<Buffer> {
   const chave = process.env.GEMINI_API_KEY;
-  if (!chave) throw new ErroDeNegocio(MSG_INDISPONIVEL, 503);
+  if (!chave) throw new FuncionalidadeNaoConfigurada(MSG_INDISPONIVEL);
   const modelo = modeloDeImagem();
   let r: Response;
   try {

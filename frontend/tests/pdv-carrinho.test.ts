@@ -124,3 +124,27 @@ test('totalComDesconto trata valor não numérico como zero', () => {
   assert.equal(r.total, 8);
 });
 
+
+// Plano 5a — preço do NEXUS CLUB na tela do caixa (mesma conta do servidor).
+test('5a: preço do Clube na linha, com limite por compra', async () => {
+  const { aplicarPrecosClube, brutoDaLinha, subtotalDoCarrinho, descricaoPrecoDaLinha } = await import('../lib/pdv/carrinho');
+  const base = [
+    { produtoId: 'A', nome: 'A', preco: 10, quantidade: 3, estoque: 10, desconto: 0 },
+    { produtoId: 'B', nome: 'B', preco: 20, quantidade: 1, estoque: 10, desconto: 1 },
+    { produtoId: 'C', nome: 'C', preco: 4, quantidade: 1, estoque: 10, desconto: 0 },
+  ];
+  const itens = aplicarPrecosClube(base, [
+    { produtoId: 'A', precoNormal: 10, precoClube: 7, limitePorCliente: 2 },
+    { produtoId: 'B', precoNormal: 20, precoClube: 18, limitePorCliente: null },
+    { produtoId: 'C', precoNormal: 5, precoClube: 4.5, limitePorCliente: null }, // simples (4,00) já é menor
+  ]);
+  assert.equal(brutoDaLinha(itens[0]), 24); // 7 × 2 + 10 × 1
+  assert.equal(brutoDaLinha(itens[1]), 18);
+  assert.equal(itens[2].preco, 4);
+  assert.equal(subtotalDoCarrinho(itens), 24 + 17 + 4);
+  const brl = (v: number) => `R$ ${v.toFixed(2)}`;
+  assert.equal(descricaoPrecoDaLinha(itens[0], brl), 'R$ 7.00 × 2 + R$ 10.00 × 1');
+  assert.equal(descricaoPrecoDaLinha(itens[1], brl), 'R$ 18.00 × 1');
+  // Sem preços do Clube (offline), nada muda
+  assert.deepEqual(aplicarPrecosClube(base, []), base);
+});

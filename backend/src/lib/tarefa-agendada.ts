@@ -88,3 +88,29 @@ export async function tarefasAtrasadas(nomes: string[], limiteHoras = 26, agora 
   // Tarefa que nunca rodou não conta como atrasada (ex.: servidor recém-publicado).
   return linhas.filter((l) => l.ultimoSucessoEm && l.ultimoSucessoEm.getTime() < limite).map((l) => l.nome);
 }
+
+/**
+ * Fase 4 · plano 6 — tarefa por INTERVALO (ex.: a cada 15 min) entre todas as instâncias.
+ *
+ * Mesmo comando atômico da diária, mas a condição é "a última execução reivindicada foi há
+ * pelo menos `intervaloMs`" (com 30 s de folga para o relógio dos timers não pular ciclos).
+ * Com N instâncias no mesmo tique, exatamente uma recebe `true`.
+ */
+export async function reivindicarExecucaoPorIntervalo(nome: string, intervaloMs: number, leaseMs = 10 * 60 * 1000, agora = new Date()): Promise<boolean> {
+  const corte = new Date(agora.getTime() - Math.max(0, intervaloMs - 30_000));
+  const lease = new Date(agora.getTime() + leaseMs);
+  const dia = diaUtc(agora);
+  const linhas = await comoSistema(`tarefa:${nome}:reivindicar`, () => prisma.$queryRaw<{ nome: string }[]>`
+    INSERT INTO "TarefaAgendada" ("nome", "ultimoDia", "leaseExpiraEm", "instancia", "ultimaExecucaoEm", "updatedAt")
+    VALUES (${nome}, ${dia}, ${lease}, ${INSTANCIA_ATUAL}, ${agora}, ${agora})
+    ON CONFLICT ("nome") DO UPDATE SET
+      "ultimoDia" = EXCLUDED."ultimoDia",
+      "leaseExpiraEm" = EXCLUDED."leaseExpiraEm",
+      "instancia" = EXCLUDED."instancia",
+      "ultimaExecucaoEm" = EXCLUDED."ultimaExecucaoEm",
+      "updatedAt" = EXCLUDED."updatedAt"
+    WHERE ("TarefaAgendada"."leaseExpiraEm" IS NULL OR "TarefaAgendada"."leaseExpiraEm" < ${agora})
+      AND ("TarefaAgendada"."ultimaExecucaoEm" IS NULL OR "TarefaAgendada"."ultimaExecucaoEm" <= ${corte})
+    RETURNING "nome"`);
+  return linhas.length > 0;
+}
