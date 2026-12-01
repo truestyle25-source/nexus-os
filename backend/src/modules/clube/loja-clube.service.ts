@@ -15,6 +15,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { Conflito, ErroDeNegocio, FuncionalidadeNaoConfigurada, NaoEncontrado } from '../../lib/erros.js';
 import { produtoEhTipoKit } from '../produtos/kit.service.js';
+import { travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
 import { gerarPixPdv, pixDisponivel } from '../payments/pix-dinamico.js';
 import { carregarPromocoesClube, dividirLinhaPeloClube, valorBeneficioClube, distribuirBeneficio } from './preco-clube-pdv.js';
 
@@ -96,34 +97,124 @@ export async function precificar(tx: Tx, p: { empresaId: string; filialId: strin
 
 // ───────────────────────── estoque ─────────────────────────
 
-/**
- * Quanto ainda dá para pedir de cada produto nesta filial: saldo menos o que outros pedidos
- * abertos já seguram. `null` = sem limite (não controla estoque, permite negativo ou é kit).
- */
-export async function quantidadeLivre(tx: Tx, empresaId: string, filialId: string, produtoIds: string[]): Promise<Map<string, number | null>> {
-  if (!produtoIds.length) return new Map();
-  const [produtos, estoques, reservas] = await Promise.all([
-    tx.produto.findMany({ where: { id: { in: produtoIds }, empresaId }, select: { id: true, controlaEstoque: true, permiteEstoqueNegativo: true, ehKit: true, tipoProdutoId: true } }),
-    tx.estoque.findMany({ where: { empresaId, filialId, produtoId: { in: produtoIds } }, select: { produtoId: true, quantidade: true } }),
-    tx.pedidoClubeItem.groupBy({
-      by: ['produtoId'],
-      where: { empresaId, produtoId: { in: produtoIds }, pedido: { filialId, status: { in: [...STATUS_ABERTOS] } } },
-      _sum: { quantidade: true },
-    }),
-  ]);
-  const saldo = new Map(estoques.map((e) => [e.produtoId, Number(e.quantidade)]));
-  const reservado = new Map(reservas.map((r) => [r.produtoId, Number(r._sum.quantidade ?? 0)]));
+/** Componentes de cada kit (quantidade por kit na unidade base do componente). Kit sem composição: lista vazia. */
+async function composicaoDosKits(tx: Tx, empresaId: string, produtoIds: string[]): Promise<Map<string, Array<{ produtoId: string; porKit: number }>>> {
+  const kits = new Map<string, Array<{ produtoId: string; porKit: number }>>();
+  if (!produtoIds.length) return kits;
+  const produtos = await tx.produto.findMany({ where: { id: { in: produtoIds }, empresaId }, select: { id: true, ehKit: true, tipoProdutoId: true } });
   const kitPorTipo = new Map<string | null, boolean>();
-  const r = new Map<string, number | null>();
   for (const p of produtos) {
     if (!kitPorTipo.has(p.tipoProdutoId)) kitPorTipo.set(p.tipoProdutoId, await produtoEhTipoKit(tx, empresaId, p.tipoProdutoId));
-    if (!p.controlaEstoque || p.permiteEstoqueNegativo || p.ehKit || kitPorTipo.get(p.tipoProdutoId)) { r.set(p.id, null); continue; }
-    r.set(p.id, Math.max(0, arred3((saldo.get(p.id) ?? 0) - (reservado.get(p.id) ?? 0))));
+    if (p.ehKit || kitPorTipo.get(p.tipoProdutoId)) kits.set(p.id, []);
+  }
+  if (!kits.size) return kits;
+  const linhas = await tx.composicaoKit.findMany({ where: { empresaId, kitProdutoId: { in: [...kits.keys()] } }, select: { kitProdutoId: true, ingredienteProdutoId: true, quantidadePorKit: true } });
+  for (const l of linhas) kits.get(l.kitProdutoId)!.push({ produtoId: l.ingredienteProdutoId, porKit: Number(l.quantidadePorKit) });
+  return kits;
+}
+
+/**
+ * Próxima fase · itens 2 e 3 — quanto de cada produto com estoque os pedidos do Clube abertos
+ * seguram nesta filial. Um kit pedido no app segura os seus componentes. O PIX vencido (reserva
+ * expirada) não segura mais nada, mesmo antes de o pedido ser marcado EXPIRADO. `excetoPedidoId`:
+ * o pedido que está virando a venda (o estoque dele é justamente o que vai baixar).
+ */
+export async function reservadoPeloClube(tx: Tx, empresaId: string, filialId: string, produtoIds: string[], agora: Date, excetoPedidoId?: string | null): Promise<Map<string, number>> {
+  if (!produtoIds.length) return new Map();
+  const reservas = await tx.pedidoClubeItem.groupBy({
+    by: ['produtoId'],
+    where: {
+      empresaId,
+      pedido: {
+        filialId,
+        ...(excetoPedidoId ? { id: { not: excetoPedidoId } } : {}),
+        OR: [{ status: { in: [...STATUS_PARA_VENDA] } }, { status: 'AGUARDANDO_PAGAMENTO', reservaAte: { gte: agora } }],
+      },
+    },
+    _sum: { quantidade: true },
+  });
+  const kits = await composicaoDosKits(tx, empresaId, reservas.map((r) => r.produtoId));
+  const total = new Map<string, number>();
+  const somar = (id: string, q: number) => total.set(id, arred3((total.get(id) ?? 0) + q));
+  for (const r of reservas) {
+    const q = Number(r._sum.quantidade ?? 0);
+    const comps = kits.get(r.produtoId);
+    if (comps) for (const c of comps) somar(c.produtoId, q * c.porKit);
+    else somar(r.produtoId, q);
+  }
+  const pedidos = new Set(produtoIds);
+  return new Map([...total].filter(([id]) => pedidos.has(id)));
+}
+
+/**
+ * Quanto ainda dá para pedir de cada produto nesta filial: saldo menos o que os pedidos do Clube
+ * abertos já seguram. Kit: quantos kits inteiros os componentes livres montam (kit sem composição
+ * = 0). `null` = sem limite (não controla estoque ou permite negativo; kit só com componentes assim).
+ */
+export async function quantidadeLivre(tx: Tx, empresaId: string, filialId: string, produtoIds: string[], agora: Date = new Date()): Promise<Map<string, number | null>> {
+  if (!produtoIds.length) return new Map();
+  const kits = await composicaoDosKits(tx, empresaId, produtoIds);
+  const idsEstoque = [...new Set([...produtoIds.filter((id) => !kits.has(id)), ...[...kits.values()].flat().map((c) => c.produtoId)])];
+  const base = await livreEmEstoque(tx, empresaId, filialId, idsEstoque, agora);
+  const r = new Map<string, number | null>();
+  for (const id of produtoIds) {
+    const comps = kits.get(id);
+    if (!comps) { if (base.has(id)) r.set(id, base.get(id)!); continue; }
+    if (!comps.length) { r.set(id, 0); continue; }
+    let menor: number | null = null;
+    for (const c of comps) {
+      const livre = base.get(c.produtoId);
+      if (livre === null) continue;
+      const montam = c.porKit > 0 ? Math.floor((livre ?? 0) / c.porKit + 1e-9) : 0;
+      menor = menor === null ? montam : Math.min(menor, montam);
+    }
+    r.set(id, menor);
   }
   return r;
 }
 
-// ───────────────────────── situação do pagamento ─────────────────────────
+/** Saldo livre (saldo − reservas do Clube) dos produtos com estoque próprio; `null` = sem limite. */
+async function livreEmEstoque(tx: Tx, empresaId: string, filialId: string, produtoIds: string[], agora: Date, excetoPedidoId?: string | null): Promise<Map<string, number | null>> {
+  if (!produtoIds.length) return new Map();
+  const [produtos, estoques, reservado] = await Promise.all([
+    tx.produto.findMany({ where: { id: { in: produtoIds }, empresaId }, select: { id: true, controlaEstoque: true, permiteEstoqueNegativo: true } }),
+    tx.estoque.findMany({ where: { empresaId, filialId, produtoId: { in: produtoIds } }, select: { produtoId: true, quantidade: true } }),
+    reservadoPeloClube(tx, empresaId, filialId, produtoIds, agora, excetoPedidoId),
+  ]);
+  const saldo = new Map(estoques.map((e) => [e.produtoId, Number(e.quantidade)]));
+  const r = new Map<string, number | null>();
+  for (const p of produtos) {
+    r.set(p.id, !p.controlaEstoque || p.permiteEstoqueNegativo ? null : Math.max(0, arred3((saldo.get(p.id) ?? 0) - (reservado.get(p.id) ?? 0))));
+  }
+  return r;
+}
+
+/**
+ * Confere se o pedido cabe no estoque livre, somando o que os kits do pedido usam de cada
+ * componente com o que o pedido leva do próprio componente. Trava as linhas de estoque antes
+ * (mesma trava do PDV). Recusa com 409 e o nome do produto (ou do kit) que não cabe.
+ */
+async function conferirDisponibilidade(tx: Tx, empresaId: string, filialId: string, pedidoPorProduto: Map<string, number>, nomes: Map<string, string>, agora: Date): Promise<void> {
+  const kits = await composicaoDosKits(tx, empresaId, [...pedidoPorProduto.keys()]);
+  const demanda = new Map<string, { qtd: number; origem: string }>();
+  for (const [id, q] of pedidoPorProduto) {
+    const comps = kits.get(id);
+    if (comps && !comps.length) throw new ErroDeNegocio(`${nomes.get(id) ?? 'Kit'} está indisponível no momento.`, 409);
+    for (const c of comps ?? [{ produtoId: id, porKit: 1 }]) {
+      const atual = demanda.get(c.produtoId);
+      demanda.set(c.produtoId, { qtd: arred3((atual?.qtd ?? 0) + q * c.porKit), origem: atual && atual.origem !== id ? atual.origem : id });
+    }
+  }
+  await travarEstoquesEmOrdem(tx, [...demanda.keys()].map((produtoId) => ({ filialId, produtoId })));
+  const livre = await livreEmEstoque(tx, empresaId, filialId, [...demanda.keys()], agora);
+  for (const [id, d] of demanda) {
+    const tem = livre.get(id);
+    if (tem == null || tem + 1e-9 >= d.qtd) continue;
+    const nome = nomes.get(d.origem) ?? 'Produto';
+    if (kits.has(d.origem)) throw new ErroDeNegocio(`${nome}: não há componentes suficientes para essa quantidade agora.`, 409);
+    throw new ErroDeNegocio(tem > 0 ? `${nome}: só ${tem} disponível agora.` : `${nome} acabou. Tire do carrinho para continuar.`, 409);
+  }
+}
 
 /**
  * Atualiza os pedidos com PIX: pago → RECEBIDO (a loja pode começar); sem pagar depois da
@@ -207,14 +298,8 @@ export async function criarPedido(d: NovoPedido) {
     const preco = await precificar(tx, { empresaId: d.empresaId, filialId, clienteId: d.clienteId, itens: d.itens, agora });
     const pedidoPorProduto = new Map<string, number>();
     for (const l of preco.linhas) pedidoPorProduto.set(l.produtoId, arred3((pedidoPorProduto.get(l.produtoId) ?? 0) + l.quantidade));
-    const livre = await quantidadeLivre(tx, d.empresaId, filialId, [...pedidoPorProduto.keys()]);
-    for (const [produtoId, qtd] of pedidoPorProduto) {
-      const tem = livre.get(produtoId);
-      if (tem != null && tem < qtd) {
-        const nome = preco.linhas.find((l) => l.produtoId === produtoId)?.nome ?? 'Produto';
-        throw new ErroDeNegocio(tem > 0 ? `${nome}: só ${tem} disponível agora.` : `${nome} acabou. Tire do carrinho para continuar.`, 409);
-      }
-    }
+    // Mesma trava de linha de estoque do PDV: a venda no balcão e o pedido no app não passam juntos do saldo.
+    await conferirDisponibilidade(tx, d.empresaId, filialId, pedidoPorProduto, new Map(preco.linhas.map((l) => [l.produtoId, l.nome])), agora);
     const total = arred2(preco.totalItens + taxaEntrega);
     if (d.pagamento === 'DINHEIRO' && d.trocoPara != null && d.trocoPara < total) throw new ErroDeNegocio('O troco precisa ser para um valor maior que o total.', 422);
     const ultimo = await tx.pedidoClube.findFirst({ where: { empresaId: d.empresaId }, orderBy: { numero: 'desc' }, select: { numero: true } });

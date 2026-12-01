@@ -204,6 +204,9 @@ export const kitApi = {
     api.put(`/produtos/${id}/kit`, { componentes }).then((r) => r.data),
   candidatos: (id: Id, params: { busca?: string; tipoProdutoId?: Id; categoriaId?: Id }) =>
     api.get<{ itens: CandidatoKit[] }>(`/produtos/${id}/kit/candidatos`, { params }).then((r) => r.data.itens),
+  /** Próxima fase · item 8 — produção pela ficha técnica (baixa ingredientes, entra o produto pronto). */
+  produzir: (id: Id, d: { filialId: Id; quantidade: number; idempotencyKey: string }) =>
+    api.post(`/produtos/${id}/kit/produzir`, d).then((r) => r.data),
 };
 
 /** Custo de uma linha da composição: quantidade × fator para a base × custo da base (mesma regra do servidor). */

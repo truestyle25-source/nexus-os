@@ -1241,6 +1241,16 @@ model Cliente {
   telefone           String?
   email              String?
   endereco           String?
+  /// Próxima fase · item 7 — destinatário da NF-e (venda para empresa). Opcionais: só a NF-e exige.
+  inscricaoEstadual  String?
+  indicadorIe        String? // CONTRIBUINTE | ISENTO | NAO_CONTRIBUINTE
+  cep                String?
+  logradouro         String?
+  numeroEndereco     String?
+  complemento        String?
+  bairro             String?
+  municipio          String?
+  uf                 String?
   valorTotalComprado Decimal     @default(0) @db.Decimal(12, 2)
   ticketMedio        Decimal     @default(0) @db.Decimal(10, 2)
   ultimaCompra       DateTime?

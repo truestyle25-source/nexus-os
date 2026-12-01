@@ -147,3 +147,21 @@ test('cupomDaVenda deriva o cupom de uma venda persistida confirmada', () => {
   assert.match(renderCupom(c, brl, ROTULO), /NÃO FISCAL/);
 });
 
+
+test('próxima fase · item 6: com NFC-e autorizada, o cupom traz número, chave em blocos e protocolo', () => {
+  const chave = '35261212345678000190650010000000121000000123';
+  const texto = renderCupom(cupom({ fiscal: { chave, numero: 12, serie: 1, protocolo: '135260000000001', ambiente: 'HOMOLOGACAO', urlConsulta: 'https://www.nfce.fazenda.sp.gov.br/consulta' } }), brl, ROTULO);
+  assert.doesNotMatch(texto, /NÃO FISCAL/);
+  assert.match(texto, /NFC-e nº 12 {2}Série 1/);
+  assert.match(texto, /SEM VALOR FISCAL/);
+  assert.match(texto, /3526 1212 3456 7800 0190 6500/);
+  assert.equal(texto.replace(/\D/g, '').includes(chave), true, 'a chave inteira aparece');
+  assert.match(texto, /Protocolo: 135260000000001/);
+  assert.match(texto, /Consulte pela chave em: https:\/\/www\.nfce/);
+});
+
+test('próxima fase · item 6: sem NFC-e, o cupom continua NÃO FISCAL e sem chave', () => {
+  const texto = renderCupom(cupom({ fiscal: { automatica: true, status: 'PENDENTE' } }), brl, ROTULO);
+  assert.match(texto, /NÃO FISCAL/);
+  assert.doesNotMatch(texto, /Chave de acesso/);
+});

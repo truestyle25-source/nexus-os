@@ -43,12 +43,15 @@ export interface RespostaFiscal {
   urlConsulta?: string | null;
 }
 
+export type ModeloFiscal = 'NFCE' | 'NFE';
+
 export interface ProvedorFiscal {
   ambiente: 'HOMOLOGACAO' | 'PRODUCAO';
   emitirAutomatico: boolean;
-  emitir(ref: string, nota: Record<string, unknown>): Promise<RespostaFiscal>;
-  consultar(ref: string): Promise<RespostaFiscal>;
-  cancelar(ref: string, justificativa: string): Promise<RespostaFiscal>;
+  /** `modelo`: NFCE (cupom, padrão) ou NFE (nota para empresa). */
+  emitir(ref: string, nota: Record<string, unknown>, modelo?: ModeloFiscal): Promise<RespostaFiscal>;
+  consultar(ref: string, modelo?: ModeloFiscal): Promise<RespostaFiscal>;
+  cancelar(ref: string, justificativa: string, modelo?: ModeloFiscal): Promise<RespostaFiscal>;
 }
 
 let provedorDeTeste: ((empresaId: string) => ProvedorFiscal | null) | null = null;
@@ -82,6 +85,8 @@ function traduzirFocus(status: number, json: any, base: string): RespostaFiscal 
   return { situacao: 'desconhecido', mensagem: `Focus NFe respondeu HTTP ${status}.` };
 }
 
+const caminhoModelo = (m: ModeloFiscal) => (m === 'NFE' ? 'nfe' : 'nfce');
+
 function provedorFocus(token: string, ambiente: 'HOMOLOGACAO' | 'PRODUCAO', emitirAutomatico: boolean): ProvedorFiscal {
   const base = FOCUS_BASE[ambiente];
   const h = { Authorization: basicAuth(token, ''), 'User-Agent': UA, Accept: 'application/json' };
@@ -98,9 +103,9 @@ function provedorFocus(token: string, ambiente: 'HOMOLOGACAO' | 'PRODUCAO', emit
   };
   return {
     ambiente, emitirAutomatico,
-    emitir: (ref, nota) => chamar(`/v2/nfce?ref=${encodeURIComponent(ref)}`, { method: 'POST', body: nota }),
-    consultar: (ref) => chamar(`/v2/nfce/${encodeURIComponent(ref)}`),
-    cancelar: (ref, justificativa) => chamar(`/v2/nfce/${encodeURIComponent(ref)}`, { method: 'DELETE', body: { justificativa } }),
+    emitir: (ref, nota, modelo = 'NFCE') => chamar(`/v2/${caminhoModelo(modelo)}?ref=${encodeURIComponent(ref)}`, { method: 'POST', body: nota }),
+    consultar: (ref, modelo = 'NFCE') => chamar(`/v2/${caminhoModelo(modelo)}/${encodeURIComponent(ref)}`),
+    cancelar: (ref, justificativa, modelo = 'NFCE') => chamar(`/v2/${caminhoModelo(modelo)}/${encodeURIComponent(ref)}`, { method: 'DELETE', body: { justificativa } }),
   };
 }
 
@@ -193,6 +198,76 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
   };
 }
 
+const UFS = new Set(['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO']);
+const IND_IE: Record<string, number> = { CONTRIBUINTE: 1, ISENTO: 2, NAO_CONTRIBUINTE: 9 };
+
+/**
+ * Próxima fase · item 7 — NF-e (modelo 55) para empresa. Reaproveita os itens, impostos e pagamentos
+ * da NFC-e (mesmas regras e mesmos dados do cadastro) e acrescenta o destinatário completo.
+ * Venda para outro estado: CFOP 5xxx vira 6xxx. Para não contribuinte de outro estado (DIFAL),
+ * a nota não é montada: o sistema ainda não calcula a partilha do ICMS.
+ */
+export async function montarNfe(empresaId: string, vendaId: string): Promise<{ nota: Record<string, unknown> } | { faltando: string[] }> {
+  const venda = await prisma.venda.findFirst({
+    where: { id: vendaId, empresaId },
+    select: { origem: true, filialId: true, cliente: { select: { nome: true, documento: true, telefone: true, email: true, inscricaoEstadual: true, indicadorIe: true, cep: true, logradouro: true, numeroEndereco: true, complemento: true, bairro: true, municipio: true, uf: true } } },
+  });
+  if (!venda) throw NaoEncontrado('Venda não encontrada.');
+  const [empresa, filial] = await Promise.all([
+    prisma.empresa.findUnique({ where: { id: empresaId }, select: { estado: true } }),
+    prisma.filial.findFirst({ where: { id: venda.filialId, empresaId }, select: { estado: true } }),
+  ]);
+  const faltando: string[] = [];
+  const c = venda.cliente;
+  const cnpj = String(c?.documento ?? '').replace(/\D/g, '');
+  if (!c) faltando.push('cliente da venda (NF-e só para venda com cliente identificado)');
+  else if (cnpj.length !== 14) faltando.push('CNPJ do cliente (NF-e é para empresa)');
+  const ufEmitente = String(filial?.estado || empresa?.estado || '').trim().toUpperCase();
+  if (!UFS.has(ufEmitente)) faltando.push('UF (estado) da filial ou da empresa');
+  const uf = String(c?.uf ?? '').toUpperCase();
+  if (c) {
+    if (!UFS.has(uf)) faltando.push('UF do cliente');
+    if (!c.municipio?.trim()) faltando.push('município do cliente');
+    if (!c.logradouro?.trim()) faltando.push('rua do cliente');
+    if (!c.numeroEndereco?.trim()) faltando.push('número do endereço do cliente');
+    if (!c.bairro?.trim()) faltando.push('bairro do cliente');
+    if (!/^\d{8}$/.test(String(c.cep ?? ''))) faltando.push('CEP do cliente');
+    if (!c.indicadorIe) faltando.push('situação do cliente no ICMS (contribuinte, isento ou não contribuinte)');
+    if (c.indicadorIe === 'CONTRIBUINTE' && !c.inscricaoEstadual?.trim()) faltando.push('inscrição estadual do cliente');
+  }
+  const interestadual = UFS.has(uf) && UFS.has(ufEmitente) && uf !== ufEmitente;
+  if (interestadual && c?.indicadorIe && c.indicadorIe !== 'CONTRIBUINTE') {
+    faltando.push('venda para não contribuinte de outro estado (DIFAL) ainda não é suportada: emita pela contabilidade');
+  }
+  const base = await montarNfce(empresaId, vendaId);
+  if ('faltando' in base) faltando.push(...base.faltando);
+  if (faltando.length || 'faltando' in base) return { faltando: [...new Set(faltando)] };
+
+  const nfce = base.nota as Record<string, any>;
+  const { cpf_destinatario: _cpf, cnpj_destinatario: _cnpj, consumidor_final: _cf, natureza_operacao: _no, presenca_comprador: _pc, local_destino: _ld, ...resto } = nfce;
+  const contribuinte = c!.indicadorIe === 'CONTRIBUINTE';
+  return {
+    nota: {
+      ...resto,
+      natureza_operacao: 'VENDA DE MERCADORIA',
+      tipo_documento: 1, finalidade_emissao: 1,
+      presenca_comprador: venda.origem === 'PDV' ? 1 : 9,
+      local_destino: interestadual ? 2 : 1,
+      consumidor_final: contribuinte ? 0 : 1,
+      nome_destinatario: c!.nome.slice(0, 60), cnpj_destinatario: cnpj,
+      indicador_inscricao_estadual_destinatario: IND_IE[c!.indicadorIe!],
+      ...(contribuinte ? { inscricao_estadual_destinatario: String(c!.inscricaoEstadual).replace(/[^0-9A-Za-z]/g, '') } : {}),
+      logradouro_destinatario: c!.logradouro!.slice(0, 60), numero_destinatario: c!.numeroEndereco!.slice(0, 60),
+      ...(c!.complemento ? { complemento_destinatario: c!.complemento.slice(0, 60) } : {}),
+      bairro_destinatario: c!.bairro!.slice(0, 60), municipio_destinatario: c!.municipio!.slice(0, 60), uf_destinatario: uf,
+      cep_destinatario: c!.cep, pais_destinatario: 'Brasil',
+      ...(c!.telefone ? { telefone_destinatario: String(c!.telefone).replace(/\D/g, '').slice(0, 14) } : {}),
+      ...(c!.email ? { email_destinatario: c!.email } : {}),
+      items: (resto.items as Array<Record<string, any>>).map((i) => ({ ...i, cfop: interestadual && /^5\d{3}$/.test(String(i.cfop)) ? `6${String(i.cfop).slice(1)}` : i.cfop })),
+    },
+  };
+}
+
 async function registrar(empresaId: string, documentoId: string, tipo: string, resultado: string, mensagem: string | null | undefined, usuarioId: string | null) {
   await prisma.fiscalEvento.create({ data: { empresaId, documentoId, tipo, resultado: resultado.slice(0, 40), mensagem: mensagem ? String(mensagem).slice(0, 1000) : null, usuarioId } }).catch(() => undefined);
 }
@@ -226,19 +301,37 @@ async function aplicarResposta(doc: { id: string; empresaId: string }, r: Respos
  * nota já autorizada volta como está; resultado desconhecido é consultado antes de reenviar.
  */
 export async function emitirNfceDaVenda(empresaId: string, vendaId: string, usuarioId: string | null = null) {
+  return emitirDocumentoDaVenda(empresaId, vendaId, 'NFCE', usuarioId);
+}
+
+/** Próxima fase · item 7 — NF-e (modelo 55) da venda para empresa (cliente com CNPJ). Mesmas garantias da NFC-e. */
+export async function emitirNfeDaVenda(empresaId: string, vendaId: string, usuarioId: string | null = null) {
+  return emitirDocumentoDaVenda(empresaId, vendaId, 'NFE', usuarioId);
+}
+
+async function emitirDocumentoDaVenda(empresaId: string, vendaId: string, modelo: ModeloFiscal, usuarioId: string | null) {
   const provedor = await provedorFiscalDaEmpresa(empresaId);
   if (!provedor) throw new FuncionalidadeNaoConfigurada(mensagemFiscalSemProvedor);
   const venda = await prisma.venda.findFirst({ where: { id: vendaId, empresaId }, select: { id: true, filialId: true, status: true } });
   if (!venda) throw NaoEncontrado('Venda não encontrada.');
   if (venda.status === 'CANCELADA') throw new ErroDeNegocio('Venda cancelada não recebe nota fiscal.', 409);
 
-  const referencia = `nx-${vendaId}`;
-  let doc = await prisma.fiscalDocumento.findUnique({ where: { empresaId_vendaId_modelo: { empresaId, vendaId, modelo: 'NFCE' } } });
+  const referencia = modelo === 'NFE' ? `nx-nfe-${vendaId}` : `nx-${vendaId}`;
+  let doc = await prisma.fiscalDocumento.findUnique({ where: { empresaId_vendaId_modelo: { empresaId, vendaId, modelo } } });
+  if (!doc || !['AUTORIZADO', 'CANCELADO', 'ENVIANDO'].includes(doc.status)) {
+    // Uma venda tem UMA nota válida: NFC-e ou NF-e. A outra precisa estar cancelada (ou nunca ter saído).
+    const outro = await prisma.fiscalDocumento.findFirst({ where: { empresaId, vendaId, modelo: modelo === 'NFE' ? 'NFCE' : 'NFE', status: { in: ['AUTORIZADO', 'ENVIANDO', 'DESCONHECIDO'] } }, select: { status: true } });
+    if (outro) {
+      throw new ErroDeNegocio(modelo === 'NFE'
+        ? 'Esta venda já tem NFC-e (cupom fiscal). Para emitir NF-e, cancele a NFC-e antes, na tela Fiscal.'
+        : 'Esta venda já tem NF-e. Não é possível emitir também a NFC-e.', 409);
+    }
+  }
   if (!doc) {
     doc = await prisma.fiscalDocumento.upsert({
-      where: { empresaId_vendaId_modelo: { empresaId, vendaId, modelo: 'NFCE' } },
+      where: { empresaId_vendaId_modelo: { empresaId, vendaId, modelo } },
       update: {},
-      create: { empresaId, vendaId, filialId: venda.filialId, ambiente: provedor.ambiente, referencia },
+      create: { empresaId, vendaId, filialId: venda.filialId, modelo, ambiente: provedor.ambiente, referencia },
     });
   }
   if (doc.status === 'AUTORIZADO' || doc.status === 'CANCELADO' || doc.status === 'ENVIANDO') return doc;
@@ -252,25 +345,25 @@ export async function emitirNfceDaVenda(empresaId: string, vendaId: string, usua
     // Resultado desconhecido antes: pergunta primeiro. Só reenvia se a Focus não conhece a nota
     // (nao_encontrado) ou se ela foi rejeitada (a Focus aceita reenviar a mesma referência).
     if (anterior === 'DESCONHECIDO') {
-      const c = await provedor.consultar(doc.referencia);
+      const c = await provedor.consultar(doc.referencia, modelo);
       if (c.situacao !== 'nao_encontrado' && c.situacao !== 'rejeitado') {
         await aplicarResposta(doc, c, 'CONSULTAR', usuarioId);
         return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
       }
     }
-    const montada = await montarNfce(empresaId, vendaId);
+    const montada = modelo === 'NFE' ? await montarNfe(empresaId, vendaId) : await montarNfce(empresaId, vendaId);
     if ('faltando' in montada) {
       const msg = `Faltam dados fiscais: ${montada.faltando.slice(0, 12).join(', ')}${montada.faltando.length > 12 ? '…' : ''}.`;
       await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: 'ENVIANDO' }, data: { status: 'PENDENTE_DADOS', mensagem: msg } });
       await registrar(empresaId, doc.id, 'EMITIR', 'pendente_dados', msg, usuarioId);
       return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
     }
-    const r = await provedor.emitir(doc.referencia, montada.nota);
+    const r = await provedor.emitir(doc.referencia, montada.nota, modelo);
     await aplicarResposta(doc, r, 'EMITIR', usuarioId);
   } catch (err) {
     // Erro do nosso lado no meio do envio: não sabemos se a Focus recebeu. Consultar depois.
     await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: 'ENVIANDO' }, data: { status: 'DESCONHECIDO', mensagem: 'Falha durante o envio; a nota será consultada antes de qualquer reenvio.' } });
-    log.warn({ err: err instanceof Error ? err.message : 'erro', documentoId: doc.id }, 'falha ao emitir NFC-e');
+    log.warn({ err: err instanceof Error ? err.message : 'erro', documentoId: doc.id, modelo }, 'falha ao emitir nota fiscal');
   }
   return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
 }
@@ -282,7 +375,7 @@ export async function consultarDocumento(empresaId: string, id: string, usuarioI
   if (!['DESCONHECIDO', 'AUTORIZADO', 'REJEITADO'].includes(doc.status)) return doc;
   const provedor = await provedorFiscalDaEmpresa(empresaId);
   if (!provedor) throw new FuncionalidadeNaoConfigurada(mensagemFiscalSemProvedor);
-  const r = await provedor.consultar(doc.referencia);
+  const r = await provedor.consultar(doc.referencia, doc.modelo as ModeloFiscal);
   if (r.situacao === 'desconhecido' || r.situacao === 'processando') return doc;
   if (r.situacao === 'nao_encontrado') {
     // A Focus não recebeu a nota: pode reenviar com segurança.
@@ -306,7 +399,7 @@ export async function cancelarDocumento(empresaId: string, id: string, justifica
   if (!provedor) throw new FuncionalidadeNaoConfigurada(mensagemFiscalSemProvedor);
   const reivindicou = await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: 'AUTORIZADO' }, data: { status: 'ENVIANDO' } });
   if (!reivindicou.count) return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
-  const r = await provedor.cancelar(doc.referencia, texto);
+  const r = await provedor.cancelar(doc.referencia, texto, doc.modelo as ModeloFiscal);
   if (r.situacao === 'cancelado') {
     await aplicarResposta(doc, r, 'CANCELAR', usuarioId);
   } else {
@@ -324,6 +417,10 @@ export async function emitirNfceAposVenda(empresaId: string, vendaId: string, us
   try {
     const provedor = await provedorFiscalDaEmpresa(empresaId);
     if (!provedor?.emitirAutomatico) return;
+    // Próxima fase · item 7 — empresa contribuinte do ICMS recebe NF-e, não cupom: a NFC-e automática
+    // não sai (se saísse, teria de ser cancelada antes da NF-e).
+    const cliente = await prisma.venda.findFirst({ where: { id: vendaId, empresaId }, select: { cliente: { select: { documento: true, indicadorIe: true } } } });
+    if (cliente?.cliente?.indicadorIe === 'CONTRIBUINTE' && String(cliente.cliente.documento ?? '').replace(/\D/g, '').length === 14) return;
     await emitirNfceDaVenda(empresaId, vendaId, usuarioId);
   } catch (err) {
     log.warn({ err: err instanceof Error ? err.message : 'erro', vendaId }, 'NFC-e automática não emitida; fica pendente na tela Fiscal');

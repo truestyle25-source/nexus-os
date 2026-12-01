@@ -118,6 +118,14 @@ test('3: NFC-e pela Focus NFe (simulada) — autoriza, rejeita, consulta antes d
     // Emitir de novo não reenvia.
     assert.equal((await emitir(X.gerente, v1)).json().status, 'AUTORIZADO');
     assert.equal(envios.length, 1);
+    // Próxima fase · item 6 — o PDV busca a nota para o cupom: chave, protocolo e QR (imagem) da URL da SEFAZ.
+    const cupomNota = await app.inject({ method: 'GET', url: `/pdv/vendas/${v1}/nfce-cupom`, headers: h(X.gerente) });
+    assert.equal(cupomNota.statusCode, 200, cupomNota.body);
+    assert.equal(cupomNota.json().status, 'AUTORIZADO');
+    assert.equal(cupomNota.json().chave, e1.json().chave);
+    assert.equal(cupomNota.json().protocolo, '135260000000001');
+    assert.match(cupomNota.json().qrcode, /^data:image\/png;base64,/);
+    assert.equal((await app.inject({ method: 'GET', url: `/pdv/vendas/${v1}/nfce-cupom`, headers: h(Y.gerente) })).statusCode, 404, 'outra empresa');
 
     // 2) Rejeitada: fica REJEITADO com o motivo; reenviar (mesma referência) autoriza.
     proxima = 'rejeita';

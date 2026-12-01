@@ -33,6 +33,15 @@ interface Cliente {
   telefone: string | null;
   email: string | null;
   endereco: string | null;
+  inscricaoEstadual?: string | null;
+  indicadorIe?: string | null;
+  cep?: string | null;
+  logradouro?: string | null;
+  numeroEndereco?: string | null;
+  complemento?: string | null;
+  bairro?: string | null;
+  municipio?: string | null;
+  uf?: string | null;
   valorTotalComprado: number | string;
   ticketMedio: number | string;
   ultimaCompra: string | null;
@@ -50,6 +59,16 @@ interface ClienteForm {
   email: string;
   endereco: string;
   status: StatusCliente;
+  // Próxima fase · item 7 — destinatário da NF-e (só aparece para CNPJ).
+  indicadorIe: string;
+  inscricaoEstadual: string;
+  cep: string;
+  logradouro: string;
+  numeroEndereco: string;
+  complemento: string;
+  bairro: string;
+  municipio: string;
+  uf: string;
 }
 
 const FORM_VAZIO: ClienteForm = {
@@ -59,7 +78,18 @@ const FORM_VAZIO: ClienteForm = {
   email: '',
   endereco: '',
   status: 'ATIVO',
+  indicadorIe: '',
+  inscricaoEstadual: '',
+  cep: '',
+  logradouro: '',
+  numeroEndereco: '',
+  complemento: '',
+  bairro: '',
+  municipio: '',
+  uf: '',
 };
+const UFS_BR = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
+const ehCnpj = (doc: string) => doc.replace(/\D/g, '').length === 14;
 
 const styles = {
   card: 'bg-[var(--nexus-panel)] border border-[var(--nexus-border)] rounded-[16px] p-[18px]',
@@ -416,7 +446,11 @@ export default function ClientesPage() {
 
   function abrirEdicao(cliente: Cliente) {
     setEditando(cliente);
-    setForm({ nome: cliente.nome, documento: cliente.documento || '', telefone: cliente.telefone || '', email: cliente.email || '', endereco: cliente.endereco || '', status: cliente.status });
+    setForm({
+      nome: cliente.nome, documento: cliente.documento || '', telefone: cliente.telefone || '', email: cliente.email || '', endereco: cliente.endereco || '', status: cliente.status,
+      indicadorIe: cliente.indicadorIe || '', inscricaoEstadual: cliente.inscricaoEstadual || '', cep: cliente.cep || '', logradouro: cliente.logradouro || '',
+      numeroEndereco: cliente.numeroEndereco || '', complemento: cliente.complemento || '', bairro: cliente.bairro || '', municipio: cliente.municipio || '', uf: cliente.uf || '',
+    });
     setModalAberto(true);
     setTimeout(() => nomeInputRef.current?.focus(), 0);
   }
@@ -453,6 +487,11 @@ export default function ClientesPage() {
         endereco: form.endereco.trim() || undefined,
         status: form.status,
         origem: 'MANUAL',
+        // Dados da NF-e: só para CNPJ. Campo vazio apaga o valor salvo.
+        ...(ehCnpj(form.documento) ? {
+          indicadorIe: form.indicadorIe || null, inscricaoEstadual: form.inscricaoEstadual.trim(), cep: form.cep.trim(), logradouro: form.logradouro.trim(),
+          numeroEndereco: form.numeroEndereco.trim(), complemento: form.complemento.trim(), bairro: form.bairro.trim(), municipio: form.municipio.trim(), uf: form.uf,
+        } : {}),
       };
       if (editando) {
         await api.put(`/clientes/${editando.id}`, payload);
@@ -864,7 +903,7 @@ export default function ClientesPage() {
             role="dialog"
             aria-modal="true"
             aria-label={editando ? 'Editar cliente' : 'Novo cliente'}
-            className={`clientes-modal relative w-full max-w-[560px] ${styles.modalBase}`}
+            className={`clientes-modal relative w-full max-w-[560px] max-h-[92vh] overflow-y-auto ${styles.modalBase}`}
           >
             <div className="flex items-start justify-between gap-4 mb-5">
               <div>
@@ -939,6 +978,63 @@ export default function ClientesPage() {
                   className={`${styles.input} w-full`}
                 />
               </label>
+              {ehCnpj(form.documento) && (
+                <fieldset className="rounded-[12px] border border-[var(--nexus-border)] p-3.5 space-y-3">
+                  <legend className="px-1 text-[11.5px] font-semibold text-[var(--nexus-text)]">Dados para NF-e (venda para empresa)</legend>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block">
+                      <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">Situação no ICMS</span>
+                      <select value={form.indicadorIe} onChange={(evento) => atualizarForm('indicadorIe', evento.target.value)} className={`${styles.input} w-full`}>
+                        <option className="bg-[var(--nexus-panel-2)]" value="">Selecione</option>
+                        <option className="bg-[var(--nexus-panel-2)]" value="CONTRIBUINTE">Contribuinte (tem inscrição estadual)</option>
+                        <option className="bg-[var(--nexus-panel-2)]" value="ISENTO">Isento de inscrição</option>
+                        <option className="bg-[var(--nexus-panel-2)]" value="NAO_CONTRIBUINTE">Não contribuinte</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">Inscrição estadual</span>
+                      <input value={form.inscricaoEstadual} onChange={(evento) => atualizarForm('inscricaoEstadual', evento.target.value)} placeholder="Somente se contribuinte" className={`${styles.input} w-full`} />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-[120px_1fr] gap-3">
+                    <label className="block">
+                      <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">CEP</span>
+                      <input value={form.cep} onChange={(evento) => atualizarForm('cep', evento.target.value)} placeholder="00000-000" className={`${styles.input} w-full`} />
+                    </label>
+                    <label className="block">
+                      <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">Rua</span>
+                      <input value={form.logradouro} onChange={(evento) => atualizarForm('logradouro', evento.target.value)} placeholder="Av. Brasil" className={`${styles.input} w-full`} />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-[100px_1fr_1fr] gap-3">
+                    <label className="block">
+                      <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">Número</span>
+                      <input value={form.numeroEndereco} onChange={(evento) => atualizarForm('numeroEndereco', evento.target.value)} placeholder="100" className={`${styles.input} w-full`} />
+                    </label>
+                    <label className="block">
+                      <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">Complemento</span>
+                      <input value={form.complemento} onChange={(evento) => atualizarForm('complemento', evento.target.value)} placeholder="Sala 2" className={`${styles.input} w-full`} />
+                    </label>
+                    <label className="block">
+                      <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">Bairro</span>
+                      <input value={form.bairro} onChange={(evento) => atualizarForm('bairro', evento.target.value)} placeholder="Centro" className={`${styles.input} w-full`} />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-[1fr_100px] gap-3">
+                    <label className="block">
+                      <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">Município</span>
+                      <input value={form.municipio} onChange={(evento) => atualizarForm('municipio', evento.target.value)} placeholder="São Paulo" className={`${styles.input} w-full`} />
+                    </label>
+                    <label className="block">
+                      <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">UF</span>
+                      <select value={form.uf} onChange={(evento) => atualizarForm('uf', evento.target.value)} className={`${styles.input} w-full`}>
+                        <option className="bg-[var(--nexus-panel-2)]" value="">—</option>
+                        {UFS_BR.map((uf) => <option key={uf} className="bg-[var(--nexus-panel-2)]" value={uf}>{uf}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                </fieldset>
+              )}
               <label className="block">
                 <span className="block text-[11px] text-[var(--nexus-muted)] mb-1.5">{traduzir('status', "Status")}</span>
                 <select

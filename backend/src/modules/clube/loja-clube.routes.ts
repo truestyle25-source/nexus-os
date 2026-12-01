@@ -112,7 +112,7 @@ export async function lojaClubeRoutes(app: FastifyInstance): Promise<void> {
       const [livre, preco] = await prisma.$transaction(async (tx) => {
         await atualizarPedidosPendentes(tx, clube.empresaId, agora);
         return Promise.all([
-          quantidadeLivre(tx, clube.empresaId, filialId, visiveis.map((p) => p.id)),
+          quantidadeLivre(tx, clube.empresaId, filialId, visiveis.map((p) => p.id), agora),
           // Preço de UMA unidade de cada produto para este membro (o limite por compra é aplicado no pedido).
           Promise.all(visiveis.map((p) => precificar(tx, { empresaId: clube.empresaId, filialId, clienteId: m.clienteId, itens: [{ produtoId: p.id, quantidade: 1 }], agora }).catch(() => null))),
         ]);
@@ -328,7 +328,14 @@ export async function lojaClubeRoutes(app: FastifyInstance): Promise<void> {
   app.post('/clientes/clube/pedidos/:id/concluir', { preHandler: moverPedidos }, async (req, reply) => {
     const empresaId = req.user.empresaId;
     const { id } = req.params as { id: string };
-    const d = z.object({ caixaId: z.string().max(40), valorRecebido: z.number().positive().max(100000).optional() }).parse(req.body);
+    // Próxima fase · item 4 — pedido "pagar na loja/entrega" pode ser recebido em dinheiro ou no cartão
+    // (maquininha): o cartão chega com o código da cobrança já APROVADA, conferido pela rota de vendas.
+    const d = z.object({
+      caixaId: z.string().max(40),
+      valorRecebido: z.number().positive().max(100000).optional(),
+      forma: z.enum(['DINHEIRO', 'CARTAO_CREDITO', 'CARTAO_DEBITO']).optional(),
+      referenciaCartao: z.string().trim().min(1).max(80).optional(),
+    }).parse(req.body);
     const limite = await filialDoUsuario(req.user.id, empresaId, GESTAO_PDV_VENDAS);
     await prisma.$transaction((tx) => atualizarPedidosPendentes(tx, empresaId));
     const p = await prisma.pedidoClube.findFirst({ where: { id, empresaId }, include: { itens: true } });
@@ -336,12 +343,15 @@ export async function lojaClubeRoutes(app: FastifyInstance): Promise<void> {
     if (!(STATUS_PARA_VENDA as readonly string[]).includes(p.status)) throw new ErroDeNegocio(`O pedido está ${rotuloStatus(p.status).toLowerCase()}.`, 409);
     if (p.pagamento === 'PIX' && !p.pagoEm) throw new ErroDeNegocio('O PIX deste pedido ainda não foi pago.', 409);
     const total = Number(p.total);
-    if (p.pagamento === 'DINHEIRO' && d.valorRecebido != null && d.valorRecebido < total) throw new ErroDeNegocio('Valor recebido menor que o total do pedido.', 422);
+    if (p.pagamento === 'DINHEIRO' && !(d.forma && d.forma !== 'DINHEIRO') && d.valorRecebido != null && d.valorRecebido < total) throw new ErroDeNegocio('Valor recebido menor que o total do pedido.', 422);
     const porProduto = new Map<string, number>();
     for (const i of p.itens) porProduto.set(i.produtoId, Math.round(((porProduto.get(i.produtoId) ?? 0) + Number(i.quantidade)) * 1000) / 1000);
     const itens = [...porProduto].map(([produtoId, quantidade]) => ({ produtoId, quantidade, desconto: 0 }));
     if (Number(p.taxaEntrega) > 0) itens.push({ produtoId: await produtoTaxaEntrega(empresaId), quantidade: 1, desconto: 0 });
-    const forma = p.pagamento === 'PIX' ? 'PIX' : 'DINHEIRO';
+    const cartao = d.forma === 'CARTAO_CREDITO' || d.forma === 'CARTAO_DEBITO';
+    if (cartao && p.pagamento === 'PIX') throw new ErroDeNegocio('Este pedido já foi pago por PIX no app.', 422);
+    if (cartao && !d.referenciaCartao) throw new ErroDeNegocio('Passe o cartão na maquininha antes de registrar a venda.', 422);
+    const forma = p.pagamento === 'PIX' ? 'PIX' : cartao ? d.forma! : 'DINHEIRO';
     // Mesma rota do caixa (estoque, caixa, PIX conferido, NFC-e, auditoria). A chave é nova a cada tentativa:
     // o pedido só conclui uma vez porque a venda "toma" o pedido dentro da própria transação.
     const r = await app.inject({
@@ -349,7 +359,7 @@ export async function lojaClubeRoutes(app: FastifyInstance): Promise<void> {
       headers: { authorization: String(req.headers.authorization ?? ''), 'x-idempotency-key': `clube-${id}-${randomUUID()}`, 'content-type': 'application/json' },
       payload: {
         filialId: p.filialId, clienteId: p.clienteId, formaPagamento: forma, caixaId: d.caixaId, origem: 'PDV', pedidoClubeId: p.id, itens,
-        pagamentos: [{ forma, valor: total, ...(forma === 'PIX' ? { referencia: p.pixTxid } : d.valorRecebido != null ? { valorRecebido: d.valorRecebido } : {}) }],
+        pagamentos: [{ forma, valor: total, ...(forma === 'PIX' ? { referencia: p.pixTxid } : cartao ? { referencia: d.referenciaCartao } : d.valorRecebido != null ? { valorRecebido: d.valorRecebido } : {}) }],
       },
     });
     return reply.status(r.statusCode).send(r.json());

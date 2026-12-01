@@ -24,6 +24,8 @@ import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { hashCpf } from '../src/modules/clube/clube-config.js';
 import { TERMOS_OBRIGATORIOS_CADASTRO, termosVigentes } from '../src/modules/clube/consentimento.service.js';
 import { definirProvedorPixDeTeste, type ProvedorPix } from '../src/modules/payments/pix-dinamico.js';
+import { definirProvedorCartaoDeTeste, type ProvedorCartao } from '../src/modules/payments/pagamento-cartao.js';
+import { cartaoRoutes } from '../src/modules/payments/cartao.routes.js';
 import { normalizarBairro, taxaDoBairro } from '../src/modules/clube/loja-clube.service.js';
 
 const BANCO_DE_TESTE = /@(localhost|127\.0\.0\.1):5432\/nexus_os_test/.test(process.env.DATABASE_URL ?? '');
@@ -71,6 +73,7 @@ test('4: loja do Clube — pedido, pagamento, entrega e venda no caixa', { skip:
   await app.register(lojaClubeRoutes);
   await app.register(pdvRoutes);
   await app.register(vendasRoutes);
+  await app.register(cartaoRoutes);
   await app.ready();
 
   const empresas: string[] = [];
@@ -266,19 +269,109 @@ test('4: loja do Clube — pedido, pagamento, entrega e venda no caixa', { skip:
     assert.equal((await loja(gerente, 'POST', `/clientes/clube/pedidos/${aberto.id}/status`, { para: 'CANCELADO' })).statusCode, 422);
     assert.equal((await loja(gerente, 'POST', `/clientes/clube/pedidos/${aberto.id}/status`, { para: 'CANCELADO', motivo: 'Produto avariado' })).statusCode, 200);
 
+    // Próxima fase · item 2 — o balcão do PDV não vende o que está reservado para pedidos do app.
+    await prisma.pedidoClube.updateMany({ where: { empresaId: empresa.id, status: { in: ['RECEBIDO', 'AGUARDANDO_PAGAMENTO', 'SEPARANDO', 'PRONTO', 'SAIU_PARA_ENTREGA'] } }, data: { status: 'CANCELADO', canceladoMotivo: 'limpeza do teste' } });
+    await prisma.estoque.update({ where: { filialId_produtoId: { filialId: fA.id, produtoId: cafe.id } }, data: { quantidade: 3 } });
+    const precoBalcao = Number((await prisma.produto.findUniqueOrThrow({ where: { id: cafe.id } })).precoVenda);
+    const balcao = (q: number) => app.inject({ method: 'POST', url: '/vendas', headers: { ...h(caixaDoA), 'x-idempotency-key': `4r-${SUF}-${Math.random()}` }, payload: { filialId: fA.id, caixaId: caixaA, origem: 'PDV', formaPagamento: 'DINHEIRO', itens: [{ produtoId: cafe.id, quantidade: q, desconto: 0 }], pagamentos: [{ forma: 'DINHEIRO', valor: precoBalcao * q }] } });
+    const reserva = await app_(ana, 'POST', '/pedidos', { modalidade: 'RETIRADA', filialId: fA.id, pagamento: 'DINHEIRO', itens: [{ produtoId: cafe.id, quantidade: 2 }] });
+    assert.equal(reserva.statusCode, 201, reserva.body);
+    const bloqueada = await balcao(2);
+    assert.equal(bloqueada.statusCode, 422, bloqueada.body);
+    assert.match(bloqueada.json().error, /2 está reservado para pedidos do Clube/);
+    const livre1 = await balcao(1);
+    assert.equal(livre1.statusCode, 201, livre1.body);
+    assert.equal(await saldo(fA.id), 2);
+    // O próprio pedido continua vendável: a reserva dele é o que baixa.
+    const doPedido = await loja(caixaDoA, 'POST', `/clientes/clube/pedidos/${reserva.json().pedido.id}/concluir`, { caixaId: caixaA, valorRecebido: 100 });
+    assert.equal(doPedido.statusCode, 201, doPedido.body);
+    assert.equal(await saldo(fA.id), 0);
+    // PIX vencido não segura mais o estoque no balcão, mesmo antes de ser marcado EXPIRADO.
+    await prisma.estoque.update({ where: { filialId_produtoId: { filialId: fA.id, produtoId: cafe.id } }, data: { quantidade: 1 } });
+    const vencido = await app_(ana, 'POST', '/pedidos', { modalidade: 'RETIRADA', filialId: fA.id, pagamento: 'DINHEIRO', itens: [{ produtoId: cafe.id, quantidade: 1 }] });
+    assert.equal(vencido.statusCode, 201, vencido.body);
+    await prisma.pedidoClube.update({ where: { id: vencido.json().pedido.id }, data: { status: 'AGUARDANDO_PAGAMENTO', pagamento: 'PIX', reservaAte: new Date(Date.now() + 60_000) } });
+    assert.equal((await balcao(1)).statusCode, 422, 'PIX ainda dentro da reserva');
+    await prisma.pedidoClube.update({ where: { id: vencido.json().pedido.id }, data: { reservaAte: new Date(Date.now() - 60_000) } });
+    const aposVencer = await balcao(1);
+    assert.equal(aposVencer.statusCode, 201, aposVencer.body);
+    assert.equal(await saldo(fA.id), 0);
+
+    // Próxima fase · item 3 — kit na loja do Clube: disponível só se os componentes livres montam o kit.
+    const tipoKit = await prisma.tipoProduto.upsert({ where: { empresaId_codigo: { empresaId: empresa.id, codigo: 'KIT' } }, update: {}, create: { empresaId: empresa.id, nome: 'Kit', codigo: 'KIT' } });
+    const acucar = await prisma.produto.create({ data: { empresaId: empresa.id, nome: `Açúcar 4 ${SUF}`, sku: `4A-${SUF}`, custo: 2, precoVenda: 4, unidade: 'UN', status: 'ATIVO' } });
+    const cesta = await prisma.produto.create({ data: { empresaId: empresa.id, nome: `Cesta 4 ${SUF}`, sku: `4K-${SUF}`, custo: 0, precoVenda: 30, unidade: 'UN', status: 'ATIVO', mostrarNoClube: true, ehKit: true, controlaEstoque: false, tipoProdutoId: tipoKit.id } });
+    await prisma.composicaoKit.create({ data: { empresaId: empresa.id, kitProdutoId: cesta.id, ingredienteProdutoId: cafe.id, quantidadePorKit: 1, ordem: 1 } });
+    await prisma.composicaoKit.create({ data: { empresaId: empresa.id, kitProdutoId: cesta.id, ingredienteProdutoId: acucar.id, quantidadePorKit: 2, ordem: 2 } });
+    await prisma.estoque.update({ where: { filialId_produtoId: { filialId: fA.id, produtoId: cafe.id } }, data: { quantidade: 3 } });
+    await prisma.estoque.create({ data: { empresaId: empresa.id, filialId: fA.id, produtoId: acucar.id, quantidade: 5, valorTotal: 10 } });
+    const cestaNoCatalogo = async () => (await app_(ana, 'GET', `/catalogo?filialId=${fA.id}`)).json().produtos.find((p: any) => p.id === cesta.id);
+    assert.equal((await cestaNoCatalogo()).disponivel, true);
+    const demais = await app_(ana, 'POST', '/pedidos', { modalidade: 'RETIRADA', filialId: fA.id, pagamento: 'DINHEIRO', itens: [{ produtoId: cesta.id, quantidade: 3 }] });
+    assert.equal(demais.statusCode, 409, demais.body); assert.match(demais.json().error, /componentes suficientes/);
+    // Kit + o próprio componente no mesmo pedido: a soma precisa caber (2 cestas = 2 cafés, + 2 cafés avulsos > 3).
+    assert.equal((await app_(ana, 'POST', '/pedidos', { modalidade: 'RETIRADA', filialId: fA.id, pagamento: 'DINHEIRO', itens: [{ produtoId: cesta.id, quantidade: 2 }, { produtoId: cafe.id, quantidade: 2 }] })).statusCode, 409);
+    const pedKit = await app_(ana, 'POST', '/pedidos', { modalidade: 'RETIRADA', filialId: fA.id, pagamento: 'DINHEIRO', itens: [{ produtoId: cesta.id, quantidade: 2 }] });
+    assert.equal(pedKit.statusCode, 201, pedKit.body);
+    // Os componentes ficam reservados: o catálogo mostra o kit indisponível e o balcão não vende o reservado.
+    assert.equal((await cestaNoCatalogo()).disponivel, false);
+    const balcaoAcucar = await app.inject({ method: 'POST', url: '/vendas', headers: { ...h(caixaDoA), 'x-idempotency-key': `4k-${SUF}-${Math.random()}` }, payload: { filialId: fA.id, caixaId: caixaA, origem: 'PDV', formaPagamento: 'DINHEIRO', itens: [{ produtoId: acucar.id, quantidade: 2, desconto: 0 }], pagamentos: [{ forma: 'DINHEIRO', valor: 8 }] } });
+    assert.equal(balcaoAcucar.statusCode, 422, balcaoAcucar.body); assert.match(balcaoAcucar.json().error, /4 está reservado/);
+    assert.equal((await balcao(2)).statusCode, 422, 'café reservado pelo kit');
+    // O pedido do kit vira venda e baixa os componentes.
+    const vendaKit = await loja(caixaDoA, 'POST', `/clientes/clube/pedidos/${pedKit.json().pedido.id}/concluir`, { caixaId: caixaA, valorRecebido: 1000 });
+    assert.equal(vendaKit.statusCode, 201, vendaKit.body);
+    assert.equal(await saldo(fA.id), 1);
+    assert.equal(Number((await prisma.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: fA.id, produtoId: acucar.id } } })).quantidade), 1);
+    // Kit sem composição não é vendido pelo app.
+    await prisma.composicaoKit.deleteMany({ where: { kitProdutoId: cesta.id } });
+    assert.equal((await cestaNoCatalogo()).disponivel, false);
+    assert.equal((await app_(ana, 'POST', '/pedidos', { modalidade: 'RETIRADA', filialId: fA.id, pagamento: 'DINHEIRO', itens: [{ produtoId: cesta.id, quantidade: 1 }] })).statusCode, 409);
+
+    // Próxima fase · item 4 — pedido "pagar na loja" recebido no cartão (maquininha simulada).
+    const intencoes = new Map<string, { ref: string; valor: number; aprovado: boolean }>();
+    const maquininha: ProvedorCartao = {
+      deviceId: 'PAX_SIM_4',
+      async criar(c) { const idI = `pi4-${intencoes.size + 1}`; intencoes.set(idI, { ref: c.referencia, valor: c.valor, aprovado: false }); return { idIntencao: idI }; },
+      async consultar({ idIntencao }) { const i = intencoes.get(idIntencao)!; return i.aprovado ? { terminada: true, aprovado: true, valor: i.valor, status: 'FINISHED/approved', idPagamento: '4001', referencia: i.ref } : { terminada: false, aprovado: false, valor: 0, status: 'ON_TERMINAL', idPagamento: null, referencia: null }; },
+      async cancelar() { return true; },
+    };
+    definirProvedorCartaoDeTeste((emp) => (emp === empresa.id ? maquininha : null));
+    await prisma.estoque.update({ where: { filialId_produtoId: { filialId: fA.id, produtoId: cafe.id } }, data: { quantidade: 2 } });
+    const pedCartao = await app_(ana, 'POST', '/pedidos', { modalidade: 'RETIRADA', filialId: fA.id, pagamento: 'DINHEIRO', itens: [{ produtoId: cafe.id, quantidade: 1 }] });
+    assert.equal(pedCartao.statusCode, 201, pedCartao.body);
+    const idPC = pedCartao.json().pedido.id; const totalPC = Number(pedCartao.json().pedido.total);
+    assert.equal((await loja(caixaDoA, 'POST', `/clientes/clube/pedidos/${idPC}/concluir`, { caixaId: caixaA, forma: 'CARTAO_DEBITO' })).statusCode, 422, 'sem passar o cartão');
+    const cob = await loja(caixaDoA, 'POST', '/api/v1/pdv/cartao/cobrar', { amount: totalPC, tipo: 'DEBITO' });
+    assert.equal(cob.statusCode, 200, cob.body);
+    const naoAprovado = await loja(caixaDoA, 'POST', `/clientes/clube/pedidos/${idPC}/concluir`, { caixaId: caixaA, forma: 'CARTAO_DEBITO', referenciaCartao: cob.json().id });
+    assert.equal(naoAprovado.statusCode, 422, naoAprovado.body);
+    for (const i of intencoes.values()) i.aprovado = true;
+    assert.equal((await loja(caixaDoA, 'POST', `/api/v1/pdv/cartao/${cob.json().id}/status`, {})).json().status, 'APROVADO');
+    assert.equal((await loja(caixaDoA, 'POST', `/clientes/clube/pedidos/${idPC}/concluir`, { caixaId: caixaA, forma: 'CARTAO_CREDITO', referenciaCartao: cob.json().id })).statusCode, 422, 'débito aprovado não vira crédito');
+    const vendaCartao = await loja(caixaDoA, 'POST', `/clientes/clube/pedidos/${idPC}/concluir`, { caixaId: caixaA, forma: 'CARTAO_DEBITO', referenciaCartao: cob.json().id });
+    assert.equal(vendaCartao.statusCode, 201, vendaCartao.body);
+    assert.deepEqual((await prisma.vendaPagamento.findMany({ where: { vendaId: vendaCartao.json().venda.id } })).map((x) => x.forma), ['CARTAO_DEBITO']);
+    assert.equal((await prisma.pedidoClube.findUniqueOrThrow({ where: { id: idPC } })).status, 'CONCLUIDO');
+    assert.equal(await saldo(fA.id), 1);
+    definirProvedorCartaoDeTeste(null);
+
     // Loja desligada: o app não recebe pedido.
     await prisma.clubeConfig.update({ where: { id: clube.id }, data: { lojaAtiva: false } });
     assert.equal((await app_(ana, 'POST', '/pedidos', { modalidade: 'RETIRADA', filialId: fA.id, pagamento: 'DINHEIRO', itens: [{ produtoId: cafe.id, quantidade: 1 }] })).statusCode, 409);
   } finally {
     definirProvedorPixDeTeste(null);
+    definirProvedorCartaoDeTeste(null);
     for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     await app.close();
     for (const empresaId of empresas) {
       const vendas = (await prisma.venda.findMany({ where: { empresaId }, select: { id: true } })).map((v) => v.id);
       const cx = (await prisma.caixa.findMany({ where: { empresaId }, select: { id: true } })).map((c) => c.id);
       await prisma.pedidoClube.deleteMany({ where: { empresaId } }).catch(() => undefined);
+      await prisma.composicaoKit.deleteMany({ where: { empresaId } }).catch(() => undefined);
       await prisma.clubeTaxaEntrega.deleteMany({ where: { empresaId } }).catch(() => undefined);
       await prisma.pixCobranca.deleteMany({ where: { empresaId } }).catch(() => undefined);
+      await prisma.cartaoCobranca.deleteMany({ where: { empresaId } }).catch(() => undefined);
       await prisma.movimentacaoCaixa.deleteMany({ where: { caixaId: { in: cx } } }).catch(() => undefined);
       await prisma.vendaPagamento.deleteMany({ where: { vendaId: { in: vendas } } }).catch(() => undefined);
       await prisma.idempotencyKey.deleteMany({ where: { empresaId } }).catch(() => undefined);

@@ -109,6 +109,8 @@ test('2: cartão na maquininha Point só fecha a venda depois de aprovado no Mer
     const linha = await prisma.cartaoCobranca.findUniqueOrThrow({ where: { id: id1 } });
     assert.ok(linha.vendaId);
     assert.equal(linha.parcelas, 2);
+    // Item 5 (próxima fase): a venda grava as parcelas que a maquininha cobrou, não as da tela.
+    assert.equal((await prisma.venda.findUniqueOrThrow({ where: { id: linha.vendaId! } })).parcelas, 2);
     assert.equal((await vender(X, id1, 33.44)).statusCode, 409, 'o mesmo pagamento não paga duas vendas');
     assert.equal((await vender(Y, id1, 33.44)).statusCode, 422, 'outra empresa não usa');
 

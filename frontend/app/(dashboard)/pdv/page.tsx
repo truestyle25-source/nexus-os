@@ -32,7 +32,7 @@ import { adicionarProduto, alterarQuantidade, removerProduto, subtotalDoCarrinho
 import type { ContextoLocal } from '@/lib/pdv/tipos';
 
 /** Uma parcela do pagamento múltiplo da venda. `recebido` = dinheiro entregue (troco = recebido − valor). */
-type PagamentoVenda = { id: string; forma: 'DINHEIRO' | 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO'; valor: number; recebido?: number; referencia?: string };
+type PagamentoVenda = { id: string; forma: 'DINHEIRO' | 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO'; valor: number; recebido?: number; referencia?: string; parcelas?: number };
 const reaisParaCentavos = (v: number) => Math.round(v * 100);
 const centavosParaReais = (c: number) => c / 100;
 /** Formas exibidas no painel de pagamento; cartão aparece desativado (sem TEF). */
@@ -279,7 +279,7 @@ export default function PDV() {
   const [pixPendente, setPixPendente] = useState<number | null>(null);
   // Plano 2: cartão na maquininha Mercado Pago Point, quando a empresa tem uma configurada.
   const [cartaoDisponivel, setCartaoDisponivel] = useState(false);
-  const [cartaoPendente, setCartaoPendente] = useState<{ valor: number; tipo: 'CREDITO' | 'DEBITO' } | null>(null);
+  const [cartaoPendente, setCartaoPendente] = useState<{ valor: number; tipo: 'CREDITO' | 'DEBITO'; parcelas: number } | null>(null);
   useEffect(() => { api.get<{ disponivel: boolean }>('/api/v1/pdv/cartao/disponivel').then(({ data }) => setCartaoDisponivel(!!data.disponivel)).catch(() => setCartaoDisponivel(false)); }, []);
   const totalPago = centavosParaReais(pagamentosVenda.reduce((s, p) => s + reaisParaCentavos(p.valor), 0));
   const restante = centavosParaReais(Math.max(0, reaisParaCentavos(total) - reaisParaCentavos(totalPago)));
@@ -334,7 +334,7 @@ export default function PDV() {
     } else if (cartaoDisponivel && (forma === 'CARTAO_CREDITO' || forma === 'CARTAO_DEBITO')) {
       if (valor > restante) { setError(`O cartão não pode passar do que falta (${brl(restante)}).`); return; }
       if (!(await alcadaOk())) return;
-      setCartaoPendente({ valor, tipo: forma === 'CARTAO_CREDITO' ? 'CREDITO' : 'DEBITO' });
+      setCartaoPendente({ valor, tipo: forma === 'CARTAO_CREDITO' ? 'CREDITO' : 'DEBITO', parcelas: forma === 'CARTAO_CREDITO' ? Math.max(1, Math.min(12, Number(parcelas) || 1)) : 1 });
       return;
     } else {
       setError('Cartão indisponível: a maquininha (TEF) ainda não está integrada ao sistema.');
@@ -655,8 +655,37 @@ export default function PDV() {
     return () => clearInterval(t);
   }, []);
 
+  // Próxima fase · item 6 — NFC-e no cupom: quando a empresa emite NFC-e automática, o PDV espera
+  // alguns segundos pela autorização e põe no cupom a chave, o protocolo e o QR de consulta.
+  // Sem NFC-e automática (ou se a nota demorar), o cupom sai como antes.
+  const [fiscalPronto, setFiscalPronto] = useState<string | null>(null);
+  useEffect(() => {
+    const vendaId: string | undefined = cupom?.id;
+    if (!vendaId || cupom?.fiscal || fiscalPronto === vendaId) return;
+    let vivo = true;
+    let tentativas = 0;
+    const consultar = async () => {
+      try {
+        const { data } = await api.get<{ automatica: boolean; status: string | null; chave?: string }>(`/pdv/vendas/${vendaId}/nfce-cupom`);
+        if (!vivo) return;
+        if (data.status === 'AUTORIZADO' && data.chave) {
+          setCupom((c: any) => (c?.id === vendaId ? { ...c, fiscal: data } : c));
+          setFiscalPronto(vendaId);
+          return;
+        }
+        const aguardar = data.automatica && (data.status == null || ['PENDENTE', 'ENVIANDO', 'DESCONHECIDO'].includes(data.status));
+        if (aguardar && ++tentativas < 8) { setTimeout(() => { if (vivo) void consultar(); }, 2000); return; }
+      } catch { /* sem a nota: o cupom sai como antes */ }
+      if (vivo) setFiscalPronto(vendaId);
+    };
+    void consultar();
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cupom?.id]);
+
   useEffect(() => {
     if (!cupom || !imprimirCupomAoFinalizar || impressaoAutomaticaRef.current) return;
+    if (!cupom.fiscal && fiscalPronto !== cupom.id) return;
     const frame = window.requestAnimationFrame(() => {
       impressaoAutomaticaRef.current = true;
       void imprimirCupom(cupom).finally(() => {
@@ -666,7 +695,7 @@ export default function PDV() {
     });
     return () => window.cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cupom, imprimirCupomAoFinalizar]);
+  }, [cupom, imprimirCupomAoFinalizar, fiscalPronto]);
 
   // Impressora térmica: conectada neste navegador? (Chrome/Edge, via USB/serial)
   const [termicaConectada, setTermicaConectada] = useState(false);
@@ -1008,7 +1037,7 @@ export default function PDV() {
         // estava sendo ignorado. O cupom é o documento que fica com o cliente.
         operador: caixa.usuario?.nome ?? caixa.usuarioId ?? 'Operador',
         itens: itensCupom,
-        subtotal, desconto: descontoNum, total: Number(data.venda.total), forma: pagamentosVenda.length > 1 ? 'MISTO' : formaPrincipal, parcelas, troco,
+        subtotal, desconto: descontoNum, total: Number(data.venda.total), forma: pagamentosVenda.length > 1 ? 'MISTO' : formaPrincipal, parcelas: Number(data.venda.parcelas ?? parcelas) || 1, troco,
       });
       setCarrinho([]); setDescontoGeral('0'); setClienteId(''); setValorRecebido(''); setParcelas('1'); setPagamentosVenda([]); setAutorizacaoDesconto(null);
       setOperacaoCarrinhoPendente(null);
@@ -1501,10 +1530,15 @@ export default function PDV() {
                   })}
                 </div>
                 <form style={{ display: 'flex', gap: 8, alignItems: 'center' }} onSubmit={(e) => { e.preventDefault(); void adicionarPagamento(); }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, fontSize: 12 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0, fontSize: 12 }}>
                     <span style={{ whiteSpace: 'nowrap', opacity: 0.8 }}>{forma === 'DINHEIRO' ? 'Valor recebido R$' : 'Valor R$'}</span>
                     <input aria-label="Valor do pagamento" type="number" min="0" step="0.01" value={valorRecebido} onChange={(e) => setValorRecebido(e.target.value)} placeholder="0,00" style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: 700, padding: '6px 10px' }} />
                   </label>
+                  {forma === 'CARTAO_CREDITO' && cartaoDisponivel && (
+                    <select aria-label="Parcelas" value={parcelas} onChange={(e) => setParcelas(e.target.value)} style={{ flex: '0 0 auto', width: 76, fontSize: 13, padding: '6px 4px', borderRadius: 8 }}>
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={String(n)}>{n === 1 ? 'À vista' : `${n}x`}</option>)}
+                    </select>
+                  )}
                   <button type="submit" className="admin-primary pdv-btn-grad" style={{ padding: '8px 14px', borderRadius: 10, whiteSpace: 'nowrap' }} disabled={!caixa || carrinho.length === 0 || restante <= 0} aria-label="Adicionar pagamento">+ Adicionar</button>
                 </form>
               </div>
@@ -1515,7 +1549,7 @@ export default function PDV() {
                   <span style={{ fontSize: 12, opacity: 0.55 }}>Nenhum pagamento ainda.</span>
                 ) : pagamentosVenda.map((p) => (
                   <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                    <span>{p.forma === 'DINHEIRO' ? '💵 Dinheiro' : p.forma === 'PIX' ? '⚡ PIX' : p.forma === 'CARTAO_CREDITO' ? '💳 Crédito' : '🏧 Débito'}{p.forma === 'DINHEIRO' && p.recebido != null && p.recebido > p.valor ? <small style={{ opacity: 0.7 }}> (recebido {brl(p.recebido)})</small> : null}{p.forma === 'PIX' ? <small style={{ opacity: 0.7 }}> ✓ confirmado</small> : p.forma !== 'DINHEIRO' ? <small style={{ opacity: 0.7 }}> ✓ aprovado</small> : null}</span>
+                    <span>{p.forma === 'DINHEIRO' ? '💵 Dinheiro' : p.forma === 'PIX' ? '⚡ PIX' : p.forma === 'CARTAO_CREDITO' ? `💳 Crédito${(p.parcelas ?? 1) > 1 ? ` ${p.parcelas}x` : ''}` : '🏧 Débito'}{p.forma === 'DINHEIRO' && p.recebido != null && p.recebido > p.valor ? <small style={{ opacity: 0.7 }}> (recebido {brl(p.recebido)})</small> : null}{p.forma === 'PIX' ? <small style={{ opacity: 0.7 }}> ✓ confirmado</small> : p.forma !== 'DINHEIRO' ? <small style={{ opacity: 0.7 }}> ✓ aprovado</small> : null}</span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <strong>{brl(p.valor)}</strong>
                       {p.forma === 'DINHEIRO' && (
@@ -1549,11 +1583,11 @@ export default function PDV() {
               <CartaoPointModal
                 valor={cartaoPendente.valor}
                 tipo={cartaoPendente.tipo}
-                parcelas={Number(parcelas) || 1}
+                parcelas={cartaoPendente.parcelas}
                 onClose={() => setCartaoPendente(null)}
                 onAprovado={async (cobrancaId) => {
                   const c = cartaoPendente;
-                  setPagamentosVenda((ps) => [...ps, { id: novoId(), forma: c.tipo === 'CREDITO' ? 'CARTAO_CREDITO' : 'CARTAO_DEBITO', valor: c.valor, referencia: cobrancaId }]);
+                  setPagamentosVenda((ps) => [...ps, { id: novoId(), forma: c.tipo === 'CREDITO' ? 'CARTAO_CREDITO' : 'CARTAO_DEBITO', valor: c.valor, referencia: cobrancaId, parcelas: c.parcelas }]);
                   setCartaoPendente(null);
                   setNotice(`Cartão de ${brl(c.valor)} aprovado na maquininha.`);
                 }}
@@ -1868,6 +1902,14 @@ export default function PDV() {
       {cupom && (
         <Modal titulo="Cupom da venda" onFechar={() => setCupom(null)} imprimir>
           <pre style={{ background: 'var(--nexus-panel-2)', border: '1px solid var(--nexus-border)', borderRadius: 8, padding: 14, fontSize: 12, lineHeight: 1.5, overflowX: 'auto', whiteSpace: 'pre-wrap', color: 'inherit' }}>{renderCupom(cupom, brl, ROTULO_FORMA)}</pre>
+          {cupom.fiscal?.qrcode && (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={cupom.fiscal.qrcode} alt="QR Code de consulta da NFC-e" width={160} height={160} style={{ background: '#fff', padding: 6, borderRadius: 6 }} />
+              <small style={{ opacity: 0.7 }}>Consulta da NFC-e pelo QR Code</small>
+            </div>
+          )}
+          {!cupom.fiscal && fiscalPronto !== cupom.id && <p className="pdv-noprint" style={{ margin: 0, fontSize: 12, opacity: 0.7 }}>Aguardando a NFC-e para pôr a chave no cupom…</p>}
           <div className="pdv-noprint" style={{ display: 'flex', gap: 8 }}>
             <button className="admin-secondary" type="button" style={{ flex: 1 }} onClick={() => void imprimirCupom(cupom)}>{termicaConectada ? 'Imprimir na térmica' : 'Imprimir'}</button>
             <button className="admin-primary" type="button" style={{ flex: 1 }} onClick={() => setCupom(null)}>Concluir</button>

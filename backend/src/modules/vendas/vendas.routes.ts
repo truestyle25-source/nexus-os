@@ -18,6 +18,7 @@ import { lerAutorizacaoSupervisor, consumirAutorizacao, supervisorAindaPode, ehS
 import { dataNoFuso, dataOperacionalDate } from '../../lib/fuso.js';
 import { cartaoDisponivel, mensagemCartaoSemProvedor, mensagemPixProviderIndisponivel, pixDisponivel, verificarCartaoParaVenda, verificarPagamentoPix } from '../payments/pixProvider.js';
 import { expandirKitParaVenda, produtoEhTipoKit } from '../produtos/kit.service.js';
+import { reservadoPeloClube } from '../clube/loja-clube.service.js';
 
 // ============================================================================
 // ARREDONDAMENTO MONETÁRIO (integridade financeira — Regra 4.3).
@@ -341,6 +342,11 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         for (const p of cartaoDaVenda) {
           await verificarCartaoParaVenda({ id: p.referencia!.trim(), valor: arred2(p.valor), forma: p.forma as 'CARTAO_CREDITO' | 'CARTAO_DEBITO', empresaId: user.empresaId });
         }
+        // Próxima fase · item 5 — o parcelamento gravado na venda é o que a maquininha cobrou
+        // (crédito aprovado), não o que a tela mandou: o cupom e o relatório mostram o real.
+        const creditos = await prisma.cartaoCobranca.findMany({ where: { empresaId: user.empresaId, id: { in: codigos }, tipo: 'CREDITO' }, select: { parcelas: true } });
+        if (creditos.length) data.parcelas = Math.max(...creditos.map((c) => c.parcelas));
+        else if (cartaoDaVenda.length === (data.pagamentos?.length ?? 0)) data.parcelas = 1;
       }
 
       // FASA 2 — Idempotência. A chave é criada UMA vez no cliente e mantida
@@ -425,6 +431,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           if (!caixaTurno) throw new ErroDeNegocio('Caixa informado não está aberto para este usuário nesta filial.', 422);
         }
 
+        let reservaClube = new Map<string, number>();
         // P1 (deadlock no PDV) — trava ANTES de ler/validar saldo todas as linhas
         // de estoque que esta venda pode baixar (itens e componentes de kit), numa
         // ordem fixa. Duas vendas simultâneas com os mesmos produtos em ordem
@@ -437,6 +444,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             select: { ingredienteProdutoId: true },
           });
           await travarEstoquesEmOrdem(tx, [...idsVenda, ...componentesKit.map((c) => c.ingredienteProdutoId)].map((produtoId) => ({ filialId: data.filialId, produtoId })));
+          // Próxima fase · item 2 — o que os pedidos do Clube (app) seguram nesta filial não está livre
+          // para o balcão. Lido depois da trava: um pedido novo no app trava as mesmas linhas.
+          reservaClube = await reservadoPeloClube(tx, user.empresaId, data.filialId, [...idsVenda, ...componentesKit.map((c) => c.ingredienteProdutoId)], agoraUtc, data.pedidoClubeId ?? null);
         }
 
         const itensCalculados: Array<{
@@ -514,16 +524,23 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
               const cfg = await tx.produto.findFirst({ where: { id: comp.produtoId, empresaId: user.empresaId }, select: { controlaEstoque: true, permiteEstoqueNegativo: true } });
               if (!cfg || !cfg.controlaEstoque || cfg.permiteEstoqueNegativo) continue;
               const est = await tx.estoque.findUnique({ where: { filialId_produtoId: { filialId: data.filialId, produtoId: comp.produtoId } } });
-              const tem = Number(est?.quantidade ?? 0);
+              const reservadoComp = reservaClube.get(comp.produtoId) ?? 0;
+              const tem = Number(est?.quantidade ?? 0) - reservadoComp;
               if (tem < comp.quantidadeBaixa) {
-                throw new ErroDeNegocio(`Estoque insuficiente do componente ${comp.nome} para o kit ${produto.nome}: tem ${tem} ${comp.unidadeBase}, precisa ${comp.quantidadeBaixa} ${comp.unidadeBase}.`, 422);
+                throw new ErroDeNegocio(`Estoque insuficiente do componente ${comp.nome} para o kit ${produto.nome}: tem ${Math.max(0, tem)} ${comp.unidadeBase}${reservadoComp > 0 ? ` livre (${reservadoComp} reservado para pedidos do Clube)` : ''}, precisa ${comp.quantidadeBaixa} ${comp.unidadeBase}.`, 422);
               }
             }
           } else if (produto.controlaEstoque && !produto.permiteEstoqueNegativo) {
             // Sem controle de estoque (ex.: serviço) ou com estoque negativo permitido: não bloqueia por saldo.
+            const reservado = reservaClube.get(item.produtoId) ?? 0;
             const qtdAtual = Number(estoquePorProduto.get(item.produtoId)?.quantidade ?? 0);
+            const livre = Math.round((qtdAtual - reservado) * 1000) / 1000;
             const pedido = pedidoPorProduto.get(item.produtoId) ?? item.quantidade;
-            if (qtdAtual < pedido) throw new ErroDeNegocio(`Estoque insuficiente para ${produto.nome}: tem ${qtdAtual}, precisa ${pedido}.`, 422);
+            if (livre < pedido) {
+              throw new ErroDeNegocio(reservado > 0
+                ? `Estoque insuficiente para ${produto.nome}: tem ${qtdAtual}, mas ${reservado} está reservado para pedidos do Clube (app). Livre: ${Math.max(0, livre)}, precisa ${pedido}.`
+                : `Estoque insuficiente para ${produto.nome}: tem ${qtdAtual}, precisa ${pedido}.`, 422);
+            }
           }
           const promocaoDentroDaJanela = produto.precoPromocional != null
             && (!produto.promocaoInicio || produto.promocaoInicio <= agoraUtc)

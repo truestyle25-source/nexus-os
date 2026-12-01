@@ -2,10 +2,11 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { z } from 'zod';
+import QRCode from 'qrcode';
 import { avaliarStatusFiscal } from './fiscal.status.js';
-import { cancelarDocumento, consultarDocumento, emitirNfceDaVenda, provedorFiscalDaEmpresa } from './nfce.service.js';
+import { cancelarDocumento, consultarDocumento, emitirNfceDaVenda, emitirNfeDaVenda, provedorFiscalDaEmpresa } from './nfce.service.js';
 import { filialDoUsuario, exigirFilialPermitida, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
-import { NaoEncontrado } from '../../lib/erros.js';
+import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 
 export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
   app.get(
@@ -98,6 +99,32 @@ export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
     return doc;
   });
 
+  /**
+   * Próxima fase · item 6 — dados da NFC-e para o cupom do PDV (permissão do PDV, não da tela Fiscal).
+   * `automatica`: a empresa emite NFC-e sozinha após a venda (o PDV espera alguns segundos pela nota
+   * antes de imprimir). Só a nota AUTORIZADA traz chave e QR; o QR é a URL oficial devolvida pela SEFAZ.
+   */
+  app.get('/pdv/vendas/:vendaId/nfce-cupom', { preHandler: [app.authenticate, await permissaoMiddleware('pdv', 'visualizar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { vendaId } = IdVenda.parse(req.params);
+    const venda = await prisma.venda.findFirst({ where: { id: vendaId, empresaId: user.empresaId }, select: { filialId: true } });
+    if (!venda) throw NaoEncontrado('Venda não encontrada.');
+    exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), venda.filialId);
+    const [provedor, doc] = await Promise.all([
+      provedorFiscalDaEmpresa(user.empresaId).catch(() => null),
+      prisma.fiscalDocumento.findFirst({ where: { empresaId: user.empresaId, vendaId, modelo: 'NFCE' }, select: { status: true, ambiente: true, numero: true, serie: true, chave: true, protocolo: true, qrcodeUrl: true, urlConsulta: true, autorizadaEm: true } }),
+    ]);
+    const automatica = !!provedor?.emitirAutomatico;
+    if (!doc || doc.status !== 'AUTORIZADO' || !doc.chave) return { automatica, status: doc?.status ?? null };
+    const qrcode = doc.qrcodeUrl && /^https:\/\//.test(doc.qrcodeUrl)
+      ? await QRCode.toDataURL(doc.qrcodeUrl, { errorCorrectionLevel: 'M', margin: 1, width: 240 }).catch(() => null)
+      : null;
+    return {
+      automatica, status: doc.status, ambiente: doc.ambiente, numero: doc.numero, serie: doc.serie, chave: doc.chave,
+      protocolo: doc.protocolo, urlConsulta: doc.urlConsulta, autorizadaEm: doc.autorizadaEm, qrcode,
+    };
+  });
+
   app.post('/fiscal/vendas/:vendaId/nfce', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'criar')] }, async (req: FastifyRequest) => {
     const user = (req as any).user;
     const { vendaId } = IdVenda.parse(req.params);
@@ -105,6 +132,27 @@ export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
     if (!venda) throw NaoEncontrado('Venda não encontrada.');
     exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), venda.filialId);
     const doc = await emitirNfceDaVenda(user.empresaId, vendaId, user.id);
+    return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id }, select: camposPublicos });
+  });
+
+  // Próxima fase · item 7 — NF-e (modelo 55) para venda a empresa (cliente com CNPJ).
+  app.get('/fiscal/vendas/:vendaId/nfe', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { vendaId } = IdVenda.parse(req.params);
+    const doc = await prisma.fiscalDocumento.findFirst({ where: { empresaId: user.empresaId, vendaId, modelo: 'NFE' }, select: camposPublicos });
+    if (!doc) throw NaoEncontrado('Esta venda ainda não tem NF-e.');
+    exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), doc.filialId);
+    return doc;
+  });
+
+  app.post('/fiscal/vendas/:vendaId/nfe', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'criar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { vendaId } = IdVenda.parse(req.params);
+    const venda = await prisma.venda.findFirst({ where: { id: vendaId, empresaId: user.empresaId }, select: { filialId: true, status: true } });
+    if (!venda) throw NaoEncontrado('Venda não encontrada.');
+    exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), venda.filialId);
+    if (venda.status !== 'FINALIZADA') throw new ErroDeNegocio('Só venda finalizada recebe NF-e.', 409);
+    const doc = await emitirNfeDaVenda(user.empresaId, vendaId, user.id);
     return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id }, select: camposPublicos });
   });
 
