@@ -203,7 +203,10 @@ test('módulo Produtos (ERP) — ficha por abas', { skip: !BANCO_DE_TESTE && 'ex
     const tr = await call('POST', '/estoque/transferir', H, { produtoId, filialOrigemId: A.fA.id, filialDestinoId: A.fB.id, quantidade: 5 });
     assert.equal(tr.s, 200, JSON.stringify(tr.b).slice(0, 200));
     assert.equal(Number(tr.b.movOrigem.saldoPosterior), 13);
-    assert.equal(Number(tr.b.movDestino.saldoPosterior), 5);
+    // Fase 4 · 7.4: entra no destino só quando a filial B confirma o recebimento.
+    const rec = await call('POST', `/estoque/transferencias/${tr.b.transferencia.id}/receber`, H, { quantidadeRecebida: 5 });
+    assert.equal(rec.s, 200, JSON.stringify(rec.b).slice(0, 200));
+    assert.equal(Number(rec.b.movDestino.saldoPosterior), 5);
     const negativo = await call('POST', '/estoque/transferir', H, { produtoId, filialOrigemId: A.fB.id, filialDestinoId: A.fA.id, quantidade: 50, permitirNegativo: true });
     assert.equal(negativo.s, 400, 'produto não permite transferência negativa');
     const f = await call('GET', `/produtos/${produtoId}/ficha`, H);

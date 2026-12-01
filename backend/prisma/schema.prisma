@@ -182,6 +182,9 @@ model Empresa {
   pixCobrancas             PixCobranca[]
   pixSettingsLista         PixSettings[]
   cartaoCobrancas          CartaoCobranca[]
+  transferenciasEstoque    TransferenciaEstoque[]
+  clubeTaxasEntrega        ClubeTaxaEntrega[]
+  pedidosClube             PedidoClube[]
   fiscalDocumentos         FiscalDocumento[]
   fiscalEventos            FiscalEvento[]
   planoDesenvolvimentos    PlanoDesenvolvimento[]
@@ -302,6 +305,8 @@ model Usuario {
   senhaHash                 String
   // Tokens emitidos ANTES deste instante são recusados (troca/redefinição de senha encerra todas as sessões).
   sessoesValidasDesde       DateTime?
+  /// Fase 4 · 6 — quer receber o resumo dos alertas por e-mail (escolha da própria pessoa em Minha conta).
+  alertasPorEmail           Boolean                    @default(false)
   status                    StatusGeral                @default(ATIVO)
   origem                    Origem                     @default(MANUAL)
   cargo                     String?
@@ -475,6 +480,8 @@ model Produto {
   controlaEstoque              Boolean                    @default(true)
   permiteEstoqueNegativo       Boolean                    @default(false)
   permiteTransferenciaNegativa Boolean                    @default(false)
+  /// Fase 4 · 5b — o desconto geral do membro do Clube soma com a promoção deste produto (senão, produto em promoção fica fora do desconto).
+  clubeSomaPromocao            Boolean                    @default(false)
   controlaValidade             Boolean                    @default(false)
   controlaLote                 Boolean                    @default(false)
   estoqueSeguranca             Decimal                    @default(0) @db.Decimal(14, 3)
@@ -497,6 +504,8 @@ model Produto {
   premiacaoRegra               String?
   // PDV (só o que o PDV atual de fato usa)
   disponivelPdv                Boolean                    @default(true)
+  /// Fase 4 · plano 4 — aparece no catálogo da loja do NEXUS CLUB (desligado por padrão: a loja escolhe).
+  mostrarNoClube               Boolean                    @default(false)
   posicaoPdv                   Int?
   fiscal                       ProdutoFiscal?
   codigosBarras                ProdutoCodigoBarras[]
@@ -2133,6 +2142,10 @@ model Notificacao {
   origem     String?
   link       String?
   createdAt  DateTime         @default(now())
+  /// Fase 4 · 6 — resumo por e-mail: quando saiu (nulo = ainda não), o último erro e quantas tentativas.
+  emailEnviadoEm  DateTime?
+  emailErro       String?
+  emailTentativas Int       @default(0)
 
   @@index([empresaId, usuarioId, lida])
 }
@@ -2443,6 +2456,35 @@ model CartaoCobranca {
 
   @@index([empresaId, status])
   @@index([vendaId])
+}
+
+/// Fase 4 · 7.4 — transferência entre filiais em 2 passos: ENVIADA (saiu da origem, em trânsito)
+/// → RECEBIDA (entrou no destino, com a quantidade conferida) ou CANCELADA (voltou para a origem).
+model TransferenciaEstoque {
+  id                 String    @id @default(cuid())
+  empresaId          String
+  empresa            Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  documento          String    @unique
+  produtoId          String
+  filialOrigemId     String
+  filialDestinoId    String
+  quantidade         Decimal   @db.Decimal(14, 3)
+  quantidadeRecebida Decimal?  @db.Decimal(14, 3)
+  status             String    @default("ENVIADA") // ENVIADA | RECEBIDA | CANCELADA
+  motivo             String?
+  enviadoPorId       String?
+  enviadoEm          DateTime  @default(now())
+  recebidoPorId      String?
+  recebidoEm         DateTime?
+  observacao         String?
+  canceladoPorId     String?
+  canceladoEm        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([empresaId, status])
+  @@index([empresaId, filialDestinoId, status])
+  @@index([empresaId, filialOrigemId, status])
 }
 
 model PixSettings {
@@ -4370,8 +4412,87 @@ model ClubeConfig {
   publico             Boolean  @default(false)
   beneficioPercentual Decimal? @db.Decimal(5, 2)
   limiteBeneficio     Decimal? @db.Decimal(12, 2)
+  /// Fase 4 · plano 4 — loja do Clube no app: catálogo e pedidos (retirada na loja e/ou entrega da própria loja).
+  lojaAtiva           Boolean  @default(false)
+  retiradaAtiva       Boolean  @default(true)
+  entregaAtiva        Boolean  @default(false)
+  /// Taxa para bairro que não está na lista (nulo = só entrega nos bairros da lista).
+  taxaEntregaPadrao   Decimal? @db.Decimal(10, 2)
+  /// Filial que separa e sai para as entregas.
+  filialEntregaId     String?
+  /// Por quantas horas o pedido segura o estoque antes de expirar.
+  reservaHoras        Int      @default(24)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+}
+
+/// Fase 4 · plano 4 — taxa de entrega da própria loja, por bairro.
+model ClubeTaxaEntrega {
+  id         String   @id @default(cuid())
+  empresaId  String
+  empresa    Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  bairro     String
+  /// Bairro em minúsculas, sem acento e sem espaços repetidos (para achar o que o cliente digitou).
+  bairroNorm String
+  taxa       Decimal  @db.Decimal(10, 2)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([empresaId, bairroNorm])
+}
+
+/// Fase 4 · plano 4 — pedido feito pelo membro na loja do Clube. Os preços ficam gravados no dia do pedido.
+model PedidoClube {
+  id              String            @id @default(cuid())
+  empresaId       String
+  empresa         Empresa           @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  numero          Int
+  consumidorId    String
+  membroId        String
+  clienteId       String
+  filialId        String
+  modalidade      String // RETIRADA | ENTREGA
+  /// RECEBIDO → SEPARANDO → PRONTO (retirada) / SAIU_PARA_ENTREGA (entrega) → CONCLUIDO; ou CANCELADO / EXPIRADO.
+  /// AGUARDANDO_PAGAMENTO: PIX pelo app ainda não pago (a entrega só sai depois de pago).
+  status          String            @default("RECEBIDO")
+  pagamento       String // PIX (pelo app, antes de sair) | DINHEIRO (na entrega ou no balcão)
+  trocoPara       Decimal?          @db.Decimal(10, 2)
+  subtotal        Decimal           @db.Decimal(12, 2)
+  desconto        Decimal           @default(0) @db.Decimal(12, 2)
+  taxaEntrega     Decimal           @default(0) @db.Decimal(10, 2)
+  total           Decimal           @db.Decimal(12, 2)
+  endereco        Json?
+  telefone        String?
+  observacao      String?
+  pixTxid         String?
+  pagoEm          DateTime?
+  reservaAte      DateTime
+  vendaId         String?
+  canceladoMotivo String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  itens           PedidoClubeItem[]
+
+  @@unique([empresaId, numero])
+  @@index([empresaId, status])
+  @@index([consumidorId])
+}
+
+model PedidoClubeItem {
+  id         String      @id @default(cuid())
+  empresaId  String
+  pedidoId   String
+  pedido     PedidoClube @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  produtoId  String
+  nome       String
+  quantidade Decimal     @db.Decimal(14, 3)
+  preco      Decimal     @db.Decimal(12, 2)
+  desconto   Decimal     @default(0) @db.Decimal(12, 2)
+  total      Decimal     @db.Decimal(12, 2)
+  promocaoId String?
+
+  @@index([pedidoId])
+  @@index([empresaId, produtoId])
 }
 
 /// Carteirinha: a participação de uma pessoa no clube de uma empresa.

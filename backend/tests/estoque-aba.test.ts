@@ -194,6 +194,11 @@ async function main() {
     ok('POST /estoque/transferir -> 200', tr.statusCode === 200, `status=${tr.statusCode} corpo=${tr.body.slice(0, 180)}`);
     ok(`a origem ficou com ${esperadoDepois}`, await saldo(filial.id, produto.id) === esperadoDepois,
       `origem=${await saldo(filial.id, produto.id)}`);
+    // Fase 4 · 7.4: a transferência é em 2 passos — enviada (em trânsito) e depois recebida pelo destino.
+    ok('enviada: o destino ainda nao recebeu', await saldo(filial2.id, produto.id) === 0, `destino=${await saldo(filial2.id, produto.id)}`);
+    ok('enviada: status ENVIADA', tr.json().status === 'ENVIADA', `status=${tr.json().status}`);
+    const rec = await req('POST', `/estoque/transferencias/${tr.json().transferencia.id}/receber`, { quantidadeRecebida: 20 });
+    ok('POST receber -> 200', rec.statusCode === 200, `status=${rec.statusCode} corpo=${rec.body.slice(0, 180)}`);
     ok('o destino recebeu 20', await saldo(filial2.id, produto.id) === 20, `destino=${await saldo(filial2.id, produto.id)}`);
     const doc = tr.json().documento;
     ok('a resposta traz o documento que liga as duas pontas', typeof doc === 'string' && doc.length > 0, `doc=${doc}`);
@@ -292,6 +297,7 @@ async function main() {
     const todas = [empresa.id, empresa2.id];
     await prisma.contagemInventario.deleteMany({ where: { sessao: { empresaId: { in: todas } } } });
     await prisma.sessaoInventario.deleteMany({ where: { empresaId: { in: todas } } });
+    await prisma.transferenciaEstoque.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.estoqueMovimentacao.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.estoqueSnapshotDiario.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.estoque.deleteMany({ where: { empresaId: { in: todas } } });

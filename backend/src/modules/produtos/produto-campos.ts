@@ -37,6 +37,8 @@ export const camposErpSchema = z.object({
   controlaEstoque: z.boolean().optional(),
   permiteEstoqueNegativo: z.boolean().optional(),
   permiteTransferenciaNegativa: z.boolean().optional(),
+  clubeSomaPromocao: z.boolean().optional(),
+  mostrarNoClube: z.boolean().optional(),
   controlaValidade: z.boolean().optional(),
   controlaLote: z.boolean().optional(),
   estoqueSeguranca: z.number().finite().min(0).optional(),

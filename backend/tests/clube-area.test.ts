@@ -118,6 +118,16 @@ test('NEXUS CLUB — área do cliente', { skip: !BANCO_DE_TESTE && 'exige localh
       assert.equal((await call('GET', `/club/clubes/${fechado.clube.id}`, ana.token)).s, 404);
     });
 
+    await t.test('Fase 4 · 5c: carteirinha com QR Code — só para membro ativo, mesmo código até vencer', async () => {
+      const c1 = await call('GET', `/club/clubes/${mercado.clube.id}/carteirinha`, ana.token);
+      assert.equal(c1.s, 200, JSON.stringify(c1.b));
+      assert.match(c1.b.codigo, /^NXC1-[A-Z2-9]{20}$/);
+      assert.match(c1.b.qrCodeBase64, /^data:image\/png;base64,/);
+      assert.equal((await call('GET', `/club/clubes/${mercado.clube.id}/carteirinha`, ana.token)).b.codigo, c1.b.codigo, 'não troca a cada abertura');
+      assert.equal((await call('GET', `/club/clubes/${mercado.clube.id}/carteirinha`, beto.token)).s, 403, 'quem não participa não tem carteirinha');
+      assert.equal((await call('GET', `/club/clubes/${padaria.clube.id}/carteirinha`, beto.token)).s, 409, 'aguardando a loja confirmar o cadastro');
+    });
+
     await t.test('autorizações: começam desligadas; autorizar exige a versão atual do texto', async () => {
       const d = await call('GET', `/club/clubes/${mercado.clube.id}`, ana.token);
       assert.equal(d.s, 200);

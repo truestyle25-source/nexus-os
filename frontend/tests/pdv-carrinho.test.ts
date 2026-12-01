@@ -148,3 +148,24 @@ test('5a: preço do Clube na linha, com limite por compra', async () => {
   // Sem preços do Clube (offline), nada muda
   assert.deepEqual(aplicarPrecosClube(base, []), base);
 });
+
+// Fase 4 · 5b — desconto geral do membro na tela (o servidor recalcula com a mesma regra).
+import { beneficioDoMembro as _beneficio, totalComDesconto as _total } from '../lib/pdv/carrinho';
+test('5b: desconto de membro na tela segue as regras do produto e o limite', () => {
+  const linha = (produtoId: string, preco: number, quantidade: number, extra: Record<string, unknown> = {}) =>
+    ({ produtoId, nome: produtoId, preco, quantidade, estoque: 99, desconto: 0, ...extra });
+  const regra = {
+    percentual: 10, limite: 5,
+    produtos: [
+      { produtoId: 'N', emPromocao: false, somaComPromocao: false },
+      { produtoId: 'P', emPromocao: true, somaComPromocao: false },
+      { produtoId: 'S', emPromocao: true, somaComPromocao: true },
+      { produtoId: 'M', emPromocao: false, somaComPromocao: false },
+    ],
+  };
+  const itens = [linha('N', 10, 2), linha('P', 8, 1), linha('S', 8, 1), linha('M', 15, 1, { precoNormal: 20, limiteClube: null })];
+  assert.equal(_beneficio(itens as any, regra), 2.8);
+  assert.equal(_beneficio([linha('N', 10, 10)] as any, regra), 5, 'limite por compra');
+  assert.equal(_beneficio(itens as any, null), 0, 'quem não é membro');
+  assert.equal(Math.round(_total(itens as any, 0, 2.8).total * 100) / 100, 48.2);
+});

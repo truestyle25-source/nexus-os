@@ -6,7 +6,7 @@ export const CAMPOS_TEXTO = ['nome', 'sku', 'referencia', 'descricaoResumida', '
 export const CAMPOS_NUMERO = ['quantidadeEmbalagem', 'custo', 'precoCompra', 'precoVenda', 'precoTabelaA', 'precoTabelaB', 'precoTabelaC', 'descontoMaximoPercentual', 'comissaoPercentual', 'despesasPercentual', 'premiacaoPercentual', 'estoqueMinimo', 'estoqueMaximo', 'estoqueSeguranca', 'estoqueIdeal', 'pontoPedido', 'densidade', 'pesoEmbalagem', 'precoPromocional'] as const;
 export const CAMPOS_INTEIRO = ['diasValidade', 'posicaoPdv', 'promocaoLimite'] as const;
 export const CAMPOS_DATA = ['premiacaoInicio', 'premiacaoFim', 'promocaoInicio', 'promocaoFim'] as const;
-export const CAMPOS_BOOLEANO = ['embalagem', 'vendaFracionada', 'controlaBalanca', 'enviaCozinha', 'produtoGlp', 'imprimeFichaExpedicao', 'controlaEstoque', 'permiteEstoqueNegativo', 'permiteTransferenciaNegativa', 'controlaValidade', 'controlaLote', 'disponivelPdv'] as const;
+export const CAMPOS_BOOLEANO = ['embalagem', 'vendaFracionada', 'controlaBalanca', 'enviaCozinha', 'produtoGlp', 'imprimeFichaExpedicao', 'controlaEstoque', 'permiteEstoqueNegativo', 'permiteTransferenciaNegativa', 'controlaValidade', 'controlaLote', 'disponivelPdv', 'clubeSomaPromocao', 'mostrarNoClube'] as const;
 
 type ChaveTexto = (typeof CAMPOS_TEXTO)[number] | (typeof CAMPOS_NUMERO)[number] | (typeof CAMPOS_INTEIRO)[number] | (typeof CAMPOS_DATA)[number];
 type ChaveBool = (typeof CAMPOS_BOOLEANO)[number];

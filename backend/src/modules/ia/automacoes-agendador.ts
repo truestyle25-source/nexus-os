@@ -14,6 +14,7 @@ import { comoSistema, comTenant } from '../../lib/tenant-context.js';
 import { concluirExecucao, reivindicarExecucaoPorIntervalo } from '../../lib/tarefa-agendada.js';
 import { logDe } from '../../lib/logger.js';
 import { executarRegrasCadastradas } from './automacoes.service.js';
+import { enviarResumosDeAlertas } from './alertas-email.js';
 
 const log = logDe('automacoes');
 const TAREFA = 'automacoes-regras';
@@ -49,6 +50,12 @@ export async function cicloAutomacoes(agora = new Date()): Promise<{ executou: b
   if (!(await reivindicarExecucaoPorIntervalo(TAREFA, intervaloDasAutomacoesMs(), 10 * 60_000, agora))) return { executou: false };
   try {
     const r = await rodarAutomacoesDeTodasAsEmpresas();
+    // Fase 4 · 6 — depois das regras, o resumo por e-mail para quem pediu (no máximo um por ciclo).
+    const emails = await enviarResumosDeAlertas(agora).catch((err) => {
+      log.warn({ err: err instanceof Error ? err.message : 'erro' }, 'resumos de alertas por e-mail falharam');
+      return { enviados: 0, falhas: 1 };
+    });
+    if (emails.enviados || emails.falhas) log.info({ ...emails, evento: 'alertas_email_ciclo' }, 'resumos de alertas por e-mail');
     await concluirExecucao(TAREFA, { sucesso: true });
     if (r.alertas || r.falhas) log.info({ ...r, evento: 'automacoes_ciclo' }, 'regras de automação executadas');
     return { executou: true, empresas: r.empresas, alertas: r.alertas };

@@ -121,6 +121,7 @@ test('P3: usuário limitado à filial não opera nem consulta outra filial; gest
       () => prisma.movimentacaoCaixa.deleteMany({ where: { caixa: where } }),
       () => prisma.caixa.deleteMany({ where }),
       () => prisma.indicadorDiario.deleteMany({ where }),
+      () => prisma.transferenciaEstoque.deleteMany({ where }),
       () => prisma.estoqueMovimentacao.deleteMany({ where }),
       () => prisma.estoque.deleteMany({ where }),
       () => prisma.produto.deleteMany({ where }),

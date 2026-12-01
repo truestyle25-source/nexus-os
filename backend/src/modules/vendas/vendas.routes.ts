@@ -5,7 +5,7 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { emitirNfceAposVenda } from '../fiscal/nfce.service.js';
-import { carregarPromocoesClube, dividirLinhaPeloClube } from '../clube/preco-clube-pdv.js';
+import { carregarPromocoesClube, dividirLinhaPeloClube, valorBeneficioClube, distribuirBeneficio } from '../clube/preco-clube-pdv.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
 import { converterParaUnidadeBaseVenda } from '../estoque/conversao.service.js';
@@ -283,6 +283,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           origem: origemSchema.default('MANUAL'),
           pdvId: z.string().optional(),
           caixaId: z.string().optional(), // PDV: turno de caixa que fecha a venda
+          // Fase 4 · plano 4 — venda de um pedido do NEXUS CLUB: cobra os preços gravados no pedido.
+          pedidoClubeId: z.string().max(40).optional(),
           // FASE 2 — pagamento misto (ex.: parte dinheiro + parte PIX). Quando
           // ausente, a venda segue com forma única (compatível com o PDV atual
           // e com a aba Vendas). A soma precisa bater EXATAMENTE com o total.
@@ -302,6 +304,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       let descontoAutorizadoPor: string | null = null;
       // Plano 5a — quanto o cliente deixou de economizar porque o caixa cobrou o preço normal.
       let diferencaClubeNaoAplicada = 0;
+      let beneficioClubeAplicado = 0;
+      let pedidoClube: { id: string; numero: number } | null = null;
 
       const formasPagamentoSolicitadas = data.pagamentos?.map((pagamento) => pagamento.forma) ?? [data.formaPagamento];
       // Fase 4 · plano 1: PIX ligado por empresa (Asaas ou Mercado Pago conectado).
@@ -451,6 +455,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           desconto: number;
           total: number;
           promocaoId: string | null;
+          /** Fase 4 · 5b — esta linha entra no desconto geral do membro. */
+          elegivelBeneficio?: boolean;
         }> = [];
         // Plano 5a — a mesma linha sem o preço do Clube, para o caso em que o caixa cobrou
         // o preço normal (venda offline ou tela sem os preços do Clube): ver abaixo.
@@ -470,7 +476,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // segundos no banco remoto.
         const idsItens = [...new Set(data.itens.map((i) => i.produtoId))];
         const [produtosLote, configsLote, estoquesLote] = await Promise.all([
-          tx.produto.findMany({ where: { id: { in: idsItens }, empresaId: user.empresaId, status: 'ATIVO' }, select: { id: true, nome: true, unidade: true, custo: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true, controlaEstoque: true, permiteEstoqueNegativo: true, tipoProdutoId: true, vendaFracionada: true } }),
+          tx.produto.findMany({ where: { id: { in: idsItens }, empresaId: user.empresaId, status: 'ATIVO' }, select: { id: true, nome: true, unidade: true, custo: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true, controlaEstoque: true, permiteEstoqueNegativo: true, tipoProdutoId: true, vendaFracionada: true, clubeSomaPromocao: true } }),
           tx.produtoFilial.findMany({ where: { produtoId: { in: idsItens }, filialId: data.filialId } }),
           tx.estoque.findMany({ where: { produtoId: { in: idsItens }, filialId: data.filialId } }),
         ]);
@@ -548,7 +554,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             const totalParte = arred2(brutosPartes[k] - descontoParte);
             subtotalBruto = arred2(subtotalBruto + brutosPartes[k]);
             subtotal = arred2(subtotal + totalParte);
-            linhasDoItem.unshift({ produto, quantidade: partes[k].quantidade, preco: partes[k].preco, desconto: arred2(descontoParte), total: totalParte, promocaoId: partes[k].promocaoId });
+            // 5b: sem promoção nenhuma, ou produto marcado "soma com promoção".
+            const elegivelBeneficio = (partes[k].promocaoId == null && !promocaoDentroDaJanela) || produto.clubeSomaPromocao === true;
+            linhasDoItem.unshift({ produto, quantidade: partes[k].quantidade, preco: partes[k].preco, desconto: arred2(descontoParte), total: totalParte, promocaoId: partes[k].promocaoId, elegivelBeneficio });
           }
           itensCalculados.push(...linhasDoItem);
         }
@@ -557,16 +565,74 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // Mantém o valor já recebido (o dinheiro está na gaveta) e registra a diferença na
         // auditoria para o gestor, em vez de recusar a venda.
         diferencaClubeNaoAplicada = 0;
+        // Fase 4 · 5b — desconto geral do membro, por compra, até o limite do clube. Entra no
+        // desconto das linhas elegíveis; não conta na alçada do operador (é regra do clube).
+        beneficioClubeAplicado = 0;
+        const elegiveis = itensCalculados.filter((i) => i.elegivelBeneficio && i.total > 0);
+        const beneficio = valorBeneficioClube(arred2(elegiveis.reduce((a, i) => a + i.total, 0)), clube.beneficio);
+        if (beneficio > 0) {
+          const antes = itensCalculados.map((i) => ({ ...i }));
+          const fatias = distribuirBeneficio(elegiveis.map((i) => i.total), beneficio);
+          elegiveis.forEach((linha, k) => { linha.desconto = arred2(linha.desconto + fatias[k]); linha.total = arred2(linha.total - fatias[k]); });
+          const subtotalSemBeneficio = subtotal;
+          subtotal = arred2(subtotal - beneficio);
+          beneficioClubeAplicado = beneficio;
+          // O caixa cobrou sem o desconto do membro (offline ou tela desatualizada): mantém o valor
+          // recebido e registra a diferença, como no preço do Clube (plano 5a).
+          if (data.pagamentos) {
+            const somaPaga = arred2(data.pagamentos.reduce((s, p) => s + p.valor, 0));
+            if (difere(somaPaga, arred2(subtotal - data.desconto)) && !difere(somaPaga, arred2(subtotalSemBeneficio - data.desconto))) {
+              itensCalculados.splice(0, itensCalculados.length, ...antes);
+              subtotal = subtotalSemBeneficio;
+              beneficioClubeAplicado = 0;
+              diferencaClubeNaoAplicada = beneficio;
+            }
+          }
+        }
         if (data.pagamentos && difere(subtotal, subtotalSemClube)) {
           const somaPaga = arred2(data.pagamentos.reduce((s, p) => s + p.valor, 0));
           const totalComClube = arred2(subtotal - data.desconto);
           const totalSemClube = arred2(subtotalSemClube - data.desconto);
           if (difere(somaPaga, totalComClube) && !difere(somaPaga, totalSemClube)) {
-            diferencaClubeNaoAplicada = arred2(totalSemClube - totalComClube);
+            diferencaClubeNaoAplicada = arred2(diferencaClubeNaoAplicada + totalSemClube - totalComClube);
+            beneficioClubeAplicado = 0;
             itensCalculados.splice(0, itensCalculados.length, ...itensSemClube);
             subtotal = subtotalSemClube;
             subtotalBruto = subtotalBrutoSemClube;
           }
+        }
+        // Fase 4 · plano 4 — pedido do NEXUS CLUB: o cliente já aceitou o preço do dia do pedido
+        // (com preço e desconto de membro). A venda cobra exatamente o que está gravado nele, mais a
+        // taxa de entrega, e não reaplica regra de clube nem alçada (os descontos são do clube).
+        pedidoClube = null;
+        if (data.pedidoClubeId) {
+          const pedido = await tx.pedidoClube.findFirst({ where: { id: data.pedidoClubeId, empresaId: user.empresaId }, include: { itens: true } });
+          if (!pedido) throw NaoEncontrado('Pedido do clube não encontrado.');
+          if (pedido.vendaId || !['RECEBIDO', 'SEPARANDO', 'PRONTO', 'SAIU_PARA_ENTREGA'].includes(pedido.status)) throw Conflito(`O pedido ${pedido.numero} do clube não está aberto para venda.`);
+          if (pedido.filialId !== data.filialId) throw new ErroDeNegocio('Este pedido do clube é de outra filial.', 422);
+          if (pedido.pagamento === 'PIX' && !pedido.pagoEm) throw new ErroDeNegocio('O PIX deste pedido do clube ainda não foi pago.', 422);
+          if (data.clienteId !== pedido.clienteId) throw new ErroDeNegocio('O cliente da venda é diferente do cliente do pedido.', 422);
+          if (data.desconto > 0 || data.itens.some((i) => i.desconto > 0)) throw new ErroDeNegocio('O pedido do clube já vem com os descontos. Não aplique outro desconto.', 422);
+          const taxa = arred2(Number(pedido.taxaEntrega));
+          const produtoTaxa = taxa > 0 ? await tx.produto.findFirst({ where: { empresaId: user.empresaId, sku: 'NXC-TAXA-ENTREGA' }, select: { id: true } }) : null;
+          if (taxa > 0 && !produtoTaxa) throw new ErroDeNegocio('Produto da taxa de entrega não encontrado.', 422);
+          const esperado = new Map<string, number>();
+          for (const i of pedido.itens) esperado.set(i.produtoId, Math.round(((esperado.get(i.produtoId) ?? 0) + Number(i.quantidade)) * 1000) / 1000);
+          if (produtoTaxa) esperado.set(produtoTaxa.id, (esperado.get(produtoTaxa.id) ?? 0) + 1);
+          const iguais = esperado.size === pedidoPorProduto.size && [...esperado].every(([id, q]) => Math.abs((pedidoPorProduto.get(id) ?? -1) - q) < 1e-6);
+          if (!iguais) throw new ErroDeNegocio('Os itens da venda não conferem com o pedido do clube.', 422);
+          const linhas: typeof itensCalculados = pedido.itens.map((i) => ({
+            produto: produtoPorId.get(i.produtoId)!, quantidade: Number(i.quantidade), preco: Number(i.preco), desconto: Number(i.desconto), total: Number(i.total), promocaoId: i.promocaoId,
+          }));
+          if (produtoTaxa) linhas.push({ produto: produtoPorId.get(produtoTaxa.id)!, quantidade: 1, preco: taxa, desconto: 0, total: taxa, promocaoId: null });
+          itensCalculados.splice(0, itensCalculados.length, ...linhas);
+          subtotal = arred2(linhas.reduce((a, l) => a + l.total, 0));
+          subtotalBruto = arred2(linhas.reduce((a, l) => a + l.preco * l.quantidade, 0));
+          descontoTotal = 0;
+          beneficioClubeAplicado = 0;
+          diferencaClubeNaoAplicada = 0;
+          if (difere(subtotal, arred2(Number(pedido.total)))) throw new ErroDeNegocio('O total do pedido do clube não confere. Fale com o suporte.', 422);
+          pedidoClube = { id: pedido.id, numero: pedido.numero };
         }
         const total = arred2(subtotal - data.desconto);
         if (total < 0) throw new ErroDeNegocio('Desconto da venda não pode superar o subtotal.', 422);
@@ -613,6 +679,11 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           },
           include: { itens: true },
         });
+        // Plano 4: o pedido do clube fica ligado a esta venda (concluído uma vez só).
+        if (pedidoClube) {
+          const tomou = await tx.pedidoClube.updateMany({ where: { id: pedidoClube.id, empresaId: user.empresaId, vendaId: null, status: { in: ['RECEBIDO', 'SEPARANDO', 'PRONTO', 'SAIU_PARA_ENTREGA'] } }, data: { status: 'CONCLUIDO', vendaId: venda.id } });
+          if (!tomou.count) throw Conflito(`O pedido ${pedidoClube.numero} do clube já virou venda.`);
+        }
 
         // FASA 2 — pagamento misto: registra cada parcela. A primeira linha
         // espelha a forma principal (compatibilidade), as demais só entram
@@ -833,8 +904,12 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       transacaoConfirmada = true;
       result = transacao.resultado;
 
+      // Atribuído dentro da transação (o TypeScript não acompanha a atribuição no callback).
+      const pedidoVendido = pedidoClube as { id: string; numero: number } | null;
       const contextosAuditoria = [
         ...(descontoAutorizadoPor ? [`Desconto autorizado no balcão pelo supervisor ${autorizacaoDesconto?.supervisorNome} (${descontoAutorizadoPor}).`] : []),
+        ...(pedidoVendido ? [`NEXUS CLUB: venda do pedido ${pedidoVendido.numero} da loja do clube (preço do dia do pedido).`] : []),
+        ...(beneficioClubeAplicado > 0 ? [`NEXUS CLUB: desconto de membro de R$ ${beneficioClubeAplicado.toFixed(2)} aplicado.`] : []),
         ...(diferencaClubeNaoAplicada > 0 ? [`NEXUS CLUB: preço do Clube não aplicado no caixa (cobrado o preço normal). Diferença a favor do cliente: R$ ${diferencaClubeNaoAplicada.toFixed(2)}.`] : []),
       ];
       await registrarAuditoria({ usuarioId: user.id, empresaId: user.empresaId, acao: 'CRIAR', entidade: 'Venda', entidadeId: result.venda.id, valorNovo: result.venda, origem: result.venda.origem, ip: req.ip, ...(contextosAuditoria.length ? { contexto: contextosAuditoria.join(' ') } : {}) });

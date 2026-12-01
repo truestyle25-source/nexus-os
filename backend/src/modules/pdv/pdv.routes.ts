@@ -1,4 +1,5 @@
 
+import { clientePelaCarteirinha } from '../clube/carteirinha-qr.js';
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
@@ -133,6 +134,13 @@ export async function pdvRoutes(app: FastifyInstance) {
     };
   });
 
+  // Fase 4 · 5c — o caixa lê o QR da carteirinha do NEXUS CLUB e o cliente entra na venda.
+  app.post('/pdv/carteirinha', { preHandler: [(app as any).authenticate, await permissaoQualquerDas([{ modulo: 'pdv', acao: 'visualizar' }, { modulo: 'vendas', acao: 'criar' }])] }, async (req: any) => {
+    const { codigo } = z.object({ codigo: z.string().trim().min(1).max(64) }).parse(req.body ?? {});
+    const r = await clientePelaCarteirinha(req.user.empresaId as string, codigo);
+    return { clienteId: r.clienteId, nome: r.nome };
+  });
+
   // Plano 5a — preços do NEXUS CLUB para o caixa mostrar o valor certo antes de finalizar.
   // O cálculo é o MESMO do POST /vendas (preco-clube-pdv.ts); a venda recalcula no servidor.
   app.post('/pdv/precos-clube', { preHandler: [(app as any).authenticate, await permissaoQualquerDas([{ modulo: 'pdv', acao: 'visualizar' }, { modulo: 'vendas', acao: 'criar' }])] }, async (req: any) => {
@@ -154,7 +162,20 @@ export async function pdvRoutes(app: FastifyInstance) {
     const agora = new Date();
     return prisma.$transaction(async (tx) => {
       const clube = await carregarPromocoesClube(tx, { empresaId, filialId: data.filialId, clienteId: data.clienteId, produtoIds: ids, agora });
-      if (!clube.promocoes.length) return { membro: clube.membro, precos: [] };
+      // Fase 4 · 5b — desconto geral do membro: a tela calcula com estas regras; a venda recalcula no servidor.
+      let beneficio: null | { percentual: number; limite: number | null; produtos: Array<{ produtoId: string; emPromocao: boolean; somaComPromocao: boolean }> } = null;
+      if (clube.beneficio) {
+        const lista = await tx.produto.findMany({ where: { id: { in: ids }, empresaId }, select: { id: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true, clubeSomaPromocao: true } });
+        beneficio = {
+          ...clube.beneficio,
+          produtos: lista.map((pr) => ({
+            produtoId: pr.id,
+            emPromocao: pr.precoPromocional != null && (!pr.promocaoInicio || pr.promocaoInicio <= agora) && (!pr.promocaoFim || pr.promocaoFim >= agora),
+            somaComPromocao: pr.clubeSomaPromocao,
+          })),
+        };
+      }
+      if (!clube.promocoes.length) return { membro: clube.membro, precos: [], beneficio };
       const comPromo = [...new Set(clube.promocoes.map((x) => x.produtoId))];
       const [produtos, configs] = await Promise.all([
         tx.produto.findMany({ where: { id: { in: comPromo }, empresaId }, select: { id: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true } }),
@@ -170,7 +191,7 @@ export async function pdvRoutes(app: FastifyInstance) {
         const promo = clube.promocoes.find((x) => x.id === parte.promocaoId)!;
         return [{ produtoId: pr.id, precoNormal: normal, precoClube: parte.preco, limitePorCliente: promo.limitePorCliente, promocaoId: promo.id, soMembros: promo.tipo === 'MEMBROS' }];
       });
-      return { membro: clube.membro, precos };
+      return { membro: clube.membro, precos, beneficio };
     });
   });
 

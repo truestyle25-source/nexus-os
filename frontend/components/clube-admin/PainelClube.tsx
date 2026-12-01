@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import api from '@/lib/api';
 import { formatBRL } from '@/lib/format';
 import PromocoesClube from './PromocoesClube';
+import LojaClube from './LojaClube';
 
 const s = {
   card: 'bg-[var(--nexus-panel)] border border-[var(--nexus-border)] rounded-[16px] p-[18px]',
@@ -19,7 +20,7 @@ const s = {
   td: 'px-3 py-2.5 text-[13px] text-[var(--nexus-text)] border-t border-[var(--nexus-border)] align-middle',
 };
 
-type Aba = 'visao' | 'promocoes' | 'membros' | 'termos' | 'config';
+type Aba = 'visao' | 'promocoes' | 'loja' | 'membros' | 'termos' | 'config';
 type Config = { id: string; nome: string; ativo: boolean; publico: boolean; cor: string | null; beneficioPercentual: number | null; limiteBeneficio: number | null };
 type Visao = {
   plataformaLigada: boolean; config: Config | null; textoAutorizacao: { versao: number; publicadoEm: string } | null;
@@ -51,7 +52,7 @@ export default function PainelClube({ permissoes }: { permissoes: Set<string> })
   const carregarVisao = useCallback(() => api.get<Visao>('/clientes/clube/visao-geral').then((r) => setVisao(r.data)).catch((e) => setErro(erroDe(e))), []);
   useEffect(() => { void carregarVisao(); }, [carregarVisao]);
 
-  const abas: Array<[Aba, string]> = [['visao', 'Visão geral'], ['promocoes', 'Promoções'], ['membros', 'Membros'], ['termos', 'Termos'], ['config', 'Configurações']];
+  const abas: Array<[Aba, string]> = [['visao', 'Visão geral'], ['promocoes', 'Promoções'], ['loja', 'Loja e entrega'], ['membros', 'Membros'], ['termos', 'Termos'], ['config', 'Configurações']];
   return (
     <div className="space-y-4">
       <nav className="flex flex-wrap gap-1 border-b border-[var(--nexus-border)]" aria-label="NEXUS CLUB">
@@ -64,6 +65,7 @@ export default function PainelClube({ permissoes }: { permissoes: Set<string> })
       {visao && !visao.plataformaLigada && <Aviso>O NEXUS CLUB ainda está desligado na plataforma: você já pode configurar o clube e o texto de autorização; os clientes só conseguem entrar quando ele for ligado.</Aviso>}
       {aba === 'visao' && <VisaoGeral visao={visao} irPara={setAba} />}
       {aba === 'promocoes' && <PromocoesClube pode={(m, a) => permissoes.has(`${m}:${a}`)} />}
+      {aba === 'loja' && <LojaClube pode={pode} />}
       {aba === 'membros' && <Membros pode={pode} aoMudar={carregarVisao} />}
       {aba === 'termos' && <Termos pode={pode} aoMudar={carregarVisao} />}
       {aba === 'config' && <Configuracao pode={pode} atual={visao?.config ?? null} aoSalvar={carregarVisao} />}
@@ -264,7 +266,7 @@ function Configuracao({ pode, atual, aoSalvar }: { pode: (a: string) => boolean;
         <label className="block"><span className={s.rotulo}>Benefício para membros (%)</span><input value={f.beneficio} disabled={!editavel} onChange={(e) => setF({ ...f, beneficio: e.target.value })} inputMode="decimal" className={`${s.input} mt-1`} placeholder="Ex.: 5" /></label>
         <label className="block"><span className={s.rotulo}>Limite do benefício por compra (R$)</span><input value={f.limite} disabled={!editavel} onChange={(e) => setF({ ...f, limite: e.target.value })} inputMode="decimal" className={`${s.input} mt-1`} placeholder="Ex.: 20" /></label>
       </div>
-      <p className="text-[11.5px] text-[var(--nexus-muted)]">O benefício aparece para o cliente no app. A aplicação do desconto no caixa entra na etapa do PDV, sempre calculada pelo servidor.</p>
+      <p className="text-[11.5px] text-[var(--nexus-muted)]">O benefício aparece para o cliente no app e vale por compra, no caixa e na loja do clube, sempre calculado pelo servidor.</p>
       {editavel && <button type="submit" className={s.btn} disabled={f.nome.trim().length < 2}>{atual ? 'Salvar' : 'Criar clube'}</button>}
     </form>
   );

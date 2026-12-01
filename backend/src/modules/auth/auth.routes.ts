@@ -415,6 +415,20 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
    */
   app.get('/auth/diagnostico-ip', { preHandler: [app.authenticate, await permissaoMiddleware('empresa', 'administrar')] }, async (req: FastifyRequest) => diagnosticoCadeiaIp(req));
 
+  // Fase 4 · 6 — cada pessoa escolhe se recebe o resumo dos alertas por e-mail (Minha conta).
+  app.get('/auth/me/alertas-email', { preHandler: [app.authenticate] }, async (req: FastifyRequest) => {
+    const { id } = req.user as any;
+    const u = await prisma.usuario.findUniqueOrThrow({ where: { id }, select: { alertasPorEmail: true, email: true } });
+    return { alertasPorEmail: u.alertasPorEmail, email: u.email };
+  });
+  app.put('/auth/me/alertas-email', { preHandler: [app.authenticate] }, async (req: FastifyRequest) => {
+    const { id, empresaId } = req.user as any;
+    const { alertasPorEmail } = z.object({ alertasPorEmail: z.boolean() }).parse(req.body ?? {});
+    const u = await prisma.usuario.update({ where: { id }, data: { alertasPorEmail }, select: { alertasPorEmail: true, email: true } });
+    await registrarAuditoria({ usuarioId: id, empresaId, acao: 'EDITAR', entidade: 'Usuario', entidadeId: id, valorNovo: { alertasPorEmail }, origem: 'MANUAL', ip: req.ip, contexto: `Alertas por e-mail ${alertasPorEmail ? 'ligados' : 'desligados'} pela própria pessoa` });
+    return u;
+  });
+
   app.get('/auth/me', { preHandler: [app.authenticate] }, async (req: FastifyRequest, reply: FastifyReply) => {
     const { id } = req.user as any;
     const usuario = await prisma.usuario.findUnique({

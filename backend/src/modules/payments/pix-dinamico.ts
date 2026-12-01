@@ -160,12 +160,12 @@ export async function pixDisponivel(empresaId: string): Promise<boolean> {
 const ID_GRAVADO_PARA: Record<string, IdProvedorPix> = { ASAAS: 'asaas', MERCADO_PAGO: 'mercadopago' };
 
 /** Gera o QR Code do caixa. Devolve exatamente o que o PixQrCodeModal já espera. */
-export async function gerarPixPdv(p: { empresaId: string; usuarioId: string; emailUsuario: string; filialId: string | null; valor: number; baseUrlPublica: string | null }) {
+export async function gerarPixPdv(p: { empresaId: string; usuarioId: string | null; emailUsuario: string; filialId: string | null; valor: number; baseUrlPublica: string | null; descricao?: string; validadeMin?: number }) {
   const valor = Math.round(p.valor * 100) / 100;
   if (!(valor > 0) || valor > 1_000_000) throw new ErroDeNegocio('Valor do PIX inválido.', 422);
   const provedor = await provedorPixDaEmpresa(p.empresaId);
   if (!provedor) throw new FuncionalidadeNaoConfigurada(mensagemPixSemProvedor);
-  const expiraEm = new Date(Date.now() + VALIDADE_MIN * 60_000);
+  const expiraEm = new Date(Date.now() + (p.validadeMin ?? VALIDADE_MIN) * 60_000);
   const linha = await prisma.pixCobranca.create({
     data: {
       empresaId: p.empresaId, filialId: p.filialId, usuarioId: p.usuarioId, txid: `pdv${randomBytes(10).toString('hex')}`,
@@ -175,7 +175,7 @@ export async function gerarPixPdv(p: { empresaId: string; usuarioId: string; ema
   try {
     const urlAviso = provedor.id === 'mercadopago' && provedor.registroId && p.baseUrlPublica
       ? `${p.baseUrlPublica}/integracoes/mercadopago/webhook/${provedor.registroId}` : null;
-    const c = await provedor.criar({ empresaId: p.empresaId, txid: linha.txid, valor, descricao: `Venda no caixa (PDV) - PIX ${linha.txid}`, expiraEm, emailPagador: p.emailUsuario, urlAviso });
+    const c = await provedor.criar({ empresaId: p.empresaId, txid: linha.txid, valor, descricao: p.descricao ?? `Venda no caixa (PDV) - PIX ${linha.txid}`, expiraEm, emailPagador: p.emailUsuario, urlAviso });
     await prisma.pixCobranca.update({ where: { id: linha.id }, data: { idProvedor: c.idProvedor, payload: c.copiaECola } });
     return { txid: linha.txid, payload: c.copiaECola, copiaECola: c.copiaECola, qrCodeBase64: c.qrCodeBase64, valor, expiraEm: expiraEm.toISOString(), provedor: NOME_GRAVADO[provedor.id] };
   } catch (e) {

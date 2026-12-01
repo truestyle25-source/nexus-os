@@ -94,6 +94,16 @@ export const clubApi = {
   historico: (clube: string) => pedir<Array<{ id: string; canal: Canal; acao: 'CONCEDIDO' | 'REVOGADO'; origem: string; data: string; versaoTexto: number | null }>>('GET', `/club/clubes/${clube}/consentimentos/historico`, undefined, true),
   compras: (clube: string) => pedir<Array<{ id: string; data: string; total: number; desconto: number; itens: number }>>('GET', `/club/clubes/${clube}/compras`, undefined, true),
   promocoes: (clube: string) => pedir<PromocaoVitrine[]>('GET', `/club/clubes/${clube}/promocoes`, undefined, true),
+  // Fase 4 · 5c — carteirinha com QR Code (o código troca a cada 24 h).
+  carteirinha: (clube: string) => pedir<{ codigo: string; validoAte: string; qrCodeBase64: string }>('GET', `/club/clubes/${clube}/carteirinha`, undefined, true),
+  // Fase 4 · plano 4 — loja do clube: catálogo e pedidos (o preço é sempre calculado pelo servidor).
+  loja: (clube: string) => pedir<InfoLoja>('GET', `/club/clubes/${clube}/loja`, undefined, true),
+  catalogo: (clube: string, filialId?: string) => pedir<{ ativa: boolean; filialId: string | null; produtos: ProdutoLoja[] }>('GET', `/club/clubes/${clube}/catalogo${filialId ? `?filialId=${encodeURIComponent(filialId)}` : ''}`, undefined, true),
+  pedir: (clube: string, d: NovoPedidoLoja) => pedir<{ pedido: PedidoLoja; pix: PixPedido | null }>('POST', `/club/clubes/${clube}/pedidos`, d, true),
+  pedidos: (clube: string) => pedir<{ pedidos: PedidoLoja[] }>('GET', `/club/clubes/${clube}/pedidos`, undefined, true),
+  pedido: (clube: string, id: string) => pedir<{ pedido: PedidoLoja; pix: PixPedido | null }>('GET', `/club/clubes/${clube}/pedidos/${id}`, undefined, true),
+  pixPedido: (clube: string, id: string, novo = false) => pedir<{ pedido: PedidoLoja; pix: PixPedido | null }>('POST', `/club/clubes/${clube}/pedidos/${id}/pix`, { novo }, true),
+  cancelarPedido: (clube: string, id: string) => pedir<{ ok: true }>('POST', `/club/clubes/${clube}/pedidos/${id}/cancelar`, {}, true),
   exportar: () => pedir<Record<string, unknown>>('GET', '/club/eu/exportar', undefined, true),
   encerrar: (senha: string) => pedir<{ ok: true }>('POST', '/club/eu/encerrar', { senha, confirmo: true }, true),
 };
@@ -103,6 +113,24 @@ export interface PromocaoVitrine {
   produto: { nome: string; unidade: string; foto: string | null; /** Foto criada por IA: mostrar "imagem ilustrativa". */ ilustrativa?: boolean };
   de: number; por: number; desconto: number; fim: string; limitePorCliente: number | null; filiais: string[] | null;
 }
+export interface InfoLoja {
+  ativa: boolean; pix: boolean; reservaHoras: number;
+  retirada: { ativa: boolean; lojas: Array<{ id: string; nome: string; cidade: string | null }> };
+  entrega: { ativa: boolean; bairros: Array<{ bairro: string; taxa: number }>; taxaPadrao: number | null; filialId: string | null };
+}
+export interface ProdutoLoja { id: string; nome: string; unidade: string; descricao: string | null; imagem: string | null; categoria: string | null; fracionado: boolean; preco: number; precoFinal: number; precoDoClube: boolean; disponivel: boolean }
+export interface EnderecoEntrega { logradouro: string; numero: string; complemento?: string; bairro: string; cidade?: string; referencia?: string }
+export interface NovoPedidoLoja {
+  modalidade: 'RETIRADA' | 'ENTREGA'; filialId?: string; pagamento: 'PIX' | 'DINHEIRO'; trocoPara?: number | null;
+  endereco?: EnderecoEntrega | null; telefone?: string | null; observacao?: string | null; itens: Array<{ produtoId: string; quantidade: number }>;
+}
+export interface PedidoLoja {
+  id: string; numero: number; status: string; statusRotulo: string; modalidade: 'RETIRADA' | 'ENTREGA'; pagamento: 'PIX' | 'DINHEIRO'; pago: boolean;
+  filial: string | null; subtotal: number; desconto: number; taxaEntrega: number; total: number; trocoPara: number | null;
+  endereco: EnderecoEntrega | null; observacao: string | null; reservaAte: string; criadoEm: string; canceladoMotivo: string | null;
+  itens: Array<{ produtoId: string; nome: string; quantidade: number; preco: number; desconto: number; total: number; precoDoClube: boolean }>;
+}
+export interface PixPedido { copiaECola: string; qrCodeBase64: string | null; expiraEm: string; valor: number }
 export type Canal = 'WHATSAPP' | 'EMAIL' | 'APP';
 export type StatusMembro = 'ATIVO' | 'PENDENTE_VINCULO' | 'SAIU' | 'BLOQUEADO';
 export interface ClubeResumo { id: string; nome: string; cor: string | null; beneficioPercentual: number | null; limiteBeneficio: number | null }

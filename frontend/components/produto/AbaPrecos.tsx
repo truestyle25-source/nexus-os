@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { Aviso, Botao, CampoSelecao, CampoTexto, Celula, Grade, Metrica, Secao, estilos } from './ui';
+import { Alternador, Aviso, Botao, CampoSelecao, CampoTexto, Celula, Grade, Metrica, Secao, estilos } from './ui';
 import type { FormProduto } from './formulario';
 import { calcularPrecificacao, fmtNum, fmtPct, lerNumero, precoPorMargemLiquida, precoPorMarkup, type Catalogos, type Ficha } from '@/lib/produto-ficha';
 
@@ -66,6 +66,10 @@ export default function AbaPrecos({ form, set, catalogos, ficha, podeEditar, pre
           <CampoTexto l={3} rotulo="Início" tipo="date" valor={form.promocaoInicio} onChange={ed && ((v) => ed('promocaoInicio', v))} />
           <CampoTexto l={3} rotulo="Fim" tipo="date" valor={form.promocaoFim} onChange={ed && ((v) => ed('promocaoFim', v))} />
           <CampoTexto l={3} rotulo="Limite de unidades" valor={form.promocaoLimite} onChange={ed && ((v) => ed('promocaoLimite', v))} numero inputMode="numeric" />
+          {/* Fase 4 · 5b — o desconto geral do membro do NEXUS CLUB soma com a promoção deste produto? */}
+          <Alternador l={6} rotulo="Desconto de membro soma com a promoção" ajuda="Ligado: o membro do Clube ganha o desconto geral também com o produto em promoção. Desligado: produto em promoção fica fora do desconto." ligado={form.clubeSomaPromocao} onChange={ed && ((v) => ed('clubeSomaPromocao', v))} />
+          {/* Fase 4 · 4 — aparece no catálogo da loja do Clube (app), com o preço de membro. */}
+          <Alternador l={6} rotulo="Mostrar na loja do Clube" ajuda="Ligado: o produto aparece no app do NEXUS CLUB para o membro pedir (retirada ou entrega). O preço é o desta tela, com as regras do Clube." ligado={form.mostrarNoClube} onChange={ed && ((v) => ed('mostrarNoClube', v))} />
         </Grade>
       </Secao>
 

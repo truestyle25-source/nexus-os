@@ -186,10 +186,45 @@ export function subtotalDoCarrinho(itens: ItemCarrinho[]): number {
 export function totalComDesconto(
   itens: ItemCarrinho[],
   descontoInformado: number,
+  /** Fase 4 · 5b — desconto de membro já calculado (`beneficioDoMembro`); sai antes do desconto geral. */
+  beneficioMembro = 0,
 ): { descontoAplicado: number; total: number; descontoInvalido: boolean } {
-  const subtotal = subtotalDoCarrinho(itens);
+  const subtotal = subtotalDoCarrinho(itens) - beneficioMembro;
   const informado = Number.isFinite(descontoInformado) ? descontoInformado : 0;
   const descontoInvalido = informado < 0 || informado > subtotal;
   const descontoAplicado = Math.min(Math.max(informado, 0), subtotal);
   return { descontoAplicado, total: subtotal - descontoAplicado, descontoInvalido };
+}
+
+/** Fase 4 · 5b — regra do desconto geral do membro, como vem de POST /pdv/precos-clube. */
+export interface RegraBeneficioMembro {
+  percentual: number;
+  limite: number | null;
+  produtos: Array<{ produtoId: string; emPromocao: boolean; somaComPromocao: boolean }>;
+}
+
+/**
+ * Fase 4 · 5b — quanto o membro ganha de desconto geral nesta compra (só para a TELA; a venda
+ * recalcula no servidor com a mesma regra). Entram as partes sem promoção e, nas em promoção, só
+ * os produtos marcados "soma com promoção". O desconto do item sai primeiro da parte de preço normal.
+ */
+export function beneficioDoMembro(itens: ItemCarrinho[], regra: RegraBeneficioMembro | null): number {
+  if (!regra || !(regra.percentual > 0)) return 0;
+  const porProduto = new Map(regra.produtos.map((p) => [p.produtoId, p]));
+  let elegivel = 0;
+  for (const i of itens) {
+    const info = porProduto.get(i.produtoId);
+    const soma = info?.somaComPromocao === true;
+    const { clube, normal } = partesDaLinha(i);
+    const brutoClube = i.precoNormal == null ? 0 : arred2(i.preco * clube);
+    const brutoNormal = arred2((i.precoNormal ?? i.preco) * normal);
+    const descNormal = Math.min(i.desconto, brutoNormal);
+    const descClube = arred2(i.desconto - descNormal);
+    if (clube > 0 && soma) elegivel += arred2(brutoClube - descClube);
+    if (normal > 0 && (soma || !info?.emPromocao)) elegivel += arred2(brutoNormal - descNormal);
+  }
+  elegivel = arred2(elegivel);
+  if (!(elegivel > 0)) return 0;
+  const bruto = arred2(elegivel * regra.percentual / 100);
+  return regra.limite != null && regra.limite > 0 ? Math.min(bruto, arred2(regra.limite)) : bruto;
 }

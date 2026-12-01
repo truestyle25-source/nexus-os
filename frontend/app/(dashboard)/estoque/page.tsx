@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import api from '@/lib/api';
+import TransferenciasEmTransito from '@/components/estoque/TransferenciasEmTransito';
 import { formatBRL, formatDate } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 
@@ -530,6 +531,7 @@ export default function EstoquePage() {
   // tinha sido recusada quando na verdade nem foi tentada.
   const [ajusteError, setAjusteError] = useState<string | null>(null);
   const [transferError, setTransferError] = useState<string | null>(null);
+  const [versaoTransito, setVersaoTransito] = useState(0);
   const [adjust, setAdjust] = useState({ tipo: 'ENTRADA', quantidade: '1', motivo: 'Correo de estoque', documento: '' });
   const [transfer, setTransfer] = useState({ destino: '', quantidade: '1', motivo: '' });
 
@@ -813,7 +815,10 @@ export default function EstoquePage() {
         motivo: transfer.motivo || undefined,
         origem: 'MANUAL',
       });
+      // Fase 4 · 7.4: a transferência fica "em trânsito" até o destino confirmar o recebimento.
       setSelected(null);
+      setVersaoTransito((v) => v + 1);
+      setTab('transfer');
       await load();
     } catch (e: any) {
       setTransferError(e?.message || 'Não foi possível transferir o estoque.');
@@ -967,6 +972,9 @@ export default function EstoquePage() {
             )}
 
             {tab === 'transfer' && (
+              <TransferenciasEmTransito versao={versaoTransito} onMudou={load} />
+            )}
+            {tab === 'transfer' && (
               <TransferView
                 items={items}
                 filiais={filiais}
@@ -1019,7 +1027,7 @@ export default function EstoquePage() {
             iguais) deixava o boto voltando ao normal sem nenhuma mensagem, e o
             usurio no sabia se tinha dado certo. */}
         {transferError && <div className="rounded-[12px] bg-red-500/10 border border-red-500/20 p-3 text-[11px] text-red-200">{transferError}</div>}
-        <button disabled={saving || !transfer.destino} onClick={submitTransfer} className="w-full h-10 rounded-full bg-[var(--nexus-panel-2)] hover:bg-[var(--nexus-panel-2)] disabled:opacity-40 text-[13px]">{saving ? 'Transferindo&' : 'Transferir estoque'}</button></div></div>
+        <button disabled={saving || !transfer.destino} onClick={submitTransfer} className="w-full h-10 rounded-full bg-[var(--nexus-panel-2)] hover:bg-[var(--nexus-panel-2)] disabled:opacity-40 text-[13px]">{saving ? 'Enviando…' : 'Enviar para a filial'}</button></div></div>
       </aside></div>}
     </div>
     </>

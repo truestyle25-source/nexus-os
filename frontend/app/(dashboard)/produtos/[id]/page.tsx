@@ -26,7 +26,7 @@ const ABAS: Array<[Aba, string]> = [
 /** Abas cujos campos vão no "Salvar" principal (as outras salvam por conta própria). */
 const CAMPOS_POR_ABA: Partial<Record<Aba, string[]>> = {
   dados: ['nome', 'sku', 'referencia', 'descricaoResumida', 'fabricante', 'marca', 'codigoExterno', 'tipoProdutoId', 'categoriaId', 'unidade', 'unidadeBaseId', 'unidadeCompraId', 'unidadeVendaId', 'unidadeTributavelId', 'centroCustoVenda', 'centroCustoContabil', 'descricao', 'quantidadeEmbalagem', 'diasValidade', 'embalagem', 'controlaBalanca', 'produtoGlp'],
-  precos: ['custo', 'precoCompra', 'precoVenda', 'precoTabelaA', 'precoTabelaB', 'precoTabelaC', 'descontoMaximoPercentual', 'despesasPercentual', 'fornecedorId', 'politicaCusto', 'precoPromocional', 'promocaoInicio', 'promocaoFim', 'promocaoLimite'],
+  precos: ['custo', 'precoCompra', 'precoVenda', 'precoTabelaA', 'precoTabelaB', 'precoTabelaC', 'descontoMaximoPercentual', 'despesasPercentual', 'fornecedorId', 'politicaCusto', 'precoPromocional', 'promocaoInicio', 'promocaoFim', 'promocaoLimite', 'clubeSomaPromocao', 'mostrarNoClube'],
   estoque: ['estoqueMinimo', 'estoqueMaximo', 'estoqueSeguranca', 'estoqueIdeal', 'pontoPedido', 'densidade', 'pesoEmbalagem', 'controlaEstoque', 'permiteEstoqueNegativo', 'permiteTransferenciaNegativa', 'controlaLote', 'controlaValidade', 'local', 'vendaFracionada'],
   pdv: ['disponivelPdv', 'posicaoPdv', 'imagem', 'enviaCozinha', 'imprimeFichaExpedicao'],
   premiacao: ['comissaoPercentual', 'premiacaoPercentual', 'premiacaoInicio', 'premiacaoFim', 'premiacaoRegra'],

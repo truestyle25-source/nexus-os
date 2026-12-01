@@ -9,8 +9,8 @@ import api, { getApiBaseUrl, getToken } from '@/lib/api';
 import ModuleHeader from '@/components/ModuleHeader';
 import PixQrCodeModal from '@/components/PixQrCodeModal';
 import CartaoPointModal from '@/components/CartaoPointModal';
+import PedidosClube from '@/components/clube-admin/PedidosClube';
 import Modal, { estiloLabel } from '@/components/pdv/Modal';
-import IntegracoesPDV from '@/components/pdv/IntegracoesPDV';
 // Respeita as preferências de Moeda / Formato de hora / Idioma da aba
 // Configurações. Sem este import, o PDV fixa BRL e 24h no próprio código.
 import { formatBRL, formatClock } from '@/lib/format';
@@ -28,7 +28,7 @@ import { novaIdempotencyKey, novoId } from '@/lib/pdv/idempotency';
 import { backendAlcancavel, estaOnline } from '@/lib/pdv/offline';
 import { avaliarFormaOffline } from '@/lib/pdv/politicaOffline';
 import { recuperarCarrinho, salvarCarrinho, limparCarrinho as limparCarrinhoPersistido } from '@/lib/pdv/cartSession';
-import { adicionarProduto, alterarQuantidade, removerProduto, subtotalDoCarrinho, totalComDesconto, aplicarPrecosClube, brutoDaLinha, descricaoPrecoDaLinha, type PrecoClube } from '@/lib/pdv/carrinho';
+import { adicionarProduto, alterarQuantidade, removerProduto, subtotalDoCarrinho, totalComDesconto, aplicarPrecosClube, brutoDaLinha, descricaoPrecoDaLinha, beneficioDoMembro, type PrecoClube, type RegraBeneficioMembro } from '@/lib/pdv/carrinho';
 import type { ContextoLocal } from '@/lib/pdv/tipos';
 
 /** Uma parcela do pagamento múltiplo da venda. `recebido` = dinheiro entregue (troco = recebido − valor). */
@@ -196,6 +196,8 @@ export default function PDV() {
   const [agora, setAgora] = useState<Date | null>(null);
   const [apiOk, setApiOk] = useState<boolean | null>(null);
   const [mostrarMenu, setMostrarMenu] = useState(false);
+  // Fase 4 · plano 4 — pedidos da loja do NEXUS CLUB (separar, entregar e registrar a venda no caixa).
+  const [mostrarPedidosClube, setMostrarPedidosClube] = useState(false);
   const [clientes, setClientes] = useState<any[]>([]);
   const [busca, setBusca] = useState('');
   const [carrinho, setCarrinho] = useState<Array<{ produtoId: string; nome: string; preco: number; quantidade: number; estoque: number; desconto: number; imagem?: string; fracionado?: boolean }>>([]);
@@ -228,7 +230,6 @@ export default function PDV() {
   const [motivoTexto, setMotivoTexto] = useState('');
   const [erroCancelamento, setErroCancelamento] = useState<string | null>(null);
   const [mostrarTurno, setMostrarTurno] = useState(false);
-  const [mostrarIntegracoes, setMostrarIntegracoes] = useState(false);
   // Autorização do supervisor no balcão (desconto acima da alçada do operador).
   const [pedidoSupervisor, setPedidoSupervisor] = useState<{ mensagem: string } | null>(null);
   const [autorizacaoDesconto, setAutorizacaoDesconto] = useState<{ token: string; nome: string; expiraEm: number } | null>(null);
@@ -251,19 +252,22 @@ export default function PDV() {
   // Plano 5a — preços do NEXUS CLUB (promoções "para todos" e, com cliente membro, "só membros").
   // Só para a tela: o servidor recalcula a venda com a mesma regra. Sem conexão, fica o preço normal.
   const [precosClube, setPrecosClube] = useState<PrecoClube[]>([]);
+  const [regraMembro, setRegraMembro] = useState<RegraBeneficioMembro | null>(null);
   const idsNoCarrinho = useMemo(() => [...new Set(carrinho.map((i) => i.produtoId))].sort().join(','), [carrinho]);
   useEffect(() => {
-    if (!filialId || !idsNoCarrinho) { setPrecosClube([]); return; }
+    if (!filialId || !idsNoCarrinho) { setPrecosClube([]); setRegraMembro(null); return; }
     let ativo = true;
     api.post('/pdv/precos-clube', { filialId, clienteId: clienteId || null, produtoIds: idsNoCarrinho.split(',') })
-      .then(({ data }) => { if (ativo) setPrecosClube(Array.isArray(data?.precos) ? data.precos : []); })
-      .catch(() => { if (ativo) setPrecosClube([]); });
+      .then(({ data }) => { if (ativo) { setPrecosClube(Array.isArray(data?.precos) ? data.precos : []); setRegraMembro(data?.beneficio ?? null); } })
+      .catch(() => { if (ativo) { setPrecosClube([]); setRegraMembro(null); } });
     return () => { ativo = false; };
   }, [filialId, clienteId, idsNoCarrinho]);
   const carrinhoTela = useMemo(() => aplicarPrecosClube(carrinho, precosClube), [carrinho, precosClube]);
 
-  const { descontoAplicado: descontoNum, total, descontoInvalido } = totalComDesconto(carrinhoTela, Number(descontoGeral) || 0);
-  const subtotal = useMemo(() => subtotalDoCarrinho(carrinhoTela), [carrinhoTela]);
+  // Fase 4 · 5b — desconto geral do membro do Clube (por compra, até o limite do clube).
+  const beneficioMembro = useMemo(() => beneficioDoMembro(carrinhoTela, regraMembro), [carrinhoTela, regraMembro]);
+  const { descontoAplicado: descontoNum, total, descontoInvalido } = totalComDesconto(carrinhoTela, Number(descontoGeral) || 0, beneficioMembro);
+  const subtotal = useMemo(() => subtotalDoCarrinho(carrinhoTela) - beneficioMembro, [carrinhoTela, beneficioMembro]);
   const descontoInformado = Number(descontoGeral) || 0;
   // ===== Pagamento múltiplo =====
   // O operador adiciona quantas parcelas quiser (dinheiro e PIX; cartão fica
@@ -843,6 +847,21 @@ export default function PDV() {
     const vezes = Number.isInteger(fator) ? Math.max(1, fator) : 1;
     const termo = (mult ? mult[2] : busca).trim();
     if (!termo) return;
+    // Fase 4 · 5c — o leitor leu a carteirinha do NEXUS CLUB: identifica o cliente da venda.
+    if (/^NXC1-[A-Z2-9]{20}$/i.test(termo)) {
+      setBusca('');
+      try {
+        const { data } = await api.post<{ clienteId: string; nome: string }>('/pdv/carteirinha', { codigo: termo });
+        setClientes((lista) => (lista.some((c: any) => c.id === data.clienteId) ? lista : [...lista, { id: data.clienteId, nome: data.nome }]));
+        setClienteId(data.clienteId);
+        setError(null);
+        setNotice(`Membro do clube identificado: ${data.nome}.`);
+      } catch (err: any) {
+        setError(err?.response?.data?.error || (estaOnline() ? 'Não foi possível ler a carteirinha.' : 'Sem internet: a carteirinha só pode ser lida online. Escolha o cliente na lista.'));
+      }
+      buscaRef.current?.focus();
+      return;
+    }
     let achado = contextoPdv && filialId ? await resolverBipagem(contextoPdv.empresaId, filialId, termo) : undefined;
     if (!achado && contextoPdv && filialId && estaOnline()) {
       try {
@@ -1274,7 +1293,6 @@ export default function PDV() {
               const item: React.CSSProperties = { textAlign: 'left', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 };
               const atalho: React.CSSProperties = { fontSize: 10.5, fontWeight: 700, padding: '2px 6px', borderRadius: 5, background: 'rgba(139,92,246,.15)', color: 'var(--nexus-accent-2)' };
               const naoConfig: React.CSSProperties = { fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: 'rgba(245,158,11,.15)', color: '#d97706' };
-              const irIntegracoes = () => { setMostrarMenu(false); setMostrarIntegracoes(true); };
               return (
               <div className="admin-panel" style={{ position: 'absolute', right: 0, top: '110%', zIndex: 30, minWidth: 300, padding: 10, boxShadow: '0 8px 24px rgba(0,0,0,.25)' }}>
                 <h2 style={{ marginBottom: 8 }}>AÇÕES DO CAIXA</h2>
@@ -1289,6 +1307,7 @@ export default function PDV() {
                   <button type="button" className="admin-secondary" style={item} disabled={!caixa} onClick={() => { setMostrarMenu(false); setTipoMov('SANGRIA'); setMostrarSangria(true); }}><span>💸 Sangria · Suprimento</span><span style={atalho}>F7 · F8</span></button>
                   <button type="button" className="admin-secondary" style={item} disabled={!caixa} onClick={() => { setMostrarMenu(false); setMostrarTurno(true); }}><span>📊 Turno e vendas do turno</span></button>
                   <button type="button" className="admin-secondary" style={item} onClick={() => void abrirHistorico()}><span>📄 Histórico de caixas (relatórios)</span></button>
+                  <button type="button" className="admin-secondary" style={item} onClick={() => { setMostrarMenu(false); setMostrarPedidosClube(true); }}><span>🛍️ Pedidos do Clube (app)</span></button>
                 </div>
                 <h2 style={{ margin: '12px 0 8px' }}>EQUIPAMENTOS E INTEGRAÇÕES</h2>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1300,10 +1319,16 @@ export default function PDV() {
                       {termicaConectada ? 'conectada' : impressaoDiretaSuportada() ? 'conectar' : 'não disponível'}
                     </span>
                   </button>
-                  <button type="button" className="admin-secondary" style={item} onClick={irIntegracoes}><span>⚖️ Balança</span><span style={naoConfig}>não configurado</span></button>
-                  <button type="button" className="admin-secondary" style={item} onClick={irIntegracoes}><span>💳 Maquininha (TEF)</span><span style={naoConfig}>não configurado</span></button>
-                  <button type="button" className="admin-secondary" style={item} onClick={irIntegracoes}><span>🏛️ SAT / NFC-e</span><span style={naoConfig}>não configurado</span></button>
-                  <button type="button" className="admin-secondary" style={item} onClick={irIntegracoes}><span>🔌 Integrações e webhooks</span><span>›</span></button>
+                  {/* Fase 4 · 7.3 (opção b, escolhida pelo samuel): balança, SAT e "Integrações e webhooks"
+                      abriam um cadastro que não sincroniza nada, então ficam escondidos até existir equipamento
+                      real suportado. A maquininha mostra o estado real (Mercado Pago Point, configurada na Central). */}
+                  <div className="admin-secondary" style={{ ...item, cursor: 'default' }}
+                    title={cartaoDisponivel ? undefined : 'Conecte o Mercado Pago e informe o ID da maquininha na Central de Integrações'}>
+                    <span>💳 Maquininha (Mercado Pago Point)</span>
+                    <span style={cartaoDisponivel ? { ...naoConfig, background: 'rgba(16,185,129,.15)', color: '#059669' } : naoConfig}>
+                      {cartaoDisponivel ? 'conectada' : 'não configurada'}
+                    </span>
+                  </div>
                 </div>
                 <p role="status" style={{ fontSize: 12, margin: '10px 0 0', color: modoOffline ? '#d97706' : apiOk === false ? '#dc2626' : '#059669' }}>
                   ● {modoOffline ? `Offline · ${pendentesSync} venda(s) pendente(s)` : apiOk === false ? 'Servidor indisponível' : `Online · ${pendentesSync} venda(s) pendente(s)`}
@@ -1430,8 +1455,14 @@ export default function PDV() {
               </select>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                 <span style={{ opacity: 0.75 }}>{traduzir('subtotal', "Subtotal")}</span>
-                <span>{brl(subtotal)}</span>
+                <span>{brl(subtotal + beneficioMembro)}</span>
               </div>
+              {beneficioMembro > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#10b981' }}>
+                  <span>🪪 Desconto de membro ({regraMembro?.percentual.toLocaleString('pt-BR')}%)</span>
+                  <span>− {brl(beneficioMembro)}</span>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 13 }}>
                 <span style={{ opacity: 0.75 }}>Desconto (R$) <kbd className="pdv-kbd">F6</kbd></span>
                 <input ref={descontoRef} aria-label="Desconto da venda em reais" type="number" min="0" step="0.01" value={descontoGeral} disabled={temPixPago} title={temPixPago ? avisoPix : undefined} onChange={(e) => setDescontoGeral(e.target.value)} style={{ width: 90, padding: '4px 8px', fontSize: 13, textAlign: 'right' }} />
@@ -1571,6 +1602,13 @@ export default function PDV() {
         </div>
       )}
 
+      {mostrarPedidosClube && (
+        <Modal titulo="Pedidos do Clube" onFechar={() => setMostrarPedidosClube(false)}>
+          {!caixa && <p className="admin-message" style={{ marginBottom: 10 }}>Abra o caixa para registrar a venda dos pedidos.</p>}
+          <PedidosClube caixaId={caixa?.id ?? null} />
+        </Modal>
+      )}
+
       {mostrarTurno && (
         <Modal titulo="Turno do caixa" onFechar={() => setMostrarTurno(false)}>
           {resumo ? (
@@ -1607,13 +1645,6 @@ export default function PDV() {
               ))}
             </div>
           )}
-        </Modal>
-      )}
-
-      {mostrarIntegracoes && (
-        <Modal titulo="Integrações PDV" onFechar={() => setMostrarIntegracoes(false)}>
-          <p style={{ fontSize: 12.5, opacity: 0.7, marginTop: 0 }}>Apenas integra via API, SDK, webhook ou banco oficialmente autorizado pelo fabricante — nunca simula dados de sincronização.</p>
-          <IntegracoesPDV />
         </Modal>
       )}
 
