@@ -6,6 +6,7 @@
  * como feito. Um perfil comportamental gravado errado é pior do que um plano
  * inexistente: o gestor confia no registro.
  */
+import { MENSAGEM_SEM_PROVEDOR } from '../src/lib/ia-mensagens.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -251,7 +252,7 @@ test('sem GEMINI_API_KEY, sugerirPlão falha de forma explícita e não chama a 
     if (!r.ok) {
       // O gestor precisa saber QUE FALTOU A CHAVE, e não receber uma sugestão
       // genérica que pareça uma análise.
-      assert.match(r.motivo, /GEMINI_API_KEY/);
+      assert.equal(r.motivo, MENSAGEM_SEM_PROVEDOR); // 3a: diz que falta o provedor de IA e onde configurar
     }
   } finally {
     if (chave) process.env.GEMINI_API_KEY = chave;

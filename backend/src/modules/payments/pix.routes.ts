@@ -4,8 +4,10 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoQualquerDas, permissaoMiddleware } from '../../middlewares/auth.js';
 import { encryptSecret, decryptSecret } from '../../lib/secrets.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { ErroDeNegocio } from '../../lib/erros.js';
-import { mensagemPixProviderIndisponivel, pixProviderConfigurado } from './pixProvider.js';
+import { FuncionalidadeNaoConfigurada } from '../../lib/erros.js';
+import { mensagemPixProviderIndisponivel, pixDisponivel } from './pixProvider.js';
+import { consultarPixPdv, gerarPixPdv } from './pix-dinamico.js';
+import { filialDoUsuario, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 
 const TIPOS_CHAVE = ['CPF', 'CNPJ', 'PHONE', 'EMAIL', 'RANDOM'] as const;
 
@@ -52,6 +54,7 @@ export async function pixRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [(app as any).authenticate, permissaoQualquerDas([{ modulo: 'empresa', acao: 'visualizar' }, { modulo: 'financeiro', acao: 'visualizar' }])] },
     async (req: FastifyRequest) => {
       const empresaId = (req as any).user.empresaId as string;
+      const pixProviderConfigurado = await pixDisponivel(empresaId);
       const cfg = await prisma.pixSettings.findUnique({ where: { empresaId } });
       if (!cfg) return { enabled: false, providerConfigured: pixProviderConfigurado, keyType: 'RANDOM', pixKey: '', pixKeyMasked: '', merchantName: '', merchantCity: '', document: '' };
       let descriptografada = '';
@@ -73,7 +76,7 @@ export async function pixRoutes(app: FastifyInstance): Promise<void> {
       const user = (req as any).user;
       const data = pixSettingsSchema.parse(req.body);
       validaChavePorTipo(data.keyType, data.pixKey);
-      if (data.enabled && !pixProviderConfigurado) throw new ErroDeNegocio(mensagemPixProviderIndisponivel, 503);
+      if (data.enabled && !(await pixDisponivel(user.empresaId))) throw new FuncionalidadeNaoConfigurada(mensagemPixProviderIndisponivel);
       const criptografada = encryptSecret(data.pixKey.trim());
       const salva = await prisma.pixSettings.upsert({
         where: { empresaId: user.empresaId },
@@ -100,7 +103,24 @@ export async function pixRoutes(app: FastifyInstance): Promise<void> {
   app.post(
     '/api/v1/pdv/pix/generate',
     { preHandler: [(app as any).authenticate, await permissaoMiddleware('pdv', 'visualizar')] },
-    async (_req: FastifyRequest, reply: FastifyReply) => reply.status(503).send({ error: mensagemPixProviderIndisponivel }),
+    async (req: FastifyRequest) => {
+      // Fase 4 · plano 1: QR Code dinâmico no Asaas/Mercado Pago da empresa (503 se nenhum conectado).
+      const user = (req as any).user;
+      const corpo = z.object({ amount: z.number().positive().max(1_000_000), filialId: z.string().max(40).optional() }).parse(req.body ?? {});
+      const limite = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
+      const usuario = await prisma.usuario.findFirst({ where: { id: user.id, empresaId: user.empresaId }, select: { email: true, filialId: true } });
+      const env = (process.env.API_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
+      const r = await gerarPixPdv({
+        empresaId: user.empresaId, usuarioId: user.id, emailUsuario: usuario?.email ?? String(user.email ?? ''),
+        filialId: limite ?? corpo.filialId ?? usuario?.filialId ?? null, valor: corpo.amount,
+        baseUrlPublica: /^https:\/\/\S+$/.test(env) ? env : null,
+      });
+      await registrarAuditoria({
+        usuarioId: user.id, empresaId: user.empresaId, acao: 'CRIAR', entidade: 'PixCobranca', entidadeId: r.txid,
+        valorNovo: { valor: r.valor, provedor: r.provedor } as never, origem: 'MANUAL', ip: (req as any).ip,
+      }).catch(() => undefined);
+      return r;
+    },
   );
 
   app.post(
@@ -116,8 +136,12 @@ export async function pixRoutes(app: FastifyInstance): Promise<void> {
   app.post(
     '/api/v1/pdv/pix/:txid/status',
     { preHandler: [(app as any).authenticate, await permissaoMiddleware('pdv', 'visualizar')] },
-    async (req: FastifyRequest, reply: FastifyReply) => {
-      return reply.status(503).send({ error: mensagemPixProviderIndisponivel });
+    async (req: FastifyRequest) => {
+      const user = (req as any).user;
+      if (!(await pixDisponivel(user.empresaId))) throw new FuncionalidadeNaoConfigurada(mensagemPixProviderIndisponivel);
+      const { txid } = z.object({ txid: z.string().regex(/^[A-Za-z0-9]{1,25}$/) }).parse(req.params);
+      const limite = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
+      return consultarPixPdv(user.empresaId, txid, limite);
     },
   );
 

@@ -29,6 +29,7 @@ import { comEmpresaDoConsumidor, comoSistema } from '../../lib/tenant-context.js
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { autenticarConsumidor, exigirClube, type ConsumidorAutenticado } from './consumidor-auth.routes.js';
 import { registrarConsentimento, termosVigentes } from './consentimento.service.js';
+import { codigoVigente, imagemQr } from './carteirinha-qr.js';
 
 const CANAIS: CanalConsentimento[] = ['WHATSAPP', 'EMAIL', 'APP'];
 const num = (v: unknown) => (v == null ? null : Number(v));
@@ -168,6 +169,17 @@ export async function areaClienteRoutes(app: FastifyInstance): Promise<void> {
         autorizacao: autorizacao ? { id: autorizacao.id, versao: autorizacao.versao, texto: autorizacao.texto } : null,
         consentimentos: CANAIS.map((canal) => ({ canal, autorizado: porCanal.get(canal)?.situacao === 'CONCEDIDO', atualizadoEm: porCanal.get(canal)?.atualizadoEm ?? null })),
       };
+    });
+  });
+
+  // Fase 4 · 5c — carteirinha com QR Code para mostrar no caixa. O código troca a cada 24 h.
+  app.get('/club/clubes/:clube/carteirinha', { preHandler: autenticado }, async (req) => {
+    const id = quem(req);
+    const clube = await clubeVisivel((req.params as { clube: string }).clube, id);
+    const m = await exigirMembro(id, clube.empresaId);
+    return comEmpresaDoConsumidor(id, clube.empresaId, async () => {
+      const { codigo, validoAte } = await codigoVigente(m.id);
+      return { clube: resumoClube(clube), codigo, validoAte, qrCodeBase64: await imagemQr(codigo) };
     });
   });
 

@@ -124,3 +124,48 @@ test('totalComDesconto trata valor não numérico como zero', () => {
   assert.equal(r.total, 8);
 });
 
+
+// Plano 5a — preço do NEXUS CLUB na tela do caixa (mesma conta do servidor).
+test('5a: preço do Clube na linha, com limite por compra', async () => {
+  const { aplicarPrecosClube, brutoDaLinha, subtotalDoCarrinho, descricaoPrecoDaLinha } = await import('../lib/pdv/carrinho');
+  const base = [
+    { produtoId: 'A', nome: 'A', preco: 10, quantidade: 3, estoque: 10, desconto: 0 },
+    { produtoId: 'B', nome: 'B', preco: 20, quantidade: 1, estoque: 10, desconto: 1 },
+    { produtoId: 'C', nome: 'C', preco: 4, quantidade: 1, estoque: 10, desconto: 0 },
+  ];
+  const itens = aplicarPrecosClube(base, [
+    { produtoId: 'A', precoNormal: 10, precoClube: 7, limitePorCliente: 2 },
+    { produtoId: 'B', precoNormal: 20, precoClube: 18, limitePorCliente: null },
+    { produtoId: 'C', precoNormal: 5, precoClube: 4.5, limitePorCliente: null }, // simples (4,00) já é menor
+  ]);
+  assert.equal(brutoDaLinha(itens[0]), 24); // 7 × 2 + 10 × 1
+  assert.equal(brutoDaLinha(itens[1]), 18);
+  assert.equal(itens[2].preco, 4);
+  assert.equal(subtotalDoCarrinho(itens), 24 + 17 + 4);
+  const brl = (v: number) => `R$ ${v.toFixed(2)}`;
+  assert.equal(descricaoPrecoDaLinha(itens[0], brl), 'R$ 7.00 × 2 + R$ 10.00 × 1');
+  assert.equal(descricaoPrecoDaLinha(itens[1], brl), 'R$ 18.00 × 1');
+  // Sem preços do Clube (offline), nada muda
+  assert.deepEqual(aplicarPrecosClube(base, []), base);
+});
+
+// Fase 4 · 5b — desconto geral do membro na tela (o servidor recalcula com a mesma regra).
+import { beneficioDoMembro as _beneficio, totalComDesconto as _total } from '../lib/pdv/carrinho';
+test('5b: desconto de membro na tela segue as regras do produto e o limite', () => {
+  const linha = (produtoId: string, preco: number, quantidade: number, extra: Record<string, unknown> = {}) =>
+    ({ produtoId, nome: produtoId, preco, quantidade, estoque: 99, desconto: 0, ...extra });
+  const regra = {
+    percentual: 10, limite: 5,
+    produtos: [
+      { produtoId: 'N', emPromocao: false, somaComPromocao: false },
+      { produtoId: 'P', emPromocao: true, somaComPromocao: false },
+      { produtoId: 'S', emPromocao: true, somaComPromocao: true },
+      { produtoId: 'M', emPromocao: false, somaComPromocao: false },
+    ],
+  };
+  const itens = [linha('N', 10, 2), linha('P', 8, 1), linha('S', 8, 1), linha('M', 15, 1, { precoNormal: 20, limiteClube: null })];
+  assert.equal(_beneficio(itens as any, regra), 2.8);
+  assert.equal(_beneficio([linha('N', 10, 10)] as any, regra), 5, 'limite por compra');
+  assert.equal(_beneficio(itens as any, null), 0, 'quem não é membro');
+  assert.equal(Math.round(_total(itens as any, 0, 2.8).total * 100) / 100, 48.2);
+});

@@ -222,6 +222,8 @@ function VendaDrawer({
   onClose,
   onImprimir,
   onEstornar,
+  onVerNfe,
+  onEmitirNfe,
 }: {
   venda: any | null;
   produtos: any[];
@@ -230,6 +232,10 @@ function VendaDrawer({
   onClose: () => void;
   onImprimir: () => void;
   onEstornar: (venda: any) => void;
+  /** Fase 4 · plano 3: presente quando a Focus NFe está conectada. */
+  onVerNfe?: (venda: any) => void;
+  /** Próxima fase · item 7: NF-e (modelo 55) para venda a empresa (cliente com CNPJ). */
+  onEmitirNfe?: (venda: any) => void;
 }) {
   const nomeProduto = (produtoId: string) =>
     produtos.find((p: any) => p.id === produtoId)?.nome ?? `Produto ${shortId(produtoId)}`;
@@ -334,9 +340,11 @@ function VendaDrawer({
                   )}
                   <PassoHistorico
                     label="NF-e emitida"
-                    time="não disponível"
+                    time={onVerNfe ? 'ver no botão NF-e' : 'não disponível'}
                     done={false}
-                    hint="Depende da integração fiscal — débito registrado em DEBITO-TECNICO.md item 23.1."
+                    hint={onVerNfe
+                      ? 'A NFC-e é emitida pela Focus NFe. Use o botão NF-e abaixo para ver a nota ou emitir.'
+                      : 'Depende da integração fiscal — débito registrado em DEBITO-TECNICO.md item 23.1.'}
                   />
                 </div>
               </div>
@@ -345,6 +353,16 @@ function VendaDrawer({
                 <button type="button" onClick={onImprimir} className="flex-1 h-10 rounded-full bg-white text-black text-[13px] font-semibold flex items-center justify-center gap-2 hover:bg-white/90 transition">
                   <Printer className="h-3.5 w-3.5" /> Imprimir
                 </button>
+                {onVerNfe ? (
+                  <button
+                    type="button"
+                    onClick={() => onVerNfe(venda)}
+                    title="Ver a NFC-e desta venda (emite se ainda não tiver)"
+                    className="h-10 px-4 rounded-full bg-white/[0.06] border border-white/[0.06] text-[12.5px] text-white/80 hover:text-white flex items-center gap-1.5 transition"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> NF-e
+                  </button>
+                ) : (
                 <button
                   type="button"
                   disabled
@@ -355,6 +373,17 @@ function VendaDrawer({
                   <FileText className="h-3.5 w-3.5" /> NF-e{' '}
                   <span className="text-[10px] text-white/30">em breve</span>
                 </button>
+                )}
+                {onEmitirNfe && venda.status === 'FINALIZADA' && String(venda.cliente?.documento ?? '').replace(/\D/g, '').length === 14 && (
+                  <button
+                    type="button"
+                    onClick={() => onEmitirNfe(venda)}
+                    title="Nota fiscal eletrônica (modelo 55) para a empresa cliente"
+                    className="h-10 px-4 rounded-full bg-white/[0.06] border border-white/[0.06] text-[12.5px] text-white/80 hover:text-white flex items-center gap-1.5 transition"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> NF-e empresa
+                  </button>
+                )}
                 {podeEstornar && venda.status === 'FINALIZADA' && (
                   <button
                     type="button"
@@ -505,6 +534,51 @@ export default function Vendas() {
 
   // Detalhe (drawer) e estorno (modal)
   const [detalheAberto, setDetalheAberto] = useState(false);
+  // Fase 4 · plano 3: "Ver NF-e" liga quando a Focus NFe está conectada (GET /fiscal/status).
+  const [fiscalLigado, setFiscalLigado] = useState(false);
+  useEffect(() => {
+    api.get('/fiscal/status').then(({ data }) => setFiscalLigado(!!data?.emissaoHabilitada)).catch(() => setFiscalLigado(false));
+  }, []);
+  async function verNfe(venda: any) {
+    const abrir = (nota: any) => {
+      if (nota?.urlDanfe) { window.open(nota.urlDanfe, '_blank', 'noopener,noreferrer'); return; }
+      const situacao: Record<string, string> = { REJEITADO: 'rejeitada', PENDENTE_DADOS: 'pendente de dados fiscais', DESCONHECIDO: 'aguardando resposta do provedor', CANCELADO: 'cancelada' };
+      window.alert(`NFC-e ${situacao[nota?.status] ?? 'pendente'}${nota?.mensagem ? `: ${nota.mensagem}` : '.'} Veja e reenvie na aba Fiscal.`);
+    };
+    try {
+      const { data } = await api.get(`/fiscal/vendas/${venda.id}/nfce`);
+      abrir(data);
+    } catch (e: any) {
+      if (e?.response?.status !== 404) { window.alert(msgErro(e, 'Não foi possível consultar a nota fiscal.')); return; }
+      if (!window.confirm('Esta venda ainda não tem NFC-e. Emitir agora?')) return;
+      try {
+        const { data } = await api.post(`/fiscal/vendas/${venda.id}/nfce`, {});
+        abrir(data);
+      } catch (e2) {
+        window.alert(msgErro(e2, 'Não foi possível emitir a nota fiscal.'));
+      }
+    }
+  }
+  async function emitirNfe(venda: any) {
+    const abrir = (nota: any) => {
+      if (nota?.status === 'AUTORIZADO' && nota?.urlDanfe) { window.open(nota.urlDanfe, '_blank', 'noopener,noreferrer'); return; }
+      const situacao: Record<string, string> = { REJEITADO: 'rejeitada', PENDENTE_DADOS: 'com dados faltando', DESCONHECIDO: 'aguardando resposta do provedor', CANCELADO: 'cancelada' };
+      window.alert(`NF-e ${situacao[nota?.status] ?? 'pendente'}${nota?.mensagem ? `: ${nota.mensagem}` : '.'}${nota?.status === 'PENDENTE_DADOS' ? ' Complete o cadastro do cliente (Dados para NF-e) e tente de novo.' : ''}`);
+    };
+    try {
+      const { data } = await api.get(`/fiscal/vendas/${venda.id}/nfe`);
+      if (data?.status === 'AUTORIZADO' || data?.status === 'CANCELADO') { abrir(data); return; }
+    } catch (e: any) {
+      if (e?.response?.status !== 404) { window.alert(msgErro(e, 'Não foi possível consultar a NF-e.')); return; }
+    }
+    if (!window.confirm(`Emitir NF-e para ${venda.cliente?.nome ?? 'a empresa'}?`)) return;
+    try {
+      const { data } = await api.post(`/fiscal/vendas/${venda.id}/nfe`, {});
+      abrir(data);
+    } catch (e2) {
+      window.alert(msgErro(e2, 'Não foi possível emitir a NF-e.'));
+    }
+  }
   const [detalhe, setDetalhe] = useState<any>(null);
   const [detalheCarregando, setDetalheCarregando] = useState(false);
   const [estorno, setEstorno] = useState<any>(null);
@@ -849,10 +923,11 @@ export default function Vendas() {
               explicando o motivo no desktop. */}
           <button
             type="button"
-            className="vendas-icon-btn opacity-40"
-            disabled
-            aria-disabled="true"
-            title="Ver NF-e — indisponível por enquanto (exige integração fiscal, DEBITO-TECNICO.md item 23.1)"
+            className={fiscalLigado ? 'vendas-icon-btn' : 'vendas-icon-btn opacity-40'}
+            disabled={!fiscalLigado}
+            aria-disabled={!fiscalLigado}
+            title={fiscalLigado ? 'Ver a NFC-e desta venda' : 'Ver NF-e — indisponível por enquanto (exige integração fiscal, DEBITO-TECNICO.md item 23.1)'}
+            onClick={(e) => { e.stopPropagation(); void verNfe(v); }}
           >
             <FileText className="h-3.5 w-3.5" />
           </button>
@@ -1130,6 +1205,7 @@ export default function Vendas() {
           onClose={fecharDetalhe}
           onImprimir={() => window.print()}
           onEstornar={(v) => setEstorno(v)}
+          {...(fiscalLigado ? { onVerNfe: (v: any) => void verNfe(v), onEmitirNfe: (v: any) => void emitirNfe(v) } : {})}
         />
       )}
 

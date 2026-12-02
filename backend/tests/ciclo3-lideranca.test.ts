@@ -6,6 +6,7 @@
  * A segunda é a mais importante do ciclo — é a diferença entre "18h extras no
  * departamento" (dado) e "João não sabe se organizar" (julgamento).
  */
+import { MENSAGEM_SEM_PROVEDOR } from '../src/lib/ia-mensagens.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -172,7 +173,7 @@ test('IA: sem GEMINI_API_KEY, falha de forma explícita', async () => {
   try {
     const r = await sugerirLideranca(CTX);
     assert.equal(r.ok, false);
-    if (!r.ok) assert.match(r.motivo, /GEMINI_API_KEY/);
+    if (!r.ok) assert.equal(r.motivo, MENSAGEM_SEM_PROVEDOR); // 3a: diz que falta o provedor de IA e onde configurar
   } finally {
     if (chave) process.env.GEMINI_API_KEY = chave;
   }

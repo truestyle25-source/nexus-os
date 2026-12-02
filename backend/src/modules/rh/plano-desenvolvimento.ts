@@ -1,3 +1,4 @@
+import { MENSAGEM_SEM_PROVEDOR } from '../../lib/ia-mensagens.js';
 import { consultarIA, extrairJsonTexto } from '../ia/ia.service.js';
 
 /**
@@ -340,7 +341,7 @@ export async function sugerirPlano(
   ctx: ContextoAvaliacao,
 ): Promise<{ ok: true; analise: Record<string, unknown>; descartes: string[] } | { ok: false; motivo: string }> {
   if (!process.env.GEMINI_API_KEY) {
-    return { ok: false, motivo: 'GEMINI_API_KEY não configurada no ambiente.' };
+    return { ok: false, motivo: MENSAGEM_SEM_PROVEDOR };
   }
   const contexto = montarContextoIA(ctx);
   // maxTokens generoso (o modelo gasta parte do orçamento raciocinando antes de

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma.js';
 import { decryptSecret, encryptSecret } from '../../../lib/secrets.js';
-import { ErroDeNegocio } from '../../../lib/erros.js';
+import { ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../../../lib/erros.js';
 import { registrarAuditoria } from '../../auditoria/auditoria.service.js';
 import { requireProviderCapability } from '../core/registry.js';
 import { readShopeeConfig, ShopeeApiClient, ShopeeApiError } from './shopee-api.client.js';
@@ -12,7 +12,7 @@ const REFRESH_LEASE_MS = 30_000;
 
 function configObrigatoria() {
   const config = readShopeeConfig();
-  if (!config) throw new ErroDeNegocio('Configure SHOPEE_PARTNER_ID, SHOPEE_PARTNER_KEY e SHOPEE_REDIRECT_URI no backend.', 503);
+  if (!config) throw new FuncionalidadeNaoConfigurada('Configure SHOPEE_PARTNER_ID, SHOPEE_PARTNER_KEY e SHOPEE_REDIRECT_URI no backend.');
   if ((process.env.JWT_SECRET ?? '').length < 32) throw new ErroDeNegocio('JWT_SECRET precisa ter ao menos 32 caracteres para proteger os tokens Shopee.', 503);
   return config;
 }

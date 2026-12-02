@@ -68,6 +68,18 @@ export const PROVEDORES: readonly DefinicaoProvedor[] = [
     documentacao: 'https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-preferences/additional-content/credentials',
     campos: [
       { chave: 'accessToken', rotulo: 'Access Token', tipo: 'segredo', obrigatorio: true, secreto: true, ajuda: 'Suas integrações › Credenciais. Use o token de teste para homologar e o de produção para receber de verdade.' },
+      { chave: 'pointDeviceId', rotulo: 'Maquininha Point (ID do terminal)', tipo: 'texto', obrigatorio: false, secreto: false, avancado: true, ajuda: 'Para cobrar cartão no caixa. É o ID da maquininha Point em modo integrado (PDV), no formato MODELO__SERIAL, por exemplo PAX_A910__SMARTPOS1234567890.' },
+    ],
+  },
+  {
+    // Fase 4 · plano 3 — NFC-e pela Focus NFe. O certificado A1, a inscrição estadual e o CSC ficam
+    // cadastrados no painel da Focus (por CNPJ); aqui só o token da API, cifrado como os demais.
+    id: 'focusnfe', tipo: 'FOCUS_NFE', nome: 'Focus NFe', autenticacao: 'Token da API (HTTP Basic)', disponibilidade: 'CREDENCIAIS',
+    documentacao: 'https://focusnfe.com.br/doc/',
+    campos: [
+      { chave: 'ambiente', rotulo: 'Ambiente', tipo: 'selecao', obrigatorio: true, secreto: false, opcoes: [{ valor: 'HOMOLOGACAO', rotulo: 'Homologação (sem validade fiscal)' }, { valor: 'PRODUCAO', rotulo: 'Produção' }], ajuda: 'Comece em homologação. Produção só com o aval do contador: a nota passa a ter validade fiscal.' },
+      { chave: 'token', rotulo: 'Token da API', tipo: 'segredo', obrigatorio: true, secreto: true, ajuda: 'Painel da Focus NFe › Minha conta › Tokens. O token de homologação é diferente do de produção.' },
+      { chave: 'emitirAutomatico', rotulo: 'Emitir NFC-e ao finalizar a venda do PDV', tipo: 'selecao', obrigatorio: false, secreto: false, avancado: true, opcoes: [{ valor: 'NAO', rotulo: 'Não (só manual, na tela Fiscal)' }, { valor: 'SIM', rotulo: 'Sim, automaticamente' }] },
     ],
   },
   {

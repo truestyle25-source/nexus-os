@@ -18,7 +18,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
-import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
+import { ErroDeNegocio, FuncionalidadeNaoConfigurada, NaoEncontrado } from '../../lib/erros.js';
 import { enviarObjeto, montaChave, removerObjeto, storageConfigurado } from '../../lib/storage.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { VALIDADE_LINK_FICHA_S, chavesDaFoto, formatoPeloConteudo, linksDasFotos, processarFoto, validarArquivoFoto } from './produto-foto.js';
@@ -49,7 +49,7 @@ export async function produtoFotoRoutes(app: FastifyInstance): Promise<void> {
     const d = z.object({ arquivo: z.object({ nome: z.string().trim().min(1).max(200), base64: z.string().min(1) }), ia: z.boolean().optional() }).parse(req.body);
     const produto = await prisma.produto.findFirst({ where: { id, empresaId }, select: { id: true, imagemChave: true } });
     if (!produto) throw NaoEncontrado('Produto não encontrado nesta empresa.');
-    if (!storageConfigurado()) throw new ErroDeNegocio('Armazenamento de arquivos não configurado. Use um link de imagem por enquanto.', 503);
+    if (!storageConfigurado()) throw new FuncionalidadeNaoConfigurada('Armazenamento de arquivos não configurado. Use um link de imagem por enquanto.');
 
     const corpo = Buffer.from(d.arquivo.base64, 'base64');
     const formato = validarArquivoFoto(d.arquivo.nome, corpo);

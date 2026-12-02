@@ -1,3 +1,4 @@
+import { MENSAGEM_SEM_PROVEDOR } from '../../lib/ia-mensagens.js';
 import { consultarIA, extrairJsonTexto } from '../ia/ia.service.js';
 import { chaveDiaSql } from '../radar/radar.regras.js';
 
@@ -383,7 +384,7 @@ export async function sugerirTreinamento(ctx: ContextoCapacitacao): Promise<
   | { ok: false; motivo: string; dadosInsuficientes: boolean }
 > {
   if (!process.env.GEMINI_API_KEY) {
-    return { ok: false, motivo: 'GEMINI_API_KEY não configurada no ambiente.', dadosInsuficientes: false };
+    return { ok: false, motivo: MENSAGEM_SEM_PROVEDOR, dadosInsuficientes: false };
   }
   const contexto = montarContextoIA(ctx);
   const r = await consultarComTentativas(

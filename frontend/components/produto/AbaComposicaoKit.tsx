@@ -24,10 +24,15 @@ const chaveUnidade = (u: { id: string | null; simbolo: string }) => u.id ?? `sim
 const textoQtd = (n: number) => String(n).replace('.', ',');
 const assinatura = (ls: Linha[]) => JSON.stringify(ls.map((l) => [l.produtoId, lerNumero(l.quantidade), l.unidadeChave]));
 
-export default function AbaComposicaoKit({ ficha, catalogos, podeEditar, tipoSalvoKit, aoAtualizar, avisar, aoAlterar }: {
+export default function AbaComposicaoKit({ ficha, catalogos, podeEditar, tipoSalvoKit, aoAtualizar, avisar, aoAlterar, modo = 'kit', podeProduzir = false }: {
   ficha: Ficha; catalogos: Catalogos; podeEditar: boolean; tipoSalvoKit: boolean;
   aoAtualizar: () => Promise<void>; avisar: (m: string, erro?: boolean) => void; aoAlterar: (sujo: boolean) => void;
+  /** Próxima fase · item 8 — `receita`: ficha técnica de produto fabricado (com o botão Produzir). */
+  modo?: 'kit' | 'receita'; podeProduzir?: boolean;
 }) {
+  const receita = modo === 'receita';
+  const [produzindo, setProduzindo] = useState<{ filialId: string; quantidade: string; chave: string } | null>(null);
+  const [enviandoProducao, setEnviandoProducao] = useState(false);
   const id = ficha.produto.id;
   const [dados, setDados] = useState<Kit | null>(null);
   const [linhas, setLinhas] = useState<Linha[]>([]);
@@ -85,7 +90,7 @@ export default function AbaComposicaoKit({ ficha, catalogos, podeEditar, tipoSal
         return { produtoId: l.produtoId, quantidade: lerNumero(l.quantidade)!, unidadeId: u.id };
       }));
       await Promise.all([carregar(), aoAtualizar()]);
-      avisar('Composição do kit salva. O custo do kit foi recalculado; o preço de venda não foi alterado.');
+      avisar(receita ? 'Ficha técnica salva. O custo do produto foi recalculado; o preço de venda não foi alterado.' : 'Composição do kit salva. O custo do kit foi recalculado; o preço de venda não foi alterado.');
     } catch (e) { avisar(mensagemDeErro(e), true); } finally { setSalvando(false); }
   }
 
@@ -117,17 +122,37 @@ export default function AbaComposicaoKit({ ficha, catalogos, podeEditar, tipoSal
     </select>
   );
 
+  async function confirmarProducao() {
+    if (!produzindo) return;
+    const quantidade = lerNumero(produzindo.quantidade);
+    if (!produzindo.filialId) { avisar('Escolha a filial da produção.', true); return; }
+    if (quantidade == null || !(quantidade > 0)) { avisar('Informe uma quantidade maior que zero.', true); return; }
+    setEnviandoProducao(true);
+    try {
+      await kitApi.produzir(id, { filialId: produzindo.filialId, quantidade, idempotencyKey: produzindo.chave });
+      setProduzindo(null);
+      await Promise.all([carregar(), aoAtualizar()]);
+      avisar(`Produção de ${fmtQtd(quantidade)} registrada: ingredientes baixados e produto pronto no estoque.`);
+    } catch (e) { avisar(mensagemDeErro(e), true); } finally { setEnviandoProducao(false); }
+  }
+  const filiaisAtivas = catalogos.filiais.filter((f) => f.status === 'ATIVO');
+  const receitaSalva = original !== '[]';
+
   return (
     <>
       {!tipoSalvoKit && (
-        <Aviso>O tipo Kit ainda não foi salvo. Clique em Salvar no topo da ficha para gravar o tipo; depois monte a composição aqui.</Aviso>
+        <Aviso>{receita
+          ? 'O tipo do produto ainda não foi salvo. Clique em Salvar no topo da ficha; depois monte a ficha técnica aqui.'
+          : 'O tipo Kit ainda não foi salvo. Clique em Salvar no topo da ficha para gravar o tipo; depois monte a composição aqui.'}</Aviso>
       )}
       {inativos > 0 && (
         <Aviso tom="erro">{inativos} componente(s) inativo(s) na composição. Eles continuam registrados (histórico preservado), mas convém substituí-los.</Aviso>
       )}
 
-      <Secao titulo="Itens que compõem este kit"
-        descricao="Produtos e insumos do estoque que formam 1 unidade do kit. Na venda, cada componente é baixado na filial da venda, na unidade de estoque dele."
+      <Secao titulo={receita ? 'Ingredientes da ficha técnica' : 'Itens que compõem este kit'}
+        descricao={receita
+          ? 'Ingredientes que formam 1 unidade deste produto. Na produção, cada ingrediente é baixado na filial escolhida e o produto pronto entra no estoque.'
+          : 'Produtos e insumos do estoque que formam 1 unidade do kit. Na venda, cada componente é baixado na filial da venda, na unidade de estoque dele.'}
         acoes={editavel ? <>
           <Botao onClick={() => setBuscando(true)}>+ Adicionar item</Botao>
           <Botao desabilitado={!sujo || salvando} onClick={() => void carregar()}>Descartar</Botao>
@@ -163,7 +188,7 @@ export default function AbaComposicaoKit({ ficha, catalogos, podeEditar, tipoSal
         {podeVerCusto && (
           <div className={`${estilos.metricas} ${estilos.espaco4}`}>
             <Metrica rotulo="Custo total da composição" valor={custoPronto ? `R$ ${fmtNum(calculo.total)}` : '—'} ajuda={pronto ? `${linhas.length} item(ns)` : 'Carregando…'} />
-            <Metrica rotulo="Custo por unidade do kit" valor={custoPronto ? `R$ ${fmtNum(calculo.total)}` : '—'} ajuda="A composição descreve 1 kit" />
+            <Metrica rotulo={receita ? 'Custo por unidade produzida' : 'Custo por unidade do kit'} valor={custoPronto ? `R$ ${fmtNum(calculo.total)}` : '—'} ajuda={receita ? 'A ficha descreve 1 unidade' : 'A composição descreve 1 kit'} />
             <Metrica rotulo="Preço de venda" valor={`R$ ${fmtNum(preco)}`} ajuda="Não muda com o custo" />
             <Metrica rotulo="Margem bruta" valor={fmtPct(margem == null ? null : Math.round(margem * 100) / 100)} ajuda="(preço − custo) ÷ preço" />
           </div>
@@ -171,18 +196,29 @@ export default function AbaComposicaoKit({ ficha, catalogos, podeEditar, tipoSal
         {sujo && <div className={estilos.espaco3}><Aviso>Há alterações na composição ainda não salvas.</Aviso></div>}
       </Secao>
 
-      <Secao titulo="Disponibilidade por filial" descricao="Quantos kits os saldos atuais dos componentes permitem vender em cada filial. Componentes sem controle de estoque ou com estoque negativo liberado não limitam.">
+      {receita && (
+        <Secao titulo="Produção" descricao="Registra uma produção: baixa os ingredientes na filial escolhida e adiciona o produto pronto ao estoque dela. A venda depois desconta só o produto pronto."
+          acoes={podeProduzir ? <Botao primario desabilitado={!receitaSalva || sujo || carregando} titulo={!receitaSalva ? 'Salve a ficha técnica antes de produzir' : sujo ? 'Salve as alterações antes de produzir' : undefined}
+            onClick={() => setProduzindo({ filialId: filiaisAtivas.length === 1 ? filiaisAtivas[0].id : '', quantidade: '1', chave: crypto.randomUUID() })}>Produzir</Botao> : undefined}>
+          {!podeProduzir && <Aviso>Para produzir é preciso a permissão de lançar movimentos de estoque.</Aviso>}
+          {podeProduzir && !receitaSalva && !carregando && <Aviso>Monte e salve a ficha técnica acima para liberar a produção.</Aviso>}
+        </Secao>
+      )}
+
+      <Secao titulo="Disponibilidade por filial" descricao={receita
+        ? 'Quantas unidades os saldos atuais dos ingredientes permitem produzir em cada filial. Ingredientes sem controle de estoque ou com estoque negativo liberado não limitam.'
+        : 'Quantos kits os saldos atuais dos componentes permitem vender em cada filial. Componentes sem controle de estoque ou com estoque negativo liberado não limitam.'}>
         <Tabela
           linhas={dados?.disponibilidade ?? []} carregando={carregando} chave={(d) => d.filialId} vazio="Nenhuma filial ativa."
           colunas={[
             { chave: 'filial', titulo: 'Filial', render: (d) => d.filial },
-            { chave: 'kits', titulo: 'Kits possíveis', num: true, render: (d) => (d.kitsPossiveis == null ? 'Sem limite' : fmtQtd(d.kitsPossiveis)) },
-            { chave: 'lim', titulo: 'Componente que limita', render: (d) => d.limitante ?? '—' },
+            { chave: 'kits', titulo: receita ? 'Unidades possíveis' : 'Kits possíveis', num: true, render: (d) => (d.kitsPossiveis == null ? 'Sem limite' : fmtQtd(d.kitsPossiveis)) },
+            { chave: 'lim', titulo: receita ? 'Ingrediente que limita' : 'Componente que limita', render: (d) => d.limitante ?? '—' },
           ]}
         />
       </Secao>
 
-      <Secao titulo="Vendas e consumo dos componentes" descricao="Kits vendidos (vendas finalizadas) e consumo líquido de cada componente pelas vendas do kit, já descontados os estornos.">
+      {!receita && <Secao titulo="Vendas e consumo dos componentes" descricao="Kits vendidos (vendas finalizadas) e consumo líquido de cada componente pelas vendas do kit, já descontados os estornos.">
         <div className={estilos.metricas}>
           <Metrica rotulo="Kits vendidos" valor={pronto ? fmtQtd(dados!.vendas.kitsVendidos) : '—'} ajuda={pronto ? `${dados!.vendas.itensVendidos} item(ns) de venda` : 'Carregando…'} />
           <Metrica rotulo="Receita" valor={pronto ? `R$ ${fmtNum(dados!.vendas.receita)}` : '—'} />
@@ -196,7 +232,21 @@ export default function AbaComposicaoKit({ ficha, catalogos, podeEditar, tipoSal
             ]}
           />
         </div>
-      </Secao>
+      </Secao>}
+
+      {produzindo && (
+        <Modal titulo={`Produzir – ${ficha.produto.nome}`} aoFechar={() => { if (!enviandoProducao) setProduzindo(null); }}
+          acoes={<>
+            <Botao desabilitado={enviandoProducao} onClick={() => setProduzindo(null)}>Cancelar</Botao>
+            <Botao primario desabilitado={enviandoProducao} onClick={() => void confirmarProducao()}>{enviandoProducao ? 'Registrando…' : 'Confirmar produção'}</Botao>
+          </>}>
+          <Grade>
+            <CampoSelecao rotulo="Filial" valor={produzindo.filialId} vazio="Selecione a filial" onChange={(v) => setProduzindo({ ...produzindo, filialId: v })}
+              opcoes={filiaisAtivas.map((f) => ({ valor: f.id, texto: f.nome }))} />
+            <CampoTexto rotulo={`Quantidade (${ficha.produto.unidade ?? 'UN'})`} valor={produzindo.quantidade} onChange={(v) => setProduzindo({ ...produzindo, quantidade: v })} />
+          </Grade>
+        </Modal>
+      )}
 
       {buscando && <BuscaComponentes kitId={id} catalogos={catalogos} jaNaComposicao={new Set(linhas.map((l) => l.produtoId))} podeVerCusto={podeVerCusto} aoEscolher={adicionar} aoFechar={() => setBuscando(false)} />}
     </>

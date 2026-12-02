@@ -145,6 +145,7 @@ async function main() {
   await venda(empresa2.id, filial2.id, cliB.id, 5555, 'FINALIZADA', dia(-1));
 
   const periodo = { periodoInicio: dia(-6), periodoFim: dia(0) };
+  const ontemNoMesCorrente = dia(-1).slice(0, 7) === dia(0).slice(0, 7);
   try {
     console.log('\n1. /dashboard/serie: totais conferidos contra o banco');
     const serie = await app.inject({ method: 'GET', url: '/dashboard/serie', headers: H, query: periodo });
@@ -210,7 +211,9 @@ async function main() {
     // As duas FINALIZADAS de ontem + a antiga de 40 dias (também no mês, se o
     // mês tiver mais de 40 dias) entram; a ABERTA nunca entra.
     ok('faturamento do mes exclui a venda ABERTA', st.faturamentoMes < 999, `f=${st.faturamentoMes}`);
-    ok('faturamento do mes inclui as finalizadas', st.faturamentoMes >= 350, `f=${st.faturamentoMes}`);
+    // No dia 1º, "ontem" é do mês anterior: as vendas de ontem não podem entrar no mês corrente.
+    if (ontemNoMesCorrente) ok('faturamento do mes inclui as finalizadas', st.faturamentoMes >= 350, `f=${st.faturamentoMes}`);
+    else ok('dia 1º: vendas de ontem ficam fora do mes corrente', st.faturamentoMes === 0, `f=${st.faturamentoMes}`);
     ok('vendas hoje = 0 (as vendas sao de ontem)', st.vendasHoje === 0, `hoje=${st.vendasHoje}`);
     ok('produtosAtivos = 0 (nenhum produto criado)', st.produtosAtivos === 0, `p=${st.produtosAtivos}`);
     ok('usuariosAtivos conta a empresa', st.usuariosAtivos >= 1, `u=${st.usuariosAtivos}`);
@@ -257,7 +260,7 @@ async function main() {
     const st2 = await app.inject({ method: 'GET', url: '/dashboard/stats', headers: H2 });
     // A empresa B tem exatamente uma venda FINALIZADA (5555). Se a rota somasse
     // as vendas da empresa A, o número seria 5555 + 350 + 7777.
-    ok('stats da empresa B soma SO a venda dela', st2.json().faturamentoMes === 5555,
+    ok('stats da empresa B soma SO a venda dela', st2.json().faturamentoMes === (ontemNoMesCorrente ? 5555 : 0),
       `f=${st2.json().faturamentoMes}`);
     ok('empresa B nao ve as metas da empresa A',
       !(await app.inject({ method: 'GET', url: '/metas', headers: H2 })).json().metas.some((m: any) => m.periodo === mesCorr));

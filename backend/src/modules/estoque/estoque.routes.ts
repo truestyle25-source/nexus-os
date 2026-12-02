@@ -7,7 +7,7 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { filialDoUsuario, exigirFilialPermitida, filtroDeFilial, GESTAO_ESTOQUE } from '../../lib/escopo-filial.js';
-import { aplicarMovimento, transferirEstoque } from './estoque.service.js';
+import { aplicarMovimento, transferirEstoque, receberTransferencia, cancelarTransferencia } from './estoque.service.js';
 import { calcularGiroPorProduto, gerarSnapshotDoDia } from './estoque-indicadores.service.js';
 
 const origemMovimento = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO', 'PDV', 'PONTO', 'INTEGRACAO', 'IA']);
@@ -242,12 +242,100 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
         entidade: 'Estoque',
         entidadeId: result.movOrigem.id,
         valorAnterior: { quantidadeOrigem: result.qtdOrigemAntes },
-        valorNovo: { quantidadeOrigem: result.qtdOrigemDepois, transferido: data.quantidade },
+        valorNovo: { quantidadeOrigem: result.qtdOrigemDepois, enviado: data.quantidade, status: 'ENVIADA' },
         origem: data.origem,
         ip: req.ip,
-        contexto: `Transferência ${data.quantidade} un. ${data.filialOrigemId} -> ${data.filialDestinoId} (${result.documento})`,
+        contexto: `Transferência enviada ${data.quantidade} un. ${data.filialOrigemId} -> ${data.filialDestinoId} (${result.documento}); entra no destino quando for recebida`,
       });
 
+      return result;
+    },
+  );
+
+  // Fase 4 · 7.4 — transferências em trânsito e o recebimento pelo destino.
+  app.get(
+    '/estoque/transferencias',
+    { preHandler: [app.authenticate, await permissaoMiddleware('estoque', 'visualizar')] },
+    async (req: FastifyRequest) => {
+      const q = z.object({
+        status: z.enum(['ENVIADA', 'RECEBIDA', 'CANCELADA']).optional(),
+        limite: z.coerce.number().int().min(1).max(200).default(50),
+      }).parse(req.query);
+      const limite = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE);
+      const lista = await prisma.transferenciaEstoque.findMany({
+        where: {
+          empresaId: req.user.empresaId,
+          ...(q.status ? { status: q.status } : {}),
+          ...(limite ? { OR: [{ filialOrigemId: limite }, { filialDestinoId: limite }] } : {}),
+        },
+        orderBy: { enviadoEm: 'desc' },
+        take: q.limite,
+      });
+      const [produtos, filiais] = await Promise.all([
+        prisma.produto.findMany({ where: { empresaId: req.user.empresaId, id: { in: [...new Set(lista.map((t) => t.produtoId))] } }, select: { id: true, nome: true, sku: true, unidade: true } }),
+        prisma.filial.findMany({ where: { empresaId: req.user.empresaId }, select: { id: true, nome: true } }),
+      ]);
+      const produtoPorId = new Map(produtos.map((p) => [p.id, p]));
+      const nomeFilial = new Map(filiais.map((f) => [f.id, f.nome]));
+      return {
+        transferencias: lista.map((t) => ({
+          ...t,
+          quantidade: Number(t.quantidade),
+          quantidadeRecebida: t.quantidadeRecebida === null ? null : Number(t.quantidadeRecebida),
+          produto: produtoPorId.get(t.produtoId) ?? null,
+          filialOrigemNome: nomeFilial.get(t.filialOrigemId) ?? null,
+          filialDestinoNome: nomeFilial.get(t.filialDestinoId) ?? null,
+          // O usuário limitado só recebe na própria filial e só cancela o que a própria filial enviou.
+          podeReceber: t.status === 'ENVIADA' && (!limite || limite === t.filialDestinoId),
+          podeCancelar: t.status === 'ENVIADA' && (!limite || limite === t.filialOrigemId),
+        })),
+      };
+    },
+  );
+
+  app.post(
+    '/estoque/transferencias/:id/receber',
+    { preHandler: [app.authenticate, await permissaoMiddleware('estoque', 'criar')] },
+    async (req: FastifyRequest) => {
+      const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
+      const data = z.object({
+        quantidadeRecebida: z.number().finite().min(0).refine((n) => Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-8, 'Use no máximo 3 casas decimais.'),
+        observacao: z.string().max(300).optional(),
+      }).parse(req.body);
+      const limiteFilial = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE);
+      const result = await prisma.$transaction((tx: Prisma.TransactionClient) => receberTransferencia(tx, {
+        empresaId: req.user.empresaId, transferenciaId: id, quantidadeRecebida: data.quantidadeRecebida,
+        observacao: data.observacao, usuarioId: req.user.id, origem: 'MANUAL', limiteFilial,
+      }));
+      await registrarAuditoria({
+        usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'Estoque',
+        entidadeId: result.movDestino.id,
+        valorAnterior: { status: 'ENVIADA' },
+        valorNovo: { status: 'RECEBIDA', recebido: data.quantidadeRecebida, divergencia: result.divergencia },
+        origem: 'MANUAL', ip: req.ip,
+        contexto: `Transferência recebida (${result.transferencia.documento})${result.divergencia > 0 ? `, faltaram ${result.divergencia}` : ''}`,
+      });
+      return result;
+    },
+  );
+
+  app.post(
+    '/estoque/transferencias/:id/cancelar',
+    { preHandler: [app.authenticate, await permissaoMiddleware('estoque', 'criar')] },
+    async (req: FastifyRequest) => {
+      const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
+      const data = z.object({ motivo: z.string().max(300).optional() }).parse(req.body ?? {});
+      const limiteFilial = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE);
+      const result = await prisma.$transaction((tx: Prisma.TransactionClient) => cancelarTransferencia(tx, {
+        empresaId: req.user.empresaId, transferenciaId: id, usuarioId: req.user.id, origem: 'MANUAL', limiteFilial, motivo: data.motivo,
+      }));
+      await registrarAuditoria({
+        usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'Estoque',
+        entidadeId: result.movimentacao.id,
+        valorAnterior: { status: 'ENVIADA' }, valorNovo: { status: 'CANCELADA' },
+        origem: 'MANUAL', ip: req.ip,
+        contexto: `Envio de transferência cancelado; quantidade devolvida à origem (${result.transferencia.documento})`,
+      });
       return result;
     },
   );

@@ -23,10 +23,12 @@ const ABAS: Array<[Aba, string]> = [
   ['kit', 'Composição do Kit'],
   ['movimento', 'Movimento'], ['pdv', 'PDV'], ['filial', 'Filial'], ['premiacao', 'Premiação'], ['integracoes', 'Integrações'],
 ];
+/** Tipos produzidos a partir de ficha técnica (produção baixa ingredientes e lança o produto pronto). */
+const TIPOS_COM_RECEITA = ['FABRICADO', 'PRODUTO_ACABADO', 'FABRICA'];
 /** Abas cujos campos vão no "Salvar" principal (as outras salvam por conta própria). */
 const CAMPOS_POR_ABA: Partial<Record<Aba, string[]>> = {
   dados: ['nome', 'sku', 'referencia', 'descricaoResumida', 'fabricante', 'marca', 'codigoExterno', 'tipoProdutoId', 'categoriaId', 'unidade', 'unidadeBaseId', 'unidadeCompraId', 'unidadeVendaId', 'unidadeTributavelId', 'centroCustoVenda', 'centroCustoContabil', 'descricao', 'quantidadeEmbalagem', 'diasValidade', 'embalagem', 'controlaBalanca', 'produtoGlp'],
-  precos: ['custo', 'precoCompra', 'precoVenda', 'precoTabelaA', 'precoTabelaB', 'precoTabelaC', 'descontoMaximoPercentual', 'despesasPercentual', 'fornecedorId', 'politicaCusto', 'precoPromocional', 'promocaoInicio', 'promocaoFim', 'promocaoLimite'],
+  precos: ['custo', 'precoCompra', 'precoVenda', 'precoTabelaA', 'precoTabelaB', 'precoTabelaC', 'descontoMaximoPercentual', 'despesasPercentual', 'fornecedorId', 'politicaCusto', 'precoPromocional', 'promocaoInicio', 'promocaoFim', 'promocaoLimite', 'clubeSomaPromocao', 'mostrarNoClube'],
   estoque: ['estoqueMinimo', 'estoqueMaximo', 'estoqueSeguranca', 'estoqueIdeal', 'pontoPedido', 'densidade', 'pesoEmbalagem', 'controlaEstoque', 'permiteEstoqueNegativo', 'permiteTransferenciaNegativa', 'controlaLote', 'controlaValidade', 'local', 'vendaFracionada'],
   pdv: ['disponivelPdv', 'posicaoPdv', 'imagem', 'enviaCozinha', 'imprimeFichaExpedicao'],
   premiacao: ['comissaoPercentual', 'premiacaoPercentual', 'premiacaoInicio', 'premiacaoFim', 'premiacaoRegra'],
@@ -78,9 +80,12 @@ export default function FichaProdutoPage() {
   const sujo = Object.keys(alteracoes).length > 0;
   const qualquerSujo = sujo || sujoTributos || sujoFilial || sujoKit;
   // Aba Composição do Kit: aparece quando o tipo escolhido (mesmo antes de salvar) é Kit.
-  const tipoNoFormularioEhKit = !!form && catalogos?.tipos.find((t) => t.id === form.tipoProdutoId)?.codigo === CODIGO_TIPO_KIT;
-  const tipoSalvoEhKit = ficha?.produto.tipoProduto?.codigo === CODIGO_TIPO_KIT;
-  const abasVisiveis = ABAS.filter(([k]) => k !== 'kit' || tipoNoFormularioEhKit);
+  const codigoTipoForm = form ? catalogos?.tipos.find((t) => t.id === form.tipoProdutoId)?.codigo : undefined;
+  // Próxima fase · item 8 — produto fabricado também tem aba (Ficha técnica), com o botão Produzir.
+  const tipoNoFormularioEhReceita = !!codigoTipoForm && TIPOS_COM_RECEITA.includes(codigoTipoForm);
+  const tipoNoFormularioEhKit = codigoTipoForm === CODIGO_TIPO_KIT || tipoNoFormularioEhReceita;
+  const tipoSalvoEhKit = ficha?.produto.tipoProduto?.codigo === CODIGO_TIPO_KIT || (tipoNoFormularioEhReceita && TIPOS_COM_RECEITA.includes(ficha?.produto.tipoProduto?.codigo ?? ''));
+  const abasVisiveis = ABAS.filter(([k]) => k !== 'kit' || tipoNoFormularioEhKit).map(([k, t]) => [k, k === 'kit' && tipoNoFormularioEhReceita ? 'Ficha técnica' : t] as [Aba, string]);
   useEffect(() => { if (aba === 'kit' && !tipoNoFormularioEhKit) setAba('dados'); }, [aba, tipoNoFormularioEhKit]);
   const abasSujas = useMemo(() => new Set((Object.entries(CAMPOS_POR_ABA) as Array<[Aba, string[]]>).filter(([, campos]) => campos.some((c) => c in alteracoes)).map(([a]) => a)), [alteracoes]);
   if (sujoTributos) abasSujas.add('tributos');
@@ -176,7 +181,7 @@ export default function FichaProdutoPage() {
         {aba === 'tributos' && <AbaTributos ficha={ficha} podeEditar={podeEditar} aoSalvar={atualizarTudo} avisar={avisar} aoAlterar={setSujoTributos} />}
         {aba === 'codigos' && <AbaCodigos ficha={ficha} podeEditar={podeEditar} aoAtualizar={atualizarTudo} avisar={avisar} />}
         {aba === 'estoque' && <AbaEstoque form={form} set={set} ficha={ficha} catalogos={catalogos} podeEditar={podeEditar} podeMovimentar={pode('estoque', 'criar')} aoAtualizar={atualizarTudo} avisar={avisar} />}
-        {aba === 'kit' && tipoNoFormularioEhKit && <AbaComposicaoKit ficha={ficha} catalogos={catalogos} podeEditar={podeEditar} tipoSalvoKit={tipoSalvoEhKit} aoAtualizar={atualizarTudo} avisar={avisar} aoAlterar={setSujoKit} />}
+        {aba === 'kit' && tipoNoFormularioEhKit && <AbaComposicaoKit key={tipoNoFormularioEhReceita ? 'receita' : 'kit'} ficha={ficha} catalogos={catalogos} podeEditar={podeEditar} tipoSalvoKit={tipoSalvoEhKit} aoAtualizar={atualizarTudo} avisar={avisar} aoAlterar={setSujoKit} modo={tipoNoFormularioEhReceita ? 'receita' : 'kit'} podeProduzir={pode('estoque', 'criar')} />}
         {aba === 'movimento' && <AbaMovimento ficha={ficha} catalogos={catalogos} podeVerEstoque={pode('estoque', 'visualizar')} avisar={avisar} />}
         {aba === 'pdv' && <AbaPdv form={form} set={set} podeEditar={podeEditar} catalogos={catalogos} ficha={ficha} onFotoMudou={atualizar} />}
         {aba === 'filial' && <AbaFilial ficha={ficha} podeEditar={podeEditar} aoAtualizar={atualizarTudo} avisar={avisar} aoAlterar={setSujoFilial} />}

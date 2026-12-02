@@ -18,6 +18,18 @@ export class ErroDeNegocio extends Error {
   }
 }
 
+/**
+ * Plano 7.1 — funcionalidade que depende de configuração ainda não feita (PIX, cartão, fiscal,
+ * IA, armazenamento, Shopee…). Responde 503 com a mensagem, mas vai para o log como AVISO:
+ * não é defeito do servidor e não deve disparar alerta de erro.
+ */
+export class FuncionalidadeNaoConfigurada extends ErroDeNegocio {
+  constructor(message: string) {
+    super(message, 503);
+    this.name = 'FuncionalidadeNaoConfigurada';
+  }
+}
+
 export const NaoEncontrado = (mensagem: string): ErroDeNegocio => new ErroDeNegocio(mensagem, 404);
 export const Conflito = (mensagem: string): ErroDeNegocio => new ErroDeNegocio(mensagem, 409);
 export const NaoAutorizado = (mensagem: string): ErroDeNegocio => new ErroDeNegocio(mensagem, 403);

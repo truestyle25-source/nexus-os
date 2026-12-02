@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { ErroDeNegocio } from './erros.js';
+import { ErroDeNegocio, FuncionalidadeNaoConfigurada } from './erros.js';
 
 /**
  * P2 — regra ÚNICA "erro → resposta pública" (Seção 45).
@@ -22,11 +22,14 @@ import { ErroDeNegocio } from './erros.js';
  *  - 'cliente'    : recusa definitiva (4xx) — repetir igual dá o mesmo resultado.
  *  - 'sobrecarga' : passageiro — tentar de novo pode dar certo.
  *  - 'interno'    : 5xx — falha do servidor; nunca é desfecho definitivo da operação.
+ *  - 'indisponivel': 503 de FuncionalidadeNaoConfigurada — funcionalidade não configurada (PIX, cartão, fiscal,
+ *                    IA sem provedor). Não é defeito: vai para o log como aviso (plano 7.1). Para a
+ *                    idempotência vale como 'interno' (não é desfecho definitivo da operação).
  */
 export interface RespostaDeErro {
   status: number;
   corpo: Record<string, unknown>;
-  tipo: 'cliente' | 'sobrecarga' | 'interno';
+  tipo: 'cliente' | 'sobrecarga' | 'interno' | 'indisponivel';
   headers?: Record<string, string>;
 }
 
@@ -39,7 +42,7 @@ export function classificarErro(error: unknown, referencia?: string): RespostaDe
     return { status: 400, tipo: 'cliente', corpo: { error: 'Dados inválidos.', detalhes: e.issues } };
   }
   if (error instanceof ErroDeNegocio) {
-    return { status: error.status, tipo: error.status < 500 ? 'cliente' : 'interno', corpo: { error: error.message } };
+    return { status: error.status, tipo: error.status < 500 ? 'cliente' : error instanceof FuncionalidadeNaoConfigurada ? 'indisponivel' : 'interno', corpo: { error: error.message } };
   }
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2002') return { status: 409, tipo: 'cliente', corpo: { error: 'Registro duplicado.' } };

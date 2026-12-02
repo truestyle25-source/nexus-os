@@ -56,8 +56,10 @@ export function cupomDaVenda(venda: any, filialNome: string, operador: string): 
  */
 export function renderCupom(c: any, brlFn: (v: number) => string, rotuloForma: Record<string, string>): string {
   const linhas: string[] = [];
+  const nfce = c.fiscal && c.fiscal.chave ? c.fiscal : null;
   linhas.push('========== NEXUS OS ==========');
-  linhas.push('      CUPOM NÃO FISCAL');
+  // Próxima fase · item 6 — com NFC-e autorizada, o comprovante traz a chave e o protocolo (abaixo).
+  linhas.push(nfce ? '    COMPROVANTE DA VENDA' : '      CUPOM NÃO FISCAL');
   if (c.filialNome) linhas.push(`Filial: ${c.filialNome}`);
   linhas.push(`Data: ${new Date(c.criadoEm).toLocaleString('pt-BR')}`);
   // O operador chega aqui como NOME (`caixa.usuario.nome`). O corte é por
@@ -76,6 +78,16 @@ export function renderCupom(c: any, brlFn: (v: number) => string, rotuloForma: R
   const nParcelas = Number(c.parcelas) || 1;
   linhas.push(`Pagamento: ${forma}${c.forma === 'CARTAO_CREDITO' && nParcelas > 1 ? ` ${nParcelas}x de ${brlFn(Number(c.total) / nParcelas)}` : ''}`);
   if (c.troco > 0) linhas.push(`Troco: ${brlFn(c.troco)}`);
+  if (nfce) {
+    linhas.push('------------------------------');
+    linhas.push(`NFC-e nº ${nfce.numero ?? '-'}  Série ${nfce.serie ?? '-'}`);
+    if (nfce.ambiente === 'HOMOLOGACAO') linhas.push('EMITIDA EM HOMOLOGAÇÃO - SEM VALOR FISCAL');
+    linhas.push('Chave de acesso:');
+    const chave = String(nfce.chave).replace(/\D/g, '');
+    for (let i = 0; i < chave.length; i += 24) linhas.push(chave.slice(i, i + 24).replace(/(\d{4})(?=\d)/g, '$1 '));
+    if (nfce.protocolo) linhas.push(`Protocolo: ${nfce.protocolo}`);
+    if (nfce.urlConsulta) linhas.push(`Consulte pela chave em: ${nfce.urlConsulta}`);
+  }
   linhas.push('------------------------------');
   linhas.push('     Obrigado pela preferência!');
   return linhas.join('\n');

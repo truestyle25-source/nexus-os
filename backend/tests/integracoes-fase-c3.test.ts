@@ -10,7 +10,11 @@
  *  - 4 importações simultâneas do mesmo pedido → 1 venda e 1 baixa;
  *  - SKU de outra empresa nunca casa; rota sem conexão 409; loja real sem WooCommerce → erro claro.
  */
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
+import { syncBuiltinESMExports } from 'node:module';
+import { EventEmitter } from 'node:events';
+import dnsPromises from 'node:dns/promises';
+import https from 'node:https';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import jwt from '@fastify/jwt';
@@ -149,13 +153,41 @@ test('Fase C3 — pedidos WooCommerce em Vendas', { skip: !BANCO_DE_TESTE && 'ex
       assert.equal(r.acao, 'semVinculoProduto');
     });
 
-    await t.test('rota: sem conexão 409; loja real sem WooCommerce → erro claro', async () => {
+    await t.test('rota: sem conexão 409; loja sem WooCommerce ou fora do ar → erro claro', async () => {
+      // Sem internet: o DNS e a loja são simulados aqui. O caminho do sistema (destino-seguro →
+      // conexão fixada no IP) é o mesmo; só a rede é trocada.
+      const HOST = 'loja-sem-woo.example.com';
+      let resposta: 'html404' | 'semRede' = 'html404';
+      let conexoes = 0;
+      const lookupOriginal = dnsPromises.lookup;
+      const requestOriginal = https.request;
+      mock.method(dnsPromises, 'lookup', (async (h: string, o?: any) => (h === HOST ? [{ address: '93.184.215.14', family: 4 }] : (lookupOriginal as any)(h, o))) as any);
+      mock.method(https, 'request', ((o: any, cb?: any) => {
+        if (o?.servername !== HOST) return (requestOriginal as any)(o, cb);
+        conexoes++;
+        assert.equal(o.host, '93.184.215.14', 'conecta no IP já validado');
+        const req = Object.assign(new EventEmitter(), { destroy: (e?: Error) => { if (e) req.emit('error', e); } , end: () => {
+          setImmediate(() => {
+            if (resposta === 'semRede') { req.emit('error', Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })); return; }
+            const res = Object.assign(new EventEmitter(), { statusCode: 404, headers: { 'content-type': 'text/html' } });
+            cb(res); res.emit('data', Buffer.from('<html><body>Página não encontrada</body></html>')); res.emit('end');
+          });
+        } });
+        return req;
+      }) as any);
+      syncBuiltinESMExports();
+      t.after(() => { mock.restoreAll(); syncBuiltinESMExports(); });
+
       assert.equal((await call('POST', '/integracoes/central/woocommerce/pedidos/importar', H, { filialId: A.filial.id })).s, 409);
-      await prisma.integracaoExterno.create({ data: { empresaId: A.empresa.id, tipo: 'WOOCOMMERCE', nome: 'WooCommerce', status: 'CONECTADO', conectadoEm: conexao, config: { urlLoja: 'https://example.com' }, credenciais: encryptSecret(JSON.stringify({ consumerKey: 'ck_falso', consumerSecret: 'cs_falso' })) } });
+      await prisma.integracaoExterno.create({ data: { empresaId: A.empresa.id, tipo: 'WOOCOMMERCE', nome: 'WooCommerce', status: 'CONECTADO', conectadoEm: conexao, config: { urlLoja: `https://${HOST}` }, credenciais: encryptSecret(JSON.stringify({ consumerKey: 'ck_falso', consumerSecret: 'cs_falso' })) } });
       assert.equal((await call('POST', '/integracoes/central/woocommerce/pedidos/importar', H, { filialId: B.filial.id })).s, 404, 'filial de outra empresa');
       const r = await call('POST', '/integracoes/central/woocommerce/pedidos/importar', H, { filialId: A.filial.id });
-      console.log('[c3 loja real]', r.s, r.b.error);
-      assert.equal(r.s, 502);
+      assert.equal(r.s, 502, r.raw); assert.match(r.b.error, /HTTP 404/);
+      resposta = 'semRede';
+      const r2 = await call('POST', '/integracoes/central/woocommerce/pedidos/importar', H, { filialId: A.filial.id });
+      assert.equal(r2.s, 502, r2.raw); assert.match(r2.b.error, /Sem comunicação/);
+      assert.equal(conexoes, 2);
+      mock.restoreAll(); syncBuiltinESMExports();
     });
   } finally {
     await app.close();

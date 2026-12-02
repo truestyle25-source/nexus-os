@@ -10,7 +10,7 @@ import { prisma } from '../src/lib/prisma.js';
 import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { classificarErro } from '../src/lib/resposta-erro.js';
-import { ErroDeNegocio } from '../src/lib/erros.js';
+import { ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../src/lib/erros.js';
 import { ConcorrenciaEsgotada } from '../src/lib/retry-concorrencia.js';
 
 // P2 — idempotência e vazamento de erros. O desfecho gravado na chave é a
@@ -26,6 +26,8 @@ test('P2: classificarErro separa recusa definitiva de falha interna e nunca exp�
   assert.deepEqual(classificarErro(new ErroDeNegocio('Estoque insuficiente', 422)), { status: 422, tipo: 'cliente', corpo: { error: 'Estoque insuficiente' } });
   assert.equal(classificarErro(new ConcorrenciaEsgotada()).tipo, 'interno');
   assert.equal(classificarErro(new ConcorrenciaEsgotada()).status, 503);
+  // Plano 7.1 — "não configurado" é 503 de aviso, não erro interno; a concorrência continua interna.
+  assert.deepEqual(classificarErro(new FuncionalidadeNaoConfigurada('PIX indisponível')), { status: 503, tipo: 'indisponivel', corpo: { error: 'PIX indisponível' } });
   const p2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint failed on /home/x/a.ts:1', { code: 'P2002', clientVersion: '5.22.0' });
   assert.deepEqual(classificarErro(p2002), { status: 409, tipo: 'cliente', corpo: { error: 'Registro duplicado.' } });
   const p2028 = new Prisma.PrismaClientKnownRequestError('Transaction API error: Unable to start a transaction in the given time.', { code: 'P2028', clientVersion: '5.22.0' });

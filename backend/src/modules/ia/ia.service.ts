@@ -14,6 +14,7 @@
  * observável do /ia/perguntar é o mesmo; o que mudou é que a chamada deixou de
  * estar presa na rota.
  */
+import { MENSAGEM_SEM_PROVEDOR } from '../../lib/ia-mensagens.js';
 
 /** Instrução que o NEXUS usa em todas as conversas (voz + texto). */
 const PAPEL_NEXUS = [
@@ -61,7 +62,7 @@ export async function consultarIA(
 ): Promise<ResultadoIA> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return { ok: false, motivo: 'GEMINI_API_KEY não configurada no ambiente.' };
+    return { ok: false, motivo: MENSAGEM_SEM_PROVEDOR };
   }
 
   // Modelo vem SEMPRE do .env (GEMINI_MODEL) — nunca fixo no código.

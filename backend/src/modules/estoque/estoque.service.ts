@@ -197,12 +197,13 @@ export interface TransferenciaInput {
 }
 
 /**
- * Transferência real entre filiais (Seção 9). Gera duas linhas de
- * EstoqueMovimentacao (tipo TRANSFERENCIA) ligadas pelo mesmo `documento`,
- * uma com o efeito na origem (delta negativo, filialId = origem,
- * filialDestinoId = destino) e outra no destino (delta positivo,
- * filialId = destino, filialDestinoId = origem — para achar a outra ponta
- * a partir de qualquer uma das duas linhas).
+ * Transferência entre filiais (Seção 9), em 2 passos desde a Fase 4 · 7.4:
+ * 1. ENVIAR (esta função): a quantidade sai da origem na hora e fica "em trânsito" numa
+ *    TransferenciaEstoque ENVIADA. Grava a linha de EstoqueMovimentacao da origem
+ *    (delta negativo, filialDestinoId = destino).
+ * 2. RECEBER (`receberTransferencia`): alguém da filial de destino confere a quantidade e
+ *    só então ela entra no destino, com a linha de movimentação do destino (mesmo `documento`).
+ * Ou CANCELAR (`cancelarTransferencia`) enquanto está em trânsito: a quantidade volta para a origem.
  */
 export async function transferirEstoque(tx: Tx, input: TransferenciaInput) {
   if (input.filialOrigemId === input.filialDestinoId) {
@@ -216,11 +217,8 @@ export async function transferirEstoque(tx: Tx, input: TransferenciaInput) {
   ]);
   if (!origem || !destino) throw NaoEncontrado('Filial de origem ou destino inválida para esta empresa.');
 
-  // P1 — origem e destino travados juntos, na ordem fixa (filialId, produtoId).
-  await travarEstoquesEmOrdem(tx, [
-    { filialId: input.filialOrigemId, produtoId: input.produtoId },
-    { filialId: input.filialDestinoId, produtoId: input.produtoId },
-  ]);
+  // P1 — trava a linha da origem (a do destino só é tocada no recebimento).
+  await travarEstoquesEmOrdem(tx, [{ filialId: input.filialOrigemId, produtoId: input.produtoId }]);
   const estoqueOrigem = await tx.estoque.findUnique({ where: { filialId_produtoId: { filialId: input.filialOrigemId, produtoId: input.produtoId } } });
   const qtdOrigemAtual = Number(estoqueOrigem?.quantidade ?? 0);
   const negativoAutorizado = produto.permiteTransferenciaNegativa === true && input.autorizadoNegativo === true;
@@ -236,64 +234,156 @@ export async function transferirEstoque(tx: Tx, input: TransferenciaInput) {
   });
   if (decremento.count !== 1) throw Conflito('Estoque de origem foi alterado por outra operação. Tente novamente.');
 
-  const estoqueDestinoAtual = await tx.estoque.findUnique({ where: { filialId_produtoId: { filialId: input.filialDestinoId, produtoId: input.produtoId } } });
-  const qtdDestinoAntes = Number(estoqueDestinoAtual?.quantidade ?? 0);
-  let estoqueDestinoId: string;
-  if (estoqueDestinoAtual) {
-    await tx.estoque.update({ where: { id: estoqueDestinoAtual.id }, data: { quantidade: { increment: input.quantidade } } });
-    estoqueDestinoId = estoqueDestinoAtual.id;
-  } else {
-    const criado = await tx.estoque.create({
-      data: { empresaId: input.empresaId, filialId: input.filialDestinoId, produtoId: input.produtoId, quantidade: input.quantidade, valorTotal: 0 },
-    });
-    estoqueDestinoId = criado.id;
-  }
-
-  const [estoqueOrigemFinal, estoqueDestinoFinal] = await Promise.all([
-    tx.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: input.filialOrigemId, produtoId: input.produtoId } } }),
-    tx.estoque.findUniqueOrThrow({ where: { id: estoqueDestinoId } }),
-  ]);
+  const estoqueOrigemFinal = await tx.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: input.filialOrigemId, produtoId: input.produtoId } } });
   const custo = Number(produto.custo);
   await tx.estoque.update({ where: { id: estoqueOrigemFinal.id }, data: { valorTotal: Math.max(0, Number(estoqueOrigemFinal.quantidade)) * custo } });
-  await tx.estoque.update({ where: { id: estoqueDestinoFinal.id }, data: { valorTotal: Number(estoqueDestinoFinal.quantidade) * custo } });
 
   const documento = `TRANSF-${randomUUID()}`;
-  const [movOrigem, movDestino] = await Promise.all([
-    tx.estoqueMovimentacao.create({
-      data: {
-        empresaId: input.empresaId,
-        filialId: input.filialOrigemId,
-        filialDestinoId: input.filialDestinoId,
-        produtoId: input.produtoId,
-        usuarioId: input.usuarioId,
-        quantidade: -input.quantidade,
-        tipo: 'TRANSFERENCIA',
-        motivo: input.motivo,
-        documento,
-        origem: input.origem,
-        saldoAnterior: qtdOrigemAtual,
-        saldoPosterior: qtdOrigemAtual - input.quantidade,
-        custoUnitario: custo,
-      },
-    }),
-    tx.estoqueMovimentacao.create({
-      data: {
-        empresaId: input.empresaId,
-        filialId: input.filialDestinoId,
-        filialDestinoId: input.filialOrigemId,
-        produtoId: input.produtoId,
-        usuarioId: input.usuarioId,
-        quantidade: input.quantidade,
-        tipo: 'TRANSFERENCIA',
-        motivo: input.motivo,
-        documento,
-        origem: input.origem,
-        saldoAnterior: qtdDestinoAntes,
-        saldoPosterior: qtdDestinoAntes + input.quantidade,
-        custoUnitario: custo,
-      },
-    }),
-  ]);
+  const movOrigem = await tx.estoqueMovimentacao.create({
+    data: {
+      empresaId: input.empresaId,
+      filialId: input.filialOrigemId,
+      filialDestinoId: input.filialDestinoId,
+      produtoId: input.produtoId,
+      usuarioId: input.usuarioId,
+      quantidade: -input.quantidade,
+      tipo: 'TRANSFERENCIA',
+      motivo: input.motivo,
+      documento,
+      origem: input.origem,
+      saldoAnterior: qtdOrigemAtual,
+      saldoPosterior: qtdOrigemAtual - input.quantidade,
+      custoUnitario: custo,
+    },
+  });
+  const transferencia = await tx.transferenciaEstoque.create({
+    data: {
+      empresaId: input.empresaId,
+      documento,
+      produtoId: input.produtoId,
+      filialOrigemId: input.filialOrigemId,
+      filialDestinoId: input.filialDestinoId,
+      quantidade: input.quantidade,
+      motivo: input.motivo,
+      enviadoPorId: input.usuarioId,
+    },
+  });
 
-  return { documento, movOrigem, movDestino, qtdOrigemAntes: qtdOrigemAtual, qtdOrigemDepois: qtdOrigemAtual - input.quantidade };
+  return {
+    documento, transferencia, status: 'ENVIADA' as const, movOrigem, movDestino: null,
+    qtdOrigemAntes: qtdOrigemAtual, qtdOrigemDepois: qtdOrigemAtual - input.quantidade,
+  };
+}
+
+export interface RecebimentoInput {
+  empresaId: string;
+  transferenciaId: string;
+  /** Quantidade conferida na chegada (0 até a enviada). Menor que a enviada = divergência, exige observação. */
+  quantidadeRecebida: number;
+  observacao?: string;
+  usuarioId?: string;
+  origem: Origem;
+  /** Filial a que o usuário está limitado (null = sem limite). Só quem é do destino recebe. */
+  limiteFilial: string | null;
+}
+
+/** Fase 4 · 7.4 — passo 2: o destino confere e a quantidade entra no estoque dele. */
+export async function receberTransferencia(tx: Tx, input: RecebimentoInput) {
+  const t = await tx.transferenciaEstoque.findFirst({ where: { id: input.transferenciaId, empresaId: input.empresaId } });
+  if (!t) throw NaoEncontrado('Transferência não encontrada.');
+  if (input.limiteFilial && input.limiteFilial !== t.filialDestinoId) {
+    throw new ErroDeNegocio('Só quem é da filial de destino pode confirmar o recebimento.', 403);
+  }
+  if (t.status !== 'ENVIADA') throw Conflito(`Esta transferência já está ${t.status === 'RECEBIDA' ? 'recebida' : 'cancelada'}.`);
+  const enviada = Number(t.quantidade);
+  const recebida = input.quantidadeRecebida;
+  if (recebida < 0 || recebida > enviada) {
+    throw new ErroDeNegocio(`A quantidade recebida precisa ficar entre 0 e ${enviada}.`, 400);
+  }
+  const divergencia = Math.round((enviada - recebida) * 1000) / 1000;
+  const observacao = input.observacao?.trim() || undefined;
+  if (divergencia > 0 && !observacao) {
+    throw new ErroDeNegocio(`Chegaram ${recebida} de ${enviada}. Explique a diferença na observação.`, 400);
+  }
+
+  // Reivindica a transferência: duas confirmações ao mesmo tempo → só uma passa.
+  const marcada = await tx.transferenciaEstoque.updateMany({
+    where: { id: t.id, status: 'ENVIADA' },
+    data: { status: 'RECEBIDA', quantidadeRecebida: recebida, recebidoPorId: input.usuarioId, recebidoEm: new Date(), observacao },
+  });
+  if (marcada.count !== 1) throw Conflito('Esta transferência acabou de ser confirmada ou cancelada por outra pessoa.');
+
+  const produto = await tx.produto.findFirstOrThrow({ where: { id: t.produtoId, empresaId: input.empresaId } });
+  const custo = Number(produto.custo);
+  await travarEstoquesEmOrdem(tx, [{ filialId: t.filialDestinoId, produtoId: t.produtoId }]);
+  const atual = await tx.estoque.findUnique({ where: { filialId_produtoId: { filialId: t.filialDestinoId, produtoId: t.produtoId } } });
+  const antes = Number(atual?.quantidade ?? 0);
+  const estoqueDestino = atual
+    ? await tx.estoque.update({ where: { id: atual.id }, data: { quantidade: { increment: recebida } } })
+    : await tx.estoque.create({ data: { empresaId: input.empresaId, filialId: t.filialDestinoId, produtoId: t.produtoId, quantidade: recebida, valorTotal: 0 } });
+  await tx.estoque.update({ where: { id: estoqueDestino.id }, data: { valorTotal: Math.max(0, Number(estoqueDestino.quantidade)) * custo } });
+
+  const movDestino = await tx.estoqueMovimentacao.create({
+    data: {
+      empresaId: input.empresaId,
+      filialId: t.filialDestinoId,
+      filialDestinoId: t.filialOrigemId,
+      produtoId: t.produtoId,
+      usuarioId: input.usuarioId,
+      quantidade: recebida,
+      tipo: 'TRANSFERENCIA',
+      motivo: divergencia > 0 ? `Recebido ${recebida} de ${enviada} — ${observacao}` : (t.motivo ?? undefined),
+      documento: t.documento,
+      origem: input.origem,
+      saldoAnterior: antes,
+      saldoPosterior: antes + recebida,
+      custoUnitario: custo,
+    },
+  });
+  const transferencia = await tx.transferenciaEstoque.findUniqueOrThrow({ where: { id: t.id } });
+  return { transferencia, movDestino, divergencia };
+}
+
+/** Fase 4 · 7.4 — desfaz um envio ainda em trânsito: a quantidade volta para a origem. */
+export async function cancelarTransferencia(tx: Tx, input: {
+  empresaId: string; transferenciaId: string; usuarioId?: string; origem: Origem; limiteFilial: string | null; motivo?: string;
+}) {
+  const t = await tx.transferenciaEstoque.findFirst({ where: { id: input.transferenciaId, empresaId: input.empresaId } });
+  if (!t) throw NaoEncontrado('Transferência não encontrada.');
+  if (input.limiteFilial && input.limiteFilial !== t.filialOrigemId) {
+    throw new ErroDeNegocio('Só quem é da filial de origem pode cancelar o envio.', 403);
+  }
+  const marcada = await tx.transferenciaEstoque.updateMany({
+    where: { id: t.id, status: 'ENVIADA' },
+    data: { status: 'CANCELADA', canceladoPorId: input.usuarioId, canceladoEm: new Date(), observacao: input.motivo?.trim() || undefined },
+  });
+  if (marcada.count !== 1) throw Conflito('Só dá para cancelar uma transferência que ainda está em trânsito.');
+
+  const produto = await tx.produto.findFirstOrThrow({ where: { id: t.produtoId, empresaId: input.empresaId } });
+  const custo = Number(produto.custo);
+  const qtd = Number(t.quantidade);
+  await travarEstoquesEmOrdem(tx, [{ filialId: t.filialOrigemId, produtoId: t.produtoId }]);
+  const atual = await tx.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: t.filialOrigemId, produtoId: t.produtoId } } });
+  const antes = Number(atual.quantidade);
+  const estoque = await tx.estoque.update({ where: { id: atual.id }, data: { quantidade: { increment: qtd } } });
+  await tx.estoque.update({ where: { id: estoque.id }, data: { valorTotal: Math.max(0, Number(estoque.quantidade)) * custo } });
+  const movimentacao = await tx.estoqueMovimentacao.create({
+    data: {
+      empresaId: input.empresaId,
+      filialId: t.filialOrigemId,
+      filialDestinoId: t.filialDestinoId,
+      produtoId: t.produtoId,
+      usuarioId: input.usuarioId,
+      quantidade: qtd,
+      tipo: 'TRANSFERENCIA',
+      motivo: `Envio cancelado${input.motivo?.trim() ? ` — ${input.motivo.trim()}` : ''}`,
+      documento: t.documento,
+      origem: input.origem,
+      saldoAnterior: antes,
+      saldoPosterior: antes + qtd,
+      custoUnitario: custo,
+    },
+  });
+  const transferencia = await tx.transferenciaEstoque.findUniqueOrThrow({ where: { id: t.id } });
+  return { transferencia, movimentacao };
 }

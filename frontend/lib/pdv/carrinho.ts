@@ -20,6 +20,54 @@ export interface ItemCarrinho {
   imagem?: string;
   /** Produto vendido em fração (kg, metro…). */
   fracionado?: boolean;
+  /** Plano 5a — preço do NEXUS CLUB aplicado nesta linha (`preco` passa a ser o do Clube). */
+  precoNormal?: number;
+  limiteClube?: number | null;
+}
+
+/** Preço do Clube de um produto, como vem de POST /pdv/precos-clube. */
+export interface PrecoClube {
+  produtoId: string;
+  precoNormal: number;
+  precoClube: number;
+  limitePorCliente: number | null;
+}
+
+const arred2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Plano 5a — aplica os preços do Clube às linhas do carrinho, só para a TELA. O servidor
+ * recalcula tudo em POST /vendas com a mesma regra; aqui só se mostra o valor que ele cobrará.
+ */
+export function aplicarPrecosClube(itens: ItemCarrinho[], precos: PrecoClube[]): ItemCarrinho[] {
+  if (!precos.length) return itens;
+  const porProduto = new Map(precos.map((p) => [p.produtoId, p]));
+  return itens.map((i) => {
+    const p = porProduto.get(i.produtoId);
+    if (!p || !(p.precoClube < i.preco)) return i;
+    return { ...i, preco: p.precoClube, precoNormal: i.preco, limiteClube: p.limitePorCliente };
+  });
+}
+
+/** Quanto da linha sai pelo preço do Clube e quanto pelo normal (limite por compra). */
+export function partesDaLinha(i: ItemCarrinho): { clube: number; normal: number } {
+  if (i.precoNormal == null) return { clube: 0, normal: i.quantidade };
+  const clube = i.limiteClube == null ? i.quantidade : Math.max(0, Math.min(i.quantidade, i.limiteClube));
+  return { clube, normal: Math.round((i.quantidade - clube) * 1000) / 1000 };
+}
+
+/** Valor bruto da linha (sem desconto), igual ao servidor: cada parte arredondada a centavos. */
+export function brutoDaLinha(i: ItemCarrinho): number {
+  if (i.precoNormal == null) return i.preco * i.quantidade;
+  const { clube, normal } = partesDaLinha(i);
+  return arred2(i.preco * clube) + arred2(i.precoNormal * normal);
+}
+
+/** Texto "preço × quantidade" da linha, com as duas partes quando passa do limite do Clube. */
+export function descricaoPrecoDaLinha(i: ItemCarrinho, brl: (v: number) => string): string {
+  const { clube, normal } = partesDaLinha(i);
+  if (i.precoNormal == null || normal === 0) return `${brl(i.preco)} × ${i.quantidade}`;
+  return `${brl(i.preco)} × ${clube} + ${brl(i.precoNormal)} × ${normal}`;
 }
 
 /** Produto do catálogo local, como chega em `adicionarAoCarrinho`. */
@@ -127,7 +175,7 @@ export function removerProduto(itens: ItemCarrinho[], produtoId: string): ItemCa
  * que a tela sempre mostrou; isolado aqui para ser testado de forma determinística.
  */
 export function subtotalDoCarrinho(itens: ItemCarrinho[]): number {
-  return itens.reduce((s, i) => s + i.preco * i.quantidade - i.desconto, 0);
+  return itens.reduce((s, i) => s + brutoDaLinha(i) - i.desconto, 0);
 }
 
 /**
@@ -138,10 +186,45 @@ export function subtotalDoCarrinho(itens: ItemCarrinho[]): number {
 export function totalComDesconto(
   itens: ItemCarrinho[],
   descontoInformado: number,
+  /** Fase 4 · 5b — desconto de membro já calculado (`beneficioDoMembro`); sai antes do desconto geral. */
+  beneficioMembro = 0,
 ): { descontoAplicado: number; total: number; descontoInvalido: boolean } {
-  const subtotal = subtotalDoCarrinho(itens);
+  const subtotal = subtotalDoCarrinho(itens) - beneficioMembro;
   const informado = Number.isFinite(descontoInformado) ? descontoInformado : 0;
   const descontoInvalido = informado < 0 || informado > subtotal;
   const descontoAplicado = Math.min(Math.max(informado, 0), subtotal);
   return { descontoAplicado, total: subtotal - descontoAplicado, descontoInvalido };
+}
+
+/** Fase 4 · 5b — regra do desconto geral do membro, como vem de POST /pdv/precos-clube. */
+export interface RegraBeneficioMembro {
+  percentual: number;
+  limite: number | null;
+  produtos: Array<{ produtoId: string; emPromocao: boolean; somaComPromocao: boolean }>;
+}
+
+/**
+ * Fase 4 · 5b — quanto o membro ganha de desconto geral nesta compra (só para a TELA; a venda
+ * recalcula no servidor com a mesma regra). Entram as partes sem promoção e, nas em promoção, só
+ * os produtos marcados "soma com promoção". O desconto do item sai primeiro da parte de preço normal.
+ */
+export function beneficioDoMembro(itens: ItemCarrinho[], regra: RegraBeneficioMembro | null): number {
+  if (!regra || !(regra.percentual > 0)) return 0;
+  const porProduto = new Map(regra.produtos.map((p) => [p.produtoId, p]));
+  let elegivel = 0;
+  for (const i of itens) {
+    const info = porProduto.get(i.produtoId);
+    const soma = info?.somaComPromocao === true;
+    const { clube, normal } = partesDaLinha(i);
+    const brutoClube = i.precoNormal == null ? 0 : arred2(i.preco * clube);
+    const brutoNormal = arred2((i.precoNormal ?? i.preco) * normal);
+    const descNormal = Math.min(i.desconto, brutoNormal);
+    const descClube = arred2(i.desconto - descNormal);
+    if (clube > 0 && soma) elegivel += arred2(brutoClube - descClube);
+    if (normal > 0 && (soma || !info?.emPromocao)) elegivel += arred2(brutoNormal - descNormal);
+  }
+  elegivel = arred2(elegivel);
+  if (!(elegivel > 0)) return 0;
+  const bruto = arred2(elegivel * regra.percentual / 100);
+  return regra.limite != null && regra.limite > 0 ? Math.min(bruto, arred2(regra.limite)) : bruto;
 }

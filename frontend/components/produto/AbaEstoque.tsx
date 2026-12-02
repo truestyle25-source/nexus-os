@@ -52,7 +52,7 @@ export default function AbaEstoque({ form, set, ficha, catalogos, podeEditar, po
     try {
       await fichaApi.transferir({ produtoId: ficha.produto.id, filialOrigemId: transf.origem, filialDestinoId: transf.destino, quantidade: q, motivo: transf.motivo.trim() || undefined, permitirNegativo: transf.negativo || undefined });
       setModal(null); setTransf((t) => ({ ...t, quantidade: '', motivo: '', negativo: false }));
-      await aoAtualizar(); avisar('Transferência registrada.');
+      await aoAtualizar(); avisar('Transferência enviada. Entra no estoque do destino quando a filial confirmar o recebimento em Estoque › Transferências.');
     } catch (e) { avisar(mensagemDeErro(e), true); } finally { setEnviando(false); }
   }
 

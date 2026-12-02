@@ -110,6 +110,16 @@ test('pendências — LGPD, retenção, servidor e WooCommerce automático', { s
 
   try {
     await t.test('LGPD: autorização obrigatória, SAIR/VOLTAR e base gravada', async () => {
+      // Sem internet: a Meta é simulada aqui. Token fictício → recusa com o erro 190, como a Graph API real.
+      const fetchOriginal = globalThis.fetch;
+      let chamadasMeta = 0;
+      globalThis.fetch = (async (entrada: any, init?: any) => {
+        const alvo = String(entrada instanceof Request ? entrada.url : entrada);
+        if (!alvo.startsWith('https://graph.facebook.com/')) return fetchOriginal(entrada, init);
+        chamadasMeta++;
+        return new Response(JSON.stringify({ error: { message: 'Invalid OAuth access token - Cannot parse access token', type: 'OAuthException', code: 190 } }), { status: 401, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch;
+      t.after(() => { globalThis.fetch = fetchOriginal; });
       regWhats = (await prisma.integracaoExterno.create({ data: { empresaId: A.empresa.id, tipo: 'WHATSAPP', nome: 'WhatsApp', status: 'CONECTADO', config: { phoneNumberId: PHONE_ID, wabaId: '1' }, credenciais: encryptSecret(JSON.stringify({ accessToken: `EAAG-falso-${SUF}`, appSecret: APP_SECRET })) } })).id;
       const semAutorizacao = await call('POST', '/integracoes/central/whatsapp/mensagens', H, { para: '11977776666', tipo: 'TEXTO', texto: 'oi' });
       assert.equal(semAutorizacao.s, 409); assert.match(semAutorizacao.b.error, /autorizou/);
@@ -140,6 +150,8 @@ test('pendências — LGPD, retenção, servidor e WooCommerce automático', { s
       assert.equal(await prisma.whatsappDescadastro.count({ where: { empresaId: A.empresa.id } }), 0);
       assert.equal((await call('POST', '/integracoes/central/whatsapp/descadastros', H, { telefone: '(11) 91111-2222', descadastrar: true })).s, 200);
       assert.equal(await prisma.whatsappDescadastro.count({ where: { empresaId: A.empresa.id, origem: 'MANUAL' } }), 1);
+      assert.ok(chamadasMeta >= 2, 'os envios liberados chegaram à Meta (simulada)');
+      globalThis.fetch = fetchOriginal;
     });
 
     await t.test('retenção: anonimiza só o que passou do prazo', async () => {

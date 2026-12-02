@@ -471,6 +471,16 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     telefone: z.string().optional(),
     email: z.string().email().optional(),
     endereco: z.string().optional(),
+    // Próxima fase · item 7 — dados do destinatário para NF-e (todos opcionais; vazio apaga).
+    inscricaoEstadual: z.string().trim().max(20).regex(/^[0-9A-Za-z.\-/]*$/, 'Inscrição estadual inválida.').transform((v) => v || null).nullish(),
+    indicadorIe: z.enum(['CONTRIBUINTE', 'ISENTO', 'NAO_CONTRIBUINTE']).nullish(),
+    cep: z.string().trim().max(9).regex(/^(\d{5}-?\d{3})?$/, 'CEP inválido.').transform((v) => v.replace(/\D/g, '') || null).nullish(),
+    logradouro: z.string().trim().max(120).transform((v) => v || null).nullish(),
+    numeroEndereco: z.string().trim().max(20).transform((v) => v || null).nullish(),
+    complemento: z.string().trim().max(60).transform((v) => v || null).nullish(),
+    bairro: z.string().trim().max(60).transform((v) => v || null).nullish(),
+    municipio: z.string().trim().max(60).transform((v) => v || null).nullish(),
+    uf: z.string().trim().toUpperCase().regex(/^([A-Z]{2})?$/, 'UF inválida.').transform((v) => v || null).nullish(),
     // `status` passou a ser aceito aqui. Antes o schema não tinha o campo, o
     // POST/PUT gravavam SEMPRE ATIVO e a aba corrigia o status numa segunda
     // chamada (PATCH /clientes/:id/status). Essa segunda chamada podia falhar
