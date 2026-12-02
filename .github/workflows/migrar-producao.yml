@@ -1,0 +1,90 @@
+# Aplica as migrações pendentes no banco de PRODUÇÃO (Supabase), sem a URL passar por chat ou máquina local.
+#
+# Usa o segredo BACKUP_DATABASE_URL, que é a DIRECT_URL de produção (docs/BACKUP_E_RECUPERACAO.md).
+# Ordem: confere o segredo -> mostra o status -> prisma migrate deploy -> roda de novo
+# prisma/seguranca/01_rls_policies.sql (RLS nas tabelas novas; idempotente) -> migrate status -> drift.
+#
+# Só rode DEPOIS de um "Backup diário" verde. Execução manual (Actions -> Migrar produção -> Run workflow),
+# escolhendo a branch que tem as migrações. As migrações aditivas não quebram o código que está no ar.
+#
+# Repositório público: os logs são visíveis. A saída do Prisma é filtrada para não mostrar o host do banco.
+name: Migrar produção
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: 'Digite APLICAR para confirmar que o backup de hoje está verde'
+        required: true
+  push:
+    branches: [claude/project-thread-1e680j]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrar-producao
+  cancel-in-progress: false
+
+jobs:
+  migrar:
+    name: Migrações em produção
+    # No push, só roda quando o commit pede explicitamente (autorização do dono registrada no commit).
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.confirmar == 'APLICAR') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[aplicar-migracoes-producao]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Segredo presente
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Segredo BACKUP_DATABASE_URL ausente."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Dependências
+        run: npm ci --no-audit --no-fund
+
+      - name: Cliente PostgreSQL 17
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+          psql --version
+
+      - name: Status antes
+        run: |
+          set -o pipefail
+          npx prisma migrate status 2>&1 | sed -E 's/ at "[^"]*"/ at "(oculto)"/' || true
+
+      - name: Aplicar migrações
+        run: |
+          set -o pipefail
+          npx prisma migrate deploy 2>&1 | sed -E 's/ at "[^"]*"/ at "(oculto)"/'
+
+      - name: Regras de acesso (RLS) nas tabelas novas
+        run: |
+          set -o pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f prisma/seguranca/01_rls_policies.sql 2>&1 \
+            | sed -E 's/server at "[^"]*" \([^)]*\)/server at (oculto)/'
+
+      - name: Status depois
+        run: |
+          set -o pipefail
+          npx prisma migrate status 2>&1 | sed -E 's/ at "[^"]*"/ at "(oculto)"/'
+
+      - name: Drift entre banco e schema
+        run: node scripts/verificar-drift.cjs
