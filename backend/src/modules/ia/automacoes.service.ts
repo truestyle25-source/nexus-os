@@ -369,16 +369,25 @@ const AREA_DO_ALERTA: Record<string, { modulo: string; gestao: string[] }> = {
   COMPRA_PENDENTE: { modulo: 'compras', gestao: ['compras', ...GESTAO_ESTOQUE] },
 };
 
+// N4 — alerta de estoque vai para quem REPÕE (estoque: criar, editar ou administrar), sem
+// exigir a permissão "notificações": cada usuário sempre vê as próprias notificações
+// (GET /notificacoes). Antes ia para todo mundo com "notificações" + "estoque: visualizar",
+// o que incluía operadores de caixa e excluía o usuário de estoque montado à mão.
+const ALERTAS_PARA_QUEM_REPOE = new Set(['ESTOQUE_BAIXO', 'ESTOQUE_ZERADO', 'VALIDADE']);
+
 export async function destinatariosDoAlerta(empresaId: string, tipo: string, filialId: string | null): Promise<string[]> {
   const area = AREA_DO_ALERTA[tipo] ?? { modulo: 'alertas', gestao: ['alertas'] };
+  const quemRepoe = ALERTAS_PARA_QUEM_REPOE.has(tipo);
   const usuarios = await prisma.usuario.findMany({
     where: {
       empresaId,
       status: 'ATIVO',
-      AND: [
-        { permissoes: { some: { modulo: 'notificacoes', acao: 'visualizar', permitido: true } } },
-        { permissoes: { some: { modulo: area.modulo, acao: 'visualizar', permitido: true } } },
-      ],
+      AND: quemRepoe
+        ? [{ permissoes: { some: { modulo: area.modulo, acao: { in: ['criar', 'editar', 'administrar'] }, permitido: true } } }]
+        : [
+            { permissoes: { some: { modulo: 'notificacoes', acao: 'visualizar', permitido: true } } },
+            { permissoes: { some: { modulo: area.modulo, acao: 'visualizar', permitido: true } } },
+          ],
     },
     select: {
       id: true,

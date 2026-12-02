@@ -41,14 +41,17 @@ test('6: automações agendadas notificam por permissão e filial', { skip: !BAN
     const usuario = (rotulo: string, permissoes: Array<{ modulo: string; acao: string; permitido: boolean }>, filialId?: string) =>
       prisma.usuario.create({ data: { empresaId: empresa.id, filialId, nome: `${rotulo} ${nome}`, email: `6-${rotulo}-${nome}-${suf}@teste.local`, senhaHash: 'x', permissoes: { create: permissoes } } });
     const gerente = await usuario('gerente', MODULOS.flatMap((modulo) => ACOES.map((acao) => ({ modulo, acao, permitido: true }))));
-    const estoqueF1 = await usuario('estoque-f1', perm(['estoque', 'notificacoes']), f1.id);
-    const estoqueF2 = await usuario('estoque-f2', perm(['estoque', 'notificacoes']), f2.id);
+    // N4: quem repõe (estoque: criar) recebe mesmo SEM "notificações"; o operador de caixa,
+    // que só VÊ o estoque (e tem "notificações"), não recebe mais.
+    const estoqueF1 = await usuario('estoque-f1', perm(['estoque'], ['visualizar', 'criar']), f1.id);
+    const estoqueF2 = await usuario('estoque-f2', perm(['estoque'], ['visualizar', 'criar']), f2.id);
     const semEstoque = await usuario('financeiro', perm(['financeiro', 'notificacoes']));
+    const operador = await usuario('operador', perm(['estoque', 'notificacoes', 'pdv']), f1.id);
     const produto = await prisma.produto.create({ data: { empresaId: empresa.id, nome: `Arroz ${nome} ${suf}`, sku: `6-${nome}-${suf}`, custo: 1, precoVenda: 5, unidade: 'UN', status: 'ATIVO' } });
     // Só a F1 está abaixo do parâmetro da regra (<= 3).
     await prisma.estoque.create({ data: { empresaId: empresa.id, filialId: f1.id, produtoId: produto.id, quantidade: 2, valorTotal: 2 } });
     await prisma.estoque.create({ data: { empresaId: empresa.id, filialId: f2.id, produtoId: produto.id, quantidade: 50, valorTotal: 50 } });
-    return { empresa, f1, f2, gerente, estoqueF1, estoqueF2, semEstoque, produto };
+    return { empresa, f1, f2, gerente, estoqueF1, estoqueF2, semEstoque, operador, produto };
   };
   const X = await nova('X');
   const Y = await nova('Y');
@@ -82,6 +85,7 @@ test('6: automações agendadas notificam por permissão e filial', { skip: !BAN
     assert.equal((await sininho(X.estoqueF1)).length, 1);
     assert.equal((await sininho(X.estoqueF2)).length, 0, 'outra filial não vê');
     assert.equal((await sininho(X.semEstoque)).length, 0, 'sem permissão de estoque não vê');
+    assert.equal((await sininho(X.operador)).length, 0, 'N4: operador que só vê o estoque não recebe o alerta');
     assert.equal(await prisma.notificacao.count({ where: { empresaId: Y.empresa.id } }), 0, 'outra empresa não recebe');
     assert.equal(await prisma.alerta.count({ where: { empresaId: Y.empresa.id } }), 0);
 

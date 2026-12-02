@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
+import { temPermissao } from '../../lib/permissoes.js';
 import { createRateLimiter } from '../../middlewares/rateLimiter.js';
 import { consultarIA } from './ia.service.js';
 import { executarRegrasCadastradas, notificarDestinatarios, validarCorpoDeRegra } from './automacoes.service.js';
@@ -265,15 +266,19 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
   );
 
   // Seção 28 — Central de Notificações
+  // N4 — cada usuário sempre vê as notificações endereçadas a ELE (o sininho do topo), mesmo
+  // sem a permissão "notificações". Os avisos gerais (sem destinatário) continuam só para quem
+  // tem "notificações: visualizar".
   app.get(
     '/notificacoes',
-    { preHandler: [app.authenticate, await permissaoMiddleware('notificacoes', 'visualizar')] },
+    { preHandler: [app.authenticate] },
     async (req: FastifyRequest) => {
       const user = (req as any).user;
+      const veGerais = await temPermissao(user.id, 'notificacoes', 'visualizar');
       return prisma.notificacao.findMany({
         where: {
           empresaId: user.empresaId,
-          OR: [{ usuarioId: null }, { usuarioId: user.id }],
+          OR: veGerais ? [{ usuarioId: null }, { usuarioId: user.id }] : [{ usuarioId: user.id }],
         },
         orderBy: { createdAt: 'desc' },
         take: 100,
@@ -283,15 +288,17 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     '/notificacoes/:id/lida',
-    { preHandler: [app.authenticate, await permissaoMiddleware('notificacoes', 'editar')] },
+    { preHandler: [app.authenticate] },
     async (req: FastifyRequest) => {
       const { id } = req.params as { id: string };
       const user = (req as any).user;
+      // N4 — a própria notificação qualquer um marca como lida; aviso geral exige "notificações: editar".
+      const editaGerais = await temPermissao(user.id, 'notificacoes', 'editar');
       const notificacao = await prisma.notificacao.findFirst({
         where: {
           id,
           empresaId: user.empresaId,
-          OR: [{ usuarioId: null }, { usuarioId: user.id }],
+          OR: editaGerais ? [{ usuarioId: null }, { usuarioId: user.id }] : [{ usuarioId: user.id }],
         },
       });
       if (!notificacao) throw new Error('Notificação não encontrada.');
