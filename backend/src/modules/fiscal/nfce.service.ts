@@ -118,6 +118,19 @@ export async function provedorFiscalDaEmpresa(empresaId: string): Promise<Proved
 }
 
 const arred2 = (v: number) => Math.round(v * 100) / 100;
+
+// N3 — taxa de entrega dos pedidos do NEXUS CLUB (produto de serviço criado pelo sistema).
+const SKU_TAXA_ENTREGA = 'NXC-TAXA-ENTREGA';
+type ModoTaxaEntrega = 'FRETE' | 'FORA' | 'ITEM';
+async function configTaxaEntrega(empresaId: string): Promise<{ modo: ModoTaxaEntrega | null; modalidade: number | null }> {
+  const cred = await credenciaisInternas(empresaId, 'focusnfe').catch(() => null);
+  const modo = cred?.config?.taxaEntregaNaNota;
+  const modalidade = cred?.config?.modalidadeFreteEntrega;
+  return {
+    modo: modo === 'FRETE' || modo === 'FORA' || modo === 'ITEM' ? modo : null,
+    modalidade: modalidade === '0' || modalidade === '3' ? Number(modalidade) : null,
+  };
+}
 const FORMA_SEFAZ: Record<string, string> = { DINHEIRO: '01', CARTAO_CREDITO: '03', CARTAO_DEBITO: '04', PIX: '17', BOLETO: '15', TRANSFERENCIA: '18', OUTRO: '99' };
 
 /** Monta a NFC-e no formato da Focus. Devolve a lista do que falta quando o cadastro está incompleto. */
@@ -139,9 +152,23 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
 
   const produtos = await prisma.produto.findMany({
     where: { empresaId, id: { in: venda.itens.map((i) => i.produtoId) } },
-    select: { id: true, nome: true, ncm: true, unidade: true, codigoBarras: true, fiscal: true },
+    select: { id: true, nome: true, sku: true, ncm: true, unidade: true, codigoBarras: true, fiscal: true },
   });
   const porId = new Map(produtos.map((p) => [p.id, p]));
+
+  // N3 — a taxa de entrega entra como a loja escolheu (Central de Integrações › Focus NFe).
+  const ehTaxa = venda.itens.map((i) => porId.get(i.produtoId)?.sku === SKU_TAXA_ENTREGA);
+  let modoTaxa: ModoTaxaEntrega | null = null;
+  let modalidadeFrete: number | null = null;
+  if (ehTaxa.some(Boolean)) {
+    const cfg = await configTaxaEntrega(empresaId);
+    modoTaxa = cfg.modo;
+    modalidadeFrete = cfg.modalidade;
+    if (!modoTaxa) faltando.push('como a taxa de entrega entra na nota (Central de Integrações › Focus NFe › "Taxa de entrega (NEXUS CLUB) na nota")');
+    else if (modoTaxa === 'FRETE' && modalidadeFrete == null) faltando.push('modalidade do frete da entrega (Central de Integrações › Focus NFe)');
+  }
+  // Taxa que NÃO vira item da nota (frete, fora da nota ou ainda sem escolha): não exige NCM/CFOP.
+  const taxaForaDosItens = (n: number) => ehTaxa[n] && modoTaxa !== 'ITEM';
 
   // Desconto da venda rateado entre os itens (a soma fecha com o total da venda).
   const brutos = venda.itens.map((i) => arred2(Number(i.quantidade) * Number(i.preco)));
@@ -152,7 +179,8 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
   const sobra = arred2(descontoGeral - rateio.reduce((s, v) => s + v, 0));
   if (rateio.length) rateio[rateio.length - 1] = arred2(rateio[rateio.length - 1] + sobra);
 
-  const items = venda.itens.map((i, n) => {
+  const linhas = venda.itens.map((i, n) => {
+    if (taxaForaDosItens(n)) return null;
     const p = porId.get(i.produtoId);
     const f = p?.fiscal;
     const nome = p?.nome ?? i.produtoId;
@@ -176,16 +204,36 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
       ...(f?.cest ? { cest: f.cest } : {}),
     };
   });
+  const items = linhas.filter((l): l is NonNullable<typeof l> => l !== null).map((l, k) => ({ ...l, numero_item: k + 1 }));
   if (items.length === 0) faltando.push('itens da venda');
   if (faltando.length) return { faltando: [...new Set(faltando)] };
 
-  const pagamentos = venda.pagamentos.length ? venda.pagamentos : [{ forma: venda.formaPagamento, valor: venda.total, troco: null }];
+  // Valor líquido da taxa (depois do desconto rateado), quando ela não é item da nota.
+  const valorTaxa = arred2(venda.itens.reduce((s, _i, n) => (taxaForaDosItens(n) ? s + brutos[n] - descontoItens[n] - rateio[n] : s), 0));
+  if (modoTaxa === 'FRETE' && valorTaxa > 0) {
+    // Frete rateado entre os itens pelo valor líquido de cada um; a sobra do arredondamento vai no último.
+    const liquidos = items.map((it: any) => arred2(it.valor_bruto - (it.valor_desconto ?? 0)));
+    const somaLiq = liquidos.reduce((s, v) => s + v, 0);
+    const fretes = liquidos.map((v) => (somaLiq > 0 ? arred2((valorTaxa * v) / somaLiq) : 0));
+    fretes[fretes.length - 1] = arred2(fretes[fretes.length - 1] + valorTaxa - fretes.reduce((s, v) => s + v, 0));
+    items.forEach((it: any, k) => { if (fretes[k] > 0) it.valor_frete = fretes[k]; });
+  }
+
+  const pagamentosVenda = venda.pagamentos.length ? venda.pagamentos : [{ forma: venda.formaPagamento, valor: venda.total, troco: null }];
+  // Taxa fora da nota: a nota soma só as mercadorias, então os pagamentos informados nela
+  // descontam a taxa (a partir do último pagamento).
+  let restanteTaxa = modoTaxa === 'FORA' ? valorTaxa : 0;
+  const pagamentos = [...pagamentosVenda].reverse().map((p: any) => {
+    const tirar = Math.min(restanteTaxa, Number(p.valor));
+    restanteTaxa = arred2(restanteTaxa - tirar);
+    return { ...p, valor: arred2(Number(p.valor) - tirar) };
+  }).reverse().filter((p: any) => Number(p.valor) > 0 || Number(p.troco ?? 0) > 0);
   const troco = venda.pagamentos.reduce((s, p) => s + Number(p.troco ?? 0), 0);
   const doc = String(venda.cliente?.documento ?? '').replace(/\D/g, '');
   return {
     nota: {
       cnpj_emitente: cnpj, data_emissao: new Date().toISOString(), natureza_operacao: 'VENDA AO CONSUMIDOR',
-      presenca_comprador: 1, modalidade_frete: 9, local_destino: 1, consumidor_final: 1,
+      presenca_comprador: 1, modalidade_frete: modoTaxa === 'FRETE' && valorTaxa > 0 ? modalidadeFrete : 9, local_destino: 1, consumidor_final: 1,
       ...(doc.length === 11 ? { cpf_destinatario: doc } : doc.length === 14 ? { cnpj_destinatario: doc } : {}),
       items,
       formas_pagamento: pagamentos.map((p: any) => ({

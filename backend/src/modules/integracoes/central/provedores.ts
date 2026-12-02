@@ -80,6 +80,10 @@ export const PROVEDORES: readonly DefinicaoProvedor[] = [
       { chave: 'ambiente', rotulo: 'Ambiente', tipo: 'selecao', obrigatorio: true, secreto: false, opcoes: [{ valor: 'HOMOLOGACAO', rotulo: 'Homologação (sem validade fiscal)' }, { valor: 'PRODUCAO', rotulo: 'Produção' }], ajuda: 'Comece em homologação. Produção só com o aval do contador: a nota passa a ter validade fiscal.' },
       { chave: 'token', rotulo: 'Token da API', tipo: 'segredo', obrigatorio: true, secreto: true, ajuda: 'Painel da Focus NFe › Minha conta › Tokens. O token de homologação é diferente do de produção.' },
       { chave: 'emitirAutomatico', rotulo: 'Emitir NFC-e ao finalizar a venda do PDV', tipo: 'selecao', obrigatorio: false, secreto: false, avancado: true, opcoes: [{ valor: 'NAO', rotulo: 'Não (só manual, na tela Fiscal)' }, { valor: 'SIM', rotulo: 'Sim, automaticamente' }] },
+      // N3 — como a taxa de entrega do NEXUS CLUB entra na nota. Escolha da loja com o contador:
+      // o sistema não supõe um padrão fiscal. Sem escolha, a nota de venda com entrega fica pendente.
+      { chave: 'taxaEntregaNaNota', rotulo: 'Taxa de entrega (NEXUS CLUB) na nota', tipo: 'selecao', obrigatorio: false, secreto: false, avancado: true, opcoes: [{ valor: 'FRETE', rotulo: 'Como frete da nota' }, { valor: 'FORA', rotulo: 'Fora da nota (cobrada à parte)' }, { valor: 'ITEM', rotulo: 'Como item (com NCM/CFOP/CST cadastrados no produto "Taxa de entrega")' }], ajuda: 'Confirme com o contador. Vale para as vendas com entrega dos pedidos do Clube.' },
+      { chave: 'modalidadeFreteEntrega', rotulo: 'Modalidade do frete da entrega', tipo: 'selecao', obrigatorio: false, secreto: false, avancado: true, opcoes: [{ valor: '0', rotulo: '0 · Por conta do emitente' }, { valor: '3', rotulo: '3 · Transporte próprio por conta do remetente' }], ajuda: 'Só quando a taxa entra como frete. Confirme com o contador.' },
     ],
   },
   {
