@@ -3,7 +3,8 @@
  *
  * Regras combinadas com a loja (01/12/2026):
  *  - preço: o do dia do pedido (fica gravado em cada item; o caixa cobra exatamente esse valor);
- *  - retirada na loja ou entrega feita pela própria loja, com taxa por bairro (ou taxa padrão);
+ *  - retirada na loja ou entrega feita pela própria loja, com taxa por bairro (ou taxa padrão) ou por
+ *    distância pela rua (valor fixo + R$ por km, até um raio máximo; ver taxa-entrega.ts);
  *  - pagamento: PIX pelo app ANTES de sair (a entrega/separação só começa depois de pago), ou
  *    dinheiro na entrega / no balcão;
  *  - o pedido segura o estoque (reserva) enquanto está aberto; o estoque só baixa na venda,
@@ -17,6 +18,7 @@ import { Conflito, ErroDeNegocio, FuncionalidadeNaoConfigurada, NaoEncontrado } 
 import { produtoEhTipoKit } from '../produtos/kit.service.js';
 import { travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
 import { gerarPixPdv, pixDisponivel } from '../payments/pix-dinamico.js';
+import { calcularTaxaEntrega, configTaxaDe } from './taxa-entrega.js';
 import { carregarPromocoesClube, dividirLinhaPeloClube, valorBeneficioClube, distribuirBeneficio } from './preco-clube-pdv.js';
 
 type Tx = Prisma.TransactionClient;
@@ -240,7 +242,7 @@ export async function atualizarPedidosPendentes(tx: Tx, empresaId: string, agora
 export async function lojaDoClube(empresaId: string) {
   const [cfg, filiais, bairros] = await Promise.all([
     prisma.clubeConfig.findUnique({ where: { empresaId } }),
-    prisma.filial.findMany({ where: { empresaId, status: 'ATIVO' }, select: { id: true, nome: true, cidade: true }, orderBy: { nome: 'asc' } }),
+    prisma.filial.findMany({ where: { empresaId, status: 'ATIVO' }, select: { id: true, nome: true, cidade: true, estado: true }, orderBy: { nome: 'asc' } }),
     prisma.clubeTaxaEntrega.findMany({ where: { empresaId }, orderBy: { bairro: 'asc' }, select: { id: true, bairro: true, taxa: true } }),
   ]);
   return { cfg, filiais, bairros: bairros.map((b) => ({ id: b.id, bairro: b.bairro, taxa: Number(b.taxa) })) };
@@ -272,6 +274,7 @@ export async function criarPedido(d: NovoPedido) {
 
   let filialId: string;
   let taxaEntrega = 0;
+  let distanciaKm: number | null = null;
   if (d.modalidade === 'RETIRADA') {
     if (!cfg.retiradaAtiva) throw new ErroDeNegocio('Esta loja não está aceitando retirada.', 422);
     if (!d.filialId || !filiais.some((f) => f.id === d.filialId)) throw new ErroDeNegocio('Escolha a loja onde vai retirar.', 422);
@@ -281,10 +284,11 @@ export async function criarPedido(d: NovoPedido) {
     if (!cfg.filialEntregaId || !filiais.some((f) => f.id === cfg.filialEntregaId)) throw new ErroDeNegocio('A loja ainda não definiu de onde saem as entregas.', 409);
     if (!d.endereco) throw new ErroDeNegocio('Informe o endereço de entrega.', 422);
     if (!d.telefone) throw new ErroDeNegocio('Informe um telefone para o entregador.', 422);
-    const taxa = taxaDoBairro(d.endereco.bairro, bairros, cfg.taxaEntregaPadrao == null ? null : Number(cfg.taxaEntregaPadrao));
-    if (taxa == null) throw new ErroDeNegocio(`A loja não entrega no bairro ${d.endereco.bairro}.`, 422);
+    const filialEntrega = filiais.find((f) => f.id === cfg.filialEntregaId)!;
+    const t = await calcularTaxaEntrega(d.empresaId, configTaxaDe(cfg, bairros), d.endereco, filialEntrega);
     filialId = cfg.filialEntregaId;
-    taxaEntrega = arred2(taxa);
+    taxaEntrega = arred2(t.taxa);
+    distanciaKm = t.distanciaKm;
   }
   if (d.pagamento === 'PIX' && !(await pixDisponivel(d.empresaId))) {
     throw new FuncionalidadeNaoConfigurada('A loja ainda não recebe PIX pelo app. Escolha pagar em dinheiro.');
@@ -308,7 +312,7 @@ export async function criarPedido(d: NovoPedido) {
         empresaId: d.empresaId, numero: (ultimo?.numero ?? 0) + 1, consumidorId: d.consumidorId, membroId: d.membroId, clienteId: d.clienteId, filialId,
         modalidade: d.modalidade, status: d.pagamento === 'PIX' ? 'AGUARDANDO_PAGAMENTO' : 'RECEBIDO', pagamento: d.pagamento,
         trocoPara: d.pagamento === 'DINHEIRO' ? d.trocoPara ?? null : null,
-        subtotal: preco.subtotal, desconto: preco.desconto, taxaEntrega, total,
+        subtotal: preco.subtotal, desconto: preco.desconto, taxaEntrega, distanciaKm, total,
         endereco: d.modalidade === 'ENTREGA' ? (d.endereco as Prisma.InputJsonValue) : Prisma.JsonNull,
         telefone: d.telefone ?? null, observacao: d.observacao ?? null,
         reservaAte: new Date(agora.getTime() + Math.max(1, cfg.reservaHoras) * 3600_000),
@@ -426,7 +430,7 @@ export function pedidoParaCliente(p: PedidoComItens, filialNome?: string | null)
   return {
     id: p.id, numero: p.numero, status: p.status, statusRotulo: rotuloStatus(p.status), modalidade: p.modalidade, pagamento: p.pagamento,
     pago: !!p.pagoEm, filial: filialNome ?? null,
-    subtotal: Number(p.subtotal), desconto: Number(p.desconto), taxaEntrega: Number(p.taxaEntrega), total: Number(p.total),
+    subtotal: Number(p.subtotal), desconto: Number(p.desconto), taxaEntrega: Number(p.taxaEntrega), distanciaKm: p.distanciaKm == null ? null : Number(p.distanciaKm), total: Number(p.total),
     trocoPara: p.trocoPara == null ? null : Number(p.trocoPara), endereco: p.endereco, observacao: p.observacao,
     reservaAte: p.reservaAte, criadoEm: p.createdAt, canceladoMotivo: p.canceladoMotivo,
     itens: p.itens.map((i) => ({ produtoId: i.produtoId, nome: i.nome, quantidade: Number(i.quantidade), preco: Number(i.preco), desconto: Number(i.desconto), total: Number(i.total), precoDoClube: !!i.promocaoId })),

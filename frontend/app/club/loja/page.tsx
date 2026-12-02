@@ -5,9 +5,9 @@
  * O app nunca manda preço: o servidor calcula tudo na hora do pedido (preço do dia).
  */
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  clubApi, dataCurta, reais, type EnderecoEntrega, type InfoLoja, type PedidoLoja, type PixPedido, type ProdutoLoja,
+  clubApi, dataCurta, reais, type EnderecoEntrega, type InfoLoja, type PedidoLoja, type PixPedido, type ProdutoLoja, type TaxaEntregaLoja,
 } from '@/lib/club/api';
 import { AppClube, Caixa, Secao, SeletorClube, useMeusClubes, useSessaoClube } from '@/components/club/AppClube';
 import { Aviso } from '@/components/club/ui';
@@ -105,8 +105,12 @@ export default function LojaDoClube() {
               )}
               {modalidade === 'ENTREGA' && (
                 <p className="mt-2 text-[12px] text-[#8B8BA7]">
+                  {info.entrega.modo === 'DISTANCIA' && info.entrega.distancia ? (
+                    <>Entrega feita pela própria loja. Taxa pela distância (pela rua): {info.entrega.distancia.fixa > 0 ? `${reais(info.entrega.distancia.fixa)} + ` : ''}{reais(info.entrega.distancia.porKm)} por km{info.entrega.distancia.raioMaxKm != null ? `, até ${info.entrega.distancia.raioMaxKm.toLocaleString('pt-BR')} km` : ''}.</>
+                  ) : (<>
                   Entrega feita pela própria loja. Taxa: {info.entrega.bairros.map((b) => `${b.bairro} ${reais(b.taxa)}`).join(' · ') || '—'}
                   {info.entrega.taxaPadrao != null ? ` · outros bairros ${reais(info.entrega.taxaPadrao)}` : ''}
+                  </>)}
                 </p>
               )}
 
@@ -193,12 +197,32 @@ function Fechamento({ clubeId, info, modalidade, filialId, itens, estimativa, vo
 }) {
   const [pagamento, setPagamento] = useState<'PIX' | 'DINHEIRO'>(info.pix ? 'PIX' : 'DINHEIRO');
   const [troco, setTroco] = useState('');
-  const [end, setEnd] = useState<EnderecoEntrega>({ logradouro: '', numero: '', complemento: '', bairro: '', referencia: '' });
+  const porDistancia = modalidade === 'ENTREGA' && info.entrega.modo === 'DISTANCIA';
+  const [end, setEnd] = useState<EnderecoEntrega>({ logradouro: '', numero: '', complemento: '', bairro: '', cidade: info.entrega.cidade ?? '', referencia: '' });
+  // Por distância: o servidor mede a rota da loja até o endereço (espera o cliente parar de digitar).
+  const [cotacao, setCotacao] = useState<{ chave: string; r?: TaxaEntregaLoja; erro?: string } | null>(null);
+  const chaveCotacao = porDistancia && end.logradouro.trim().length >= 2 && end.numero.trim() && end.bairro.trim().length >= 2
+    ? JSON.stringify([end.logradouro.trim(), end.numero.trim(), end.bairro.trim(), (end.cidade ?? '').trim()]) : null;
+  const ultima = useRef<string | null>(null);
+  useEffect(() => {
+    if (!chaveCotacao) { ultima.current = null; setCotacao(null); return; }
+    const t = setTimeout(() => {
+      ultima.current = chaveCotacao;
+      setCotacao({ chave: chaveCotacao });
+      clubApi.taxaEntrega(clubeId, { logradouro: end.logradouro.trim(), numero: end.numero.trim(), bairro: end.bairro.trim(), ...((end.cidade ?? '').trim() ? { cidade: (end.cidade ?? '').trim() } : {}) })
+        .then((r) => { if (ultima.current === chaveCotacao) setCotacao({ chave: chaveCotacao, r }); })
+        .catch((e) => { if (ultima.current === chaveCotacao) setCotacao({ chave: chaveCotacao, erro: (e as Error).message }); });
+    }, 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveCotacao, clubeId]);
+  const cotacaoAtual = cotacao && cotacao.chave === chaveCotacao ? cotacao : null;
+  const calculando = porDistancia && !!chaveCotacao && (!cotacaoAtual || (!cotacaoAtual.r && !cotacaoAtual.erro));
   const [telefone, setTelefone] = useState('');
   const [obs, setObs] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const taxa = modalidade === 'ENTREGA' && end.bairro.trim()
+  const taxa = porDistancia ? (cotacaoAtual?.r?.taxa ?? null) : modalidade === 'ENTREGA' && end.bairro.trim()
     ? info.entrega.bairros.find((b) => normal(b.bairro) === normal(end.bairro))?.taxa ?? info.entrega.taxaPadrao
     : modalidade === 'ENTREGA' ? null : 0;
   const loja = info.retirada.lojas.find((l) => l.id === filialId);
@@ -209,7 +233,7 @@ function Fechamento({ clubeId, info, modalidade, filialId, itens, estimativa, vo
       const r = await clubApi.pedir(clubeId, {
         modalidade, filialId: modalidade === 'RETIRADA' ? filialId : undefined, pagamento,
         trocoPara: pagamento === 'DINHEIRO' && troco.trim() ? Number(troco.replace(',', '.')) : null,
-        endereco: modalidade === 'ENTREGA' ? { ...end, complemento: end.complemento || undefined, referencia: end.referencia || undefined } : null,
+        endereco: modalidade === 'ENTREGA' ? { ...end, complemento: end.complemento || undefined, cidade: end.cidade?.trim() || undefined, referencia: end.referencia || undefined } : null,
         telefone: telefone.trim() || null, observacao: obs.trim() || null,
         itens: itens.map((i) => ({ produtoId: i.p.id, quantidade: i.q })),
       });
@@ -224,7 +248,10 @@ function Fechamento({ clubeId, info, modalidade, filialId, itens, estimativa, vo
         {itens.map((i) => (
           <div key={i.p.id} className="flex justify-between text-[13.5px]"><span>{i.q}× {i.p.nome}</span><span>{reais(i.p.precoFinal * i.q)}</span></div>
         ))}
-        {modalidade === 'ENTREGA' && <div className="flex justify-between text-[13.5px] text-[#C9C9E0]"><span>Entrega</span><span>{taxa == null ? 'informe o bairro' : reais(taxa)}</span></div>}
+        {modalidade === 'ENTREGA' && <div className="flex justify-between text-[13.5px] text-[#C9C9E0]">
+          <span>Entrega{porDistancia && cotacaoAtual?.r?.distanciaKm != null ? ` (${cotacaoAtual.r.distanciaKm.toLocaleString('pt-BR')} km)` : ''}</span>
+          <span>{taxa != null ? reais(taxa) : calculando ? 'calculando…' : porDistancia ? (cotacaoAtual?.erro ? 'indisponível' : 'informe o endereço') : 'informe o bairro'}</span>
+        </div>}
         <div className="flex justify-between text-[15px] font-bold pt-2 border-t border-[#2A2A3E]"><span>Total</span><span>{reais(estimativa + (taxa ?? 0))}</span></div>
         <p className="text-[11.5px] text-[#8B8BA7]">O valor final é conferido pela loja na hora do pedido, com o preço de hoje.</p>
       </Caixa>
@@ -240,7 +267,10 @@ function Fechamento({ clubeId, info, modalidade, filialId, itens, estimativa, vo
           <input className={campo} placeholder="Complemento (opcional)" value={end.complemento} onChange={(e) => setEnd({ ...end, complemento: e.target.value })} maxLength={60} />
           <input className={campo} placeholder="Bairro" list="bairros-loja" value={end.bairro} onChange={(e) => setEnd({ ...end, bairro: e.target.value })} maxLength={60} />
           <datalist id="bairros-loja">{info.entrega.bairros.map((b) => <option key={b.bairro} value={b.bairro} />)}</datalist>
-          {end.bairro.trim() && taxa == null && <p className="text-[12px] text-red-300">A loja não entrega neste bairro.</p>}
+          {porDistancia && <input className={campo} placeholder="Cidade" value={end.cidade ?? ''} onChange={(e) => setEnd({ ...end, cidade: e.target.value })} maxLength={60} />}
+          {!porDistancia && end.bairro.trim() && taxa == null && <p className="text-[12px] text-red-300">A loja não entrega neste bairro.</p>}
+          {porDistancia && cotacaoAtual?.erro && <p className="text-[12px] text-red-300" role="alert">{cotacaoAtual.erro}</p>}
+          {porDistancia && cotacaoAtual?.r?.aviso && <p className="text-[12px] text-[#8B8BA7]">{cotacaoAtual.r.aviso}</p>}
           <input className={campo} placeholder="Ponto de referência (opcional)" value={end.referencia} onChange={(e) => setEnd({ ...end, referencia: e.target.value })} maxLength={120} />
           <input className={campo} placeholder="Telefone para o entregador" inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} maxLength={20} />
         </div>
@@ -296,7 +326,7 @@ function DetalhePedido({ clubeId, inicial, fechar }: { clubeId: string; inicial:
         <div className="mt-3 space-y-1">
           {p.itens.map((i, k) => <div key={k} className="flex justify-between text-[13.5px]"><span>{i.quantidade}× {i.nome}</span><span>{reais(i.total)}</span></div>)}
           {p.desconto > 0 && <div className="flex justify-between text-[13px] text-emerald-300"><span>Desconto de membro</span><span>− {reais(p.desconto)}</span></div>}
-          {p.taxaEntrega > 0 && <div className="flex justify-between text-[13px] text-[#C9C9E0]"><span>Entrega</span><span>{reais(p.taxaEntrega)}</span></div>}
+          {p.taxaEntrega > 0 && <div className="flex justify-between text-[13px] text-[#C9C9E0]"><span>Entrega{p.distanciaKm != null ? ` (${p.distanciaKm.toLocaleString('pt-BR')} km)` : ''}</span><span>{reais(p.taxaEntrega)}</span></div>}
           <div className="flex justify-between text-[15px] font-bold pt-2 border-t border-[#2A2A3E]"><span>Total</span><span>{reais(p.total)}</span></div>
         </div>
       </Caixa>

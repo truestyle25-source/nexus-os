@@ -69,59 +69,59 @@ enum StatusCompra {
 }
 
 model Empresa {
-  id                       String                     @id @default(cuid())
-  nome                     String
-  razaoSocial              String?
-  cnpj                     String?                    @unique
-  inscricaoEstadual        String?
-  responsavelCpf           String?
-  responsavelRg            String?
-  cep                      String?
-  endereco                 String?
-  cidade                   String?
-  estado                   String?
+  id                         String                     @id @default(cuid())
+  nome                       String
+  razaoSocial                String?
+  cnpj                       String?                    @unique
+  inscricaoEstadual          String?
+  responsavelCpf             String?
+  responsavelRg              String?
+  cep                        String?
+  endereco                   String?
+  cidade                     String?
+  estado                     String?
   // SIMPLES_NACIONAL | SIMPLES_EXCESSO_SUBLIMITE | REGIME_NORMAL — decide CSOSN (Simples) x CST (normal)
-  regimeTributario         String?
+  regimeTributario           String?
   // Fuso IANA da empresa. O registro de ponto usa para decidir a que DIA
   // pertence uma marcação: às 23h30 em São Paulo a batida é do dia 27, e o
   // mesmo instante em UTC seria do dia 28. Ausente => `America/Sao_Paulo`.
-  fusoHorario              String?                    @default("America/Sao_Paulo")
-  status                   StatusGeral                @default(ATIVO)
-  createdAt                DateTime                   @default(now())
-  updatedAt                DateTime                   @updatedAt
-  origem                   Origem                     @default(MANUAL)
-  filiais                  Filial[]
-  usuarios                 Usuario[]
-  setores                  Setor[]
-  produtos                 Produto[]
-  fornecedores             Fornecedor[]
+  fusoHorario                String?                    @default("America/Sao_Paulo")
+  status                     StatusGeral                @default(ATIVO)
+  createdAt                  DateTime                   @default(now())
+  updatedAt                  DateTime                   @updatedAt
+  origem                     Origem                     @default(MANUAL)
+  filiais                    Filial[]
+  usuarios                   Usuario[]
+  setores                    Setor[]
+  produtos                   Produto[]
+  fornecedores               Fornecedor[]
   // Compras: quando true, pedido precisa de aprovação (compras.administrar) antes do envio.
-  comprasExigeAprovacao    Boolean                    @default(false)
+  comprasExigeAprovacao      Boolean                    @default(false)
   // Fluxo de Caixa: diferença acima deste valor exige aprovação do gestor (o gestor muda na aba Aprovações).
-  limiteAprovacaoGestorCaixa Decimal                  @default(50) @db.Decimal(12, 2)
-  compraRecebimentos       CompraRecebimento[]
-  compraRecebimentoItens   CompraRecebimentoItem[]
-  compraNotasFiscais       CompraNotaFiscal[]
-  compraEnvios             CompraEnvio[]
-  fornecedorContatos       FornecedorContato[]
-  fornecedorProdutos       FornecedorProduto[]
-  fornecedorPrecos         FornecedorPrecoHistorico[]
-  fornecedorDocumentos     FornecedorDocumento[]
-  fornecedorAvaliacoes     FornecedorAvaliacao[]
-  clientes                 Cliente[]
-  assinatura               Assinatura?
-  importacoes              Importacao[]
-  sincronizacoesML         SincronizacaoTarefa[]
-  notificacoesMercadoLivre NotificacaoMercadoLivre[]
-  shopeeConexoes           ShopeeConexao[]
-  shopeeAutorizacoes       ShopeeOAuthState[]
-  producoesKit             ProducaoKit[]
-  dimensoes                Dimensao[]
-  unidades                 Unidade[]
-  tiposProduto             TipoProduto[]
-  fatoresConversao         FatorConversao[]
-  consumosInternos         ConsumoInterno[]
-  nexusErpRecords          NexusErpRecord[]
+  limiteAprovacaoGestorCaixa Decimal                    @default(50) @db.Decimal(12, 2)
+  compraRecebimentos         CompraRecebimento[]
+  compraRecebimentoItens     CompraRecebimentoItem[]
+  compraNotasFiscais         CompraNotaFiscal[]
+  compraEnvios               CompraEnvio[]
+  fornecedorContatos         FornecedorContato[]
+  fornecedorProdutos         FornecedorProduto[]
+  fornecedorPrecos           FornecedorPrecoHistorico[]
+  fornecedorDocumentos       FornecedorDocumento[]
+  fornecedorAvaliacoes       FornecedorAvaliacao[]
+  clientes                   Cliente[]
+  assinatura                 Assinatura?
+  importacoes                Importacao[]
+  sincronizacoesML           SincronizacaoTarefa[]
+  notificacoesMercadoLivre   NotificacaoMercadoLivre[]
+  shopeeConexoes             ShopeeConexao[]
+  shopeeAutorizacoes         ShopeeOAuthState[]
+  producoesKit               ProducaoKit[]
+  dimensoes                  Dimensao[]
+  unidades                   Unidade[]
+  tiposProduto               TipoProduto[]
+  fatoresConversao           FatorConversao[]
+  consumosInternos           ConsumoInterno[]
+  nexusErpRecords            NexusErpRecord[]
 
   // Relações inversas de empresaId (FKs adicionadas em 2026-11-20)
   acaoRadars               AcaoRadar[]
@@ -526,9 +526,9 @@ model Produto {
   producoesKit                 ProducaoKit[]
   consumosInternos             ConsumoInterno[]
   fatoresConversao             FatorConversao[]
+  promocoesClube               Promocao[]
 
   @@unique([empresaId, sku])
-  promocoesClube                Promocao[]
   @@unique([empresaId, codigoBarras])
   @@index([empresaId])
   @@index([sku])
@@ -1233,9 +1233,9 @@ model CompraItem {
 
 // --- Se+ï¿½+ï¿½o 12 Clientes ---
 model Cliente {
-  id                 String      @id @default(cuid())
+  id                 String        @id @default(cuid())
   empresaId          String
-  empresa            Empresa     @relation(fields: [empresaId], references: [id])
+  empresa            Empresa       @relation(fields: [empresaId], references: [id])
   nome               String
   documento          String?
   telefone           String?
@@ -1251,14 +1251,14 @@ model Cliente {
   bairro             String?
   municipio          String?
   uf                 String?
-  valorTotalComprado Decimal     @default(0) @db.Decimal(12, 2)
-  ticketMedio        Decimal     @default(0) @db.Decimal(10, 2)
+  valorTotalComprado Decimal       @default(0) @db.Decimal(12, 2)
+  ticketMedio        Decimal       @default(0) @db.Decimal(10, 2)
   ultimaCompra       DateTime?
-  frequencia         Int         @default(0)
-  status             StatusGeral @default(ATIVO)
-  origem             Origem      @default(MANUAL)
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
+  frequencia         Int           @default(0)
+  status             StatusGeral   @default(ATIVO)
+  origem             Origem        @default(MANUAL)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
   vendas             Venda[]
   membrosClube       MembroClube[]
 
@@ -1409,18 +1409,18 @@ model Caixa {
 }
 
 model MovimentacaoCaixa {
-  id        String             @id @default(cuid())
-  caixaId   String
-  caixa     Caixa              @relation(fields: [caixaId], references: [id], onDelete: Cascade)
-  vendaId   String?
-  venda     Venda?             @relation(fields: [vendaId], references: [id], onDelete: SetNull)
-  tipo      TipoMovimentoCaixa
-  valor     Decimal            @db.Decimal(12, 2)
-  motivo    String?
-  usuarioId String
-  origem    Origem             @default(MANUAL)
+  id              String             @id @default(cuid())
+  caixaId         String
+  caixa           Caixa              @relation(fields: [caixaId], references: [id], onDelete: Cascade)
+  vendaId         String?
+  venda           Venda?             @relation(fields: [vendaId], references: [id], onDelete: SetNull)
+  tipo            TipoMovimentoCaixa
+  valor           Decimal            @db.Decimal(12, 2)
+  motivo          String?
+  usuarioId       String
+  origem          Origem             @default(MANUAL)
   autorizadoPorId String? // supervisor que autorizou (sangria / estorno no PDV)
-  createdAt DateTime           @default(now())
+  createdAt       DateTime           @default(now())
 
   @@index([caixaId])
 }
@@ -1743,18 +1743,18 @@ model Departamento {
 }
 
 model Cargo {
-  id             String        @id @default(cuid())
-  empresaId      String
-  empresa        Empresa       @relation(fields: [empresaId], references: [id], onDelete: Restrict)
-  departamentoId String?
-  departamento   Departamento? @relation(fields: [departamentoId], references: [id])
-  nome           String
-  descricao      String?
+  id              String        @id @default(cuid())
+  empresaId       String
+  empresa         Empresa       @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  departamentoId  String?
+  departamento    Departamento? @relation(fields: [departamentoId], references: [id])
+  nome            String
+  descricao       String?
   /// Cargo de referência do sistema (OPERADOR, SUPERVISOR, FINANCEIRO, GESTOR).
   /// O login do funcionário neste cargo recebe os acessos desse cargo.
   cargoReferencia String?
-  createdAt      DateTime      @default(now())
-  funcionarios   Funcionario[]
+  createdAt       DateTime      @default(now())
+  funcionarios    Funcionario[]
 
   @@index([empresaId])
 }
@@ -2140,22 +2140,22 @@ model Alerta {
 }
 
 model Notificacao {
-  id         String           @id @default(cuid())
-  empresaId  String
-  empresa    Empresa          @relation(fields: [empresaId], references: [id], onDelete: Restrict)
-  usuarioId  String?
-  tipo       String
-  prioridade PrioridadeAlerta @default(MEDIA)
-  titulo     String
-  mensagem   String
-  lida       Boolean          @default(false)
-  origem     String?
-  link       String?
-  createdAt  DateTime         @default(now())
+  id              String           @id @default(cuid())
+  empresaId       String
+  empresa         Empresa          @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  usuarioId       String?
+  tipo            String
+  prioridade      PrioridadeAlerta @default(MEDIA)
+  titulo          String
+  mensagem        String
+  lida            Boolean          @default(false)
+  origem          String?
+  link            String?
+  createdAt       DateTime         @default(now())
   /// Fase 4 · 6 — resumo por e-mail: quando saiu (nulo = ainda não), o último erro e quantas tentativas.
   emailEnviadoEm  DateTime?
   emailErro       String?
-  emailTentativas Int       @default(0)
+  emailTentativas Int              @default(0)
 
   @@index([empresaId, usuarioId, lida])
 }
@@ -2446,23 +2446,23 @@ enum StatusCobrancaPix {
 /// Fase 4 · plano 2 — cobrança de cartão enviada à maquininha Mercado Pago Point pelo PDV.
 /// Só vira pagamento da venda depois de o Mercado Pago dizer "aprovado" com o valor certo.
 model CartaoCobranca {
-  id             String    @id @default(cuid())
+  id             String   @id @default(cuid())
   empresaId      String
-  empresa        Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  empresa        Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
   filialId       String?
   usuarioId      String?
-  provedor       String    @default("MERCADO_PAGO_POINT")
+  provedor       String   @default("MERCADO_PAGO_POINT")
   deviceId       String
-  idIntencao     String?   @unique
+  idIntencao     String?  @unique
   tipo           String // CREDITO | DEBITO
-  parcelas       Int       @default(1)
-  valor          Decimal   @db.Decimal(12, 2)
-  status         String    @default("PENDENTE") // PENDENTE | APROVADO | RECUSADO | CANCELADO
+  parcelas       Int      @default(1)
+  valor          Decimal  @db.Decimal(12, 2)
+  status         String   @default("PENDENTE") // PENDENTE | APROVADO | RECUSADO | CANCELADO
   idPagamento    String?
   statusProvedor String?
   vendaId        String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   @@index([empresaId, status])
   @@index([vendaId])
@@ -2514,18 +2514,18 @@ model PixSettings {
 }
 
 model PixCobranca {
-  id        String            @id @default(cuid())
-  empresaId String
-  empresa   Empresa           @relation(fields: [empresaId], references: [id], onDelete: Restrict)
-  vendaId   String?
-  txid      String            @unique // BACEN: [A-Za-z0-9]{1,25}
-  valor     Decimal           @db.Decimal(12, 2)
-  payload   String // BR Code EMV (copia e cola)
-  status    StatusCobrancaPix @default(PENDENTE)
-  pagoEm    DateTime?
-  expiraEm  DateTime
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
+  id             String            @id @default(cuid())
+  empresaId      String
+  empresa        Empresa           @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  vendaId        String?
+  txid           String            @unique // BACEN: [A-Za-z0-9]{1,25}
+  valor          Decimal           @db.Decimal(12, 2)
+  payload        String // BR Code EMV (copia e cola)
+  status         StatusCobrancaPix @default(PENDENTE)
+  pagoEm         DateTime?
+  expiraEm       DateTime
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
   // Fase 4 · plano 1 — PIX dinâmico do PDV (Asaas ou Mercado Pago da própria empresa)
   provedor       String? // ASAAS | MERCADO_PAGO
   idProvedor     String? // id da cobrança no provedor
@@ -3491,19 +3491,19 @@ model FeedbackLideranca {
 
 // --- FASE 1 PDV PRO - nucleo transacional (append incremental) ---
 model VendaPagamento {
-  id         String         @id @default(cuid())
-  vendaId    String
-  venda      Venda          @relation(fields: [vendaId], references: [id], onDelete: Cascade)
-  empresaId  String
-  empresa    Empresa        @relation(fields: [empresaId], references: [id], onDelete: Restrict)
-  forma      FormaPagamento
-  valor      Decimal        @db.Decimal(12, 2)
-  ordem      Int            @default(1)
-  referencia String?
-  valorRecebido Decimal? @db.Decimal(12, 2) // PDV: dinheiro entregue pelo cliente
-  troco         Decimal? @db.Decimal(12, 2) // PDV: troco devolvido
-  status     String         @default("CONFIRMADO")
-  createdAt  DateTime       @default(now())
+  id            String         @id @default(cuid())
+  vendaId       String
+  venda         Venda          @relation(fields: [vendaId], references: [id], onDelete: Cascade)
+  empresaId     String
+  empresa       Empresa        @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  forma         FormaPagamento
+  valor         Decimal        @db.Decimal(12, 2)
+  ordem         Int            @default(1)
+  referencia    String?
+  valorRecebido Decimal?       @db.Decimal(12, 2) // PDV: dinheiro entregue pelo cliente
+  troco         Decimal?       @db.Decimal(12, 2) // PDV: troco devolvido
+  status        String         @default("CONFIRMADO")
+  createdAt     DateTime       @default(now())
 
   @@index([vendaId])
   @@index([empresaId, forma])
@@ -3667,31 +3667,31 @@ model NexusErpRecord {
 /// Fase 4 · plano 3 — documento fiscal (NFC-e) emitido pelo provedor (Focus NFe).
 /// Um por venda e modelo. A venda vale mesmo se a nota for rejeitada (fica "nota pendente").
 model FiscalDocumento {
-  id            String          @id @default(cuid())
-  empresaId     String
-  empresa       Empresa         @relation(fields: [empresaId], references: [id], onDelete: Restrict)
-  filialId      String?
-  vendaId       String
-  modelo        String          @default("NFCE") // NFCE (NF-e depois)
-  provedor      String          @default("FOCUS_NFE")
-  ambiente      String // HOMOLOGACAO | PRODUCAO
-  referencia    String          @unique // "ref" enviada ao provedor (idempotência)
-  status        String          @default("PENDENTE") // PENDENTE | ENVIANDO | DESCONHECIDO | AUTORIZADO | REJEITADO | PENDENTE_DADOS | CANCELADO
-  numero        String?
-  serie         String?
-  chave         String?
-  protocolo     String?
-  mensagem      String?
-  urlXml        String?
-  urlDanfe      String?
-  qrcodeUrl     String?
-  urlConsulta   String?
-  tentativas    Int             @default(0)
-  autorizadaEm  DateTime?
-  canceladaEm   DateTime?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-  eventos       FiscalEvento[]
+  id           String         @id @default(cuid())
+  empresaId    String
+  empresa      Empresa        @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId     String?
+  vendaId      String
+  modelo       String         @default("NFCE") // NFCE (NF-e depois)
+  provedor     String         @default("FOCUS_NFE")
+  ambiente     String // HOMOLOGACAO | PRODUCAO
+  referencia   String         @unique // "ref" enviada ao provedor (idempotência)
+  status       String         @default("PENDENTE") // PENDENTE | ENVIANDO | DESCONHECIDO | AUTORIZADO | REJEITADO | PENDENTE_DADOS | CANCELADO
+  numero       String?
+  serie        String?
+  chave        String?
+  protocolo    String?
+  mensagem     String?
+  urlXml       String?
+  urlDanfe     String?
+  qrcodeUrl    String?
+  urlConsulta  String?
+  tentativas   Int            @default(0)
+  autorizadaEm DateTime?
+  canceladaEm  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  eventos      FiscalEvento[]
 
   @@unique([empresaId, vendaId, modelo])
   @@index([empresaId, status])
@@ -4411,29 +4411,38 @@ model ConsumidorToken {
 
 /// Configuração do clube de uma empresa. Começa DESLIGADO.
 model ClubeConfig {
-  id                  String   @id @default(cuid())
-  empresaId           String   @unique
-  empresa             Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
-  nome                String
-  logoChave           String?
-  corPrimaria         String?
-  ativo               Boolean  @default(false)
+  id                    String   @id @default(cuid())
+  empresaId             String   @unique
+  empresa               Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  nome                  String
+  logoChave             String?
+  corPrimaria           String?
+  ativo                 Boolean  @default(false)
   /// Aparece na busca de lojas do app. Sem isso, só entra quem recebe o convite da loja.
-  publico             Boolean  @default(false)
-  beneficioPercentual Decimal? @db.Decimal(5, 2)
-  limiteBeneficio     Decimal? @db.Decimal(12, 2)
+  publico               Boolean  @default(false)
+  beneficioPercentual   Decimal? @db.Decimal(5, 2)
+  limiteBeneficio       Decimal? @db.Decimal(12, 2)
   /// Fase 4 · plano 4 — loja do Clube no app: catálogo e pedidos (retirada na loja e/ou entrega da própria loja).
-  lojaAtiva           Boolean  @default(false)
-  retiradaAtiva       Boolean  @default(true)
-  entregaAtiva        Boolean  @default(false)
+  lojaAtiva             Boolean  @default(false)
+  retiradaAtiva         Boolean  @default(true)
+  entregaAtiva          Boolean  @default(false)
   /// Taxa para bairro que não está na lista (nulo = só entrega nos bairros da lista).
-  taxaEntregaPadrao   Decimal? @db.Decimal(10, 2)
+  taxaEntregaPadrao     Decimal? @db.Decimal(10, 2)
   /// Filial que separa e sai para as entregas.
-  filialEntregaId     String?
+  filialEntregaId       String?
   /// Por quantas horas o pedido segura o estoque antes de expirar.
-  reservaHoras        Int      @default(24)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  reservaHoras          Int      @default(24)
+  /// Taxa de entrega por distância pela rua: BAIRRO (tabela de bairros) | DISTANCIA (valor fixo + R$ por km até o raio máximo).
+  taxaEntregaModo       String   @default("BAIRRO")
+  taxaKmFixa            Decimal? @db.Decimal(10, 2)
+  taxaKmValor           Decimal? @db.Decimal(10, 2)
+  taxaKmRaioMax         Decimal? @db.Decimal(6, 1)
+  /// Ponto de saída das entregas (endereço da filial localizado no mapa).
+  entregaOrigemEndereco String?
+  entregaOrigemLat      Float?
+  entregaOrigemLng      Float?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 }
 
 /// Fase 4 · plano 4 — taxa de entrega da própria loja, por bairro.
@@ -4470,6 +4479,8 @@ model PedidoClube {
   subtotal        Decimal           @db.Decimal(12, 2)
   desconto        Decimal           @default(0) @db.Decimal(12, 2)
   taxaEntrega     Decimal           @default(0) @db.Decimal(10, 2)
+  /// Distância pela rua da filial até o endereço (km), quando a taxa foi cobrada por distância.
+  distanciaKm     Decimal?          @db.Decimal(6, 1)
   total           Decimal           @db.Decimal(12, 2)
   endereco        Json?
   telefone        String?
