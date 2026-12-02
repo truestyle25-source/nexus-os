@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle, ArrowLeft, Boxes, CheckCircle2, Copy, CreditCard, Eye, FileCode2,
-  Globe, KeyRound, Landmark, Lock, Mail, MinusCircle, Package, Percent, Printer, QrCode,
+  Globe, KeyRound, Landmark, Lock, Mail, MapPin, MinusCircle, Package, Percent, Printer, QrCode,
   Receipt, Scale, Search, Server, ShieldCheck, ShoppingBag, ShoppingCart, Smartphone,
   MessageCircle, Settings2, Store, Trash2, Truck, Users, Webhook, Wifi, Zap,
 } from 'lucide-react';
@@ -170,6 +170,8 @@ const VENDORS: Vendor[] = [
   { id: 'focusnfe', nome: 'Focus NFe', descricao: 'Emissão de NFC-e das vendas do PDV, com DANFE, consulta e cancelamento.', categoria: 'financeiro', icone: Receipt, meta: 'API REST • token • homologação/produção', badge: 'Fiscal' },
   { id: 'pix', nome: 'PIX', descricao: 'Recebimento BR Code (EMV BACEN) direto na conta da empresa.', categoria: 'financeiro', icone: QrCode, meta: 'BR Code • EMV • BACEN', badge: 'Financeiro', destino: '/configuracoes' },
   // ---- Logística ----
+  // Loja do NEXUS CLUB — taxa de entrega por km pela rua.
+  { id: 'google-maps', nome: 'Google Maps', descricao: 'Distância pela rua da loja até o cliente, para cobrar a entrega do Clube por km.', categoria: 'logistica', icone: MapPin, meta: 'Geocoding API + Routes API • chave', badge: 'Logística' },
   { id: 'melhor-envio', nome: 'Melhor Envio', descricao: 'Cotação e compra de frete direto no PDV.', categoria: 'logistica', icone: Truck, meta: 'API pública', badge: 'Logística' },
   { id: 'correios', nome: 'Correios', descricao: 'Rastreio de encomendas e cálculo de prazo.', categoria: 'logistica', icone: Package, meta: 'Rastreio • PAC/SEDEX', badge: 'Logística' },
   { id: 'jadlog', nome: 'Jadlog', descricao: 'Coleta e rastreio Jadlog com leitura de código de barras.', categoria: 'logistica', icone: Truck, meta: 'Rastreio • Jadlog', badge: 'Logística' },

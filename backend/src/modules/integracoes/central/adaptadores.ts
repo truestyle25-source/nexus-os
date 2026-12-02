@@ -30,6 +30,7 @@ export interface Adaptador {
   testar(config: Record<string, string>, segredos: Record<string, string>): Promise<ResultadoTeste>;
 }
 
+import { distanciaPelaRuaGoogle, ErroMapas, geocodificarGoogle } from '../../clube/mapas-google.js';
 import { DestinoBloqueado, exigirHostPublico, getHttpsFixado, PORTAS_IMAP, PORTAS_SMTP, resolverUrlHttpsPublica } from '../../../lib/destino-seguro.js';
 
 const TIMEOUT_MS = 10_000;
@@ -320,4 +321,26 @@ const focusnfe: Adaptador = {
   },
 };
 
-export const ADAPTADORES: Record<string, Adaptador> = { asaas, woocommerce, mercadopago, whatsapp, 'email-conta': email, focusnfe };
+// ---------------------------------------------------------------------------
+// Google Maps — Geocoding API + Routes API (taxa de entrega por distância da loja do Clube).
+// Leitura de prova: localiza um endereço público fixo e mede uma rota curta entre dois pontos
+// fixos. As duas APIs precisam estar ativas no projeto do Google Cloud. Não cria nada.
+// ---------------------------------------------------------------------------
+const googleMaps: Adaptador = {
+  async testar(_config, segredos) {
+    const chave = (segredos.apiKey ?? '').trim();
+    if (!chave) return { ok: false, codigo: 'CONFIGURACAO_INCOMPLETA', mensagem: 'Informe a chave de API do Google Maps.' };
+    try {
+      const se = await geocodificarGoogle(chave, 'Praça da Sé, Sé, São Paulo - SP, Brasil');
+      const metros = await distanciaPelaRuaGoogle(chave, se, { lat: -23.5614, lng: -46.6559 });
+      return { ok: true, codigo: 'OK', mensagem: `Chave aceita: endereço localizado e rota de teste medida (${(metros / 1000).toFixed(1)} km).`, conta: { nome: 'Google Maps Platform' } };
+    } catch (e) {
+      if (!(e instanceof ErroMapas)) return { ok: false, codigo: 'FALHA_COMUNICACAO', mensagem: 'Não foi possível comunicar com o Google Maps.' };
+      if (e.tipo === 'CHAVE') return { ok: false, codigo: 'CREDENCIAL_INVALIDA', mensagem: e.message };
+      if (e.tipo === 'INDISPONIVEL') return { ok: false, codigo: /limite/i.test(e.message) ? 'LIMITE_API' : 'SERVICO_INDISPONIVEL', mensagem: e.message };
+      return { ok: false, codigo: 'FALHA_COMUNICACAO', mensagem: e.message };
+    }
+  },
+};
+
+export const ADAPTADORES: Record<string, Adaptador> = { asaas, woocommerce, mercadopago, whatsapp, 'email-conta': email, focusnfe, 'google-maps': googleMaps };

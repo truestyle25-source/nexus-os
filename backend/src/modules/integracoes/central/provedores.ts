@@ -83,6 +83,14 @@ export const PROVEDORES: readonly DefinicaoProvedor[] = [
     ],
   },
   {
+    // Loja do NEXUS CLUB — taxa de entrega por distância pela rua (Geocoding API + Routes API).
+    id: 'google-maps', tipo: 'GOOGLE_MAPS', nome: 'Google Maps', autenticacao: 'Chave de API do Google Cloud (Geocoding API + Routes API)', disponibilidade: 'CREDENCIAIS',
+    documentacao: 'https://developers.google.com/maps/documentation/routes/get-api-key',
+    campos: [
+      { chave: 'apiKey', rotulo: 'Chave de API', tipo: 'segredo', obrigatorio: true, secreto: true, ajuda: 'Google Cloud › APIs e serviços › Credenciais › Criar chave de API. Ative a "Geocoding API" e a "Routes API" no projeto e restrinja a chave a essas duas APIs. Usada para cobrar a entrega da loja do Clube por km.' },
+    ],
+  },
+  {
     id: 'whatsapp', tipo: 'WHATSAPP', nome: 'WhatsApp Business', autenticacao: 'WhatsApp Cloud API (Meta) — Access Token', disponibilidade: 'CREDENCIAIS',
     documentacao: 'https://developers.facebook.com/docs/whatsapp/cloud-api',
     campos: [

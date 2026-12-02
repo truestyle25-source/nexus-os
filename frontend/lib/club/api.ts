@@ -99,6 +99,7 @@ export const clubApi = {
   // Fase 4 · plano 4 — loja do clube: catálogo e pedidos (o preço é sempre calculado pelo servidor).
   loja: (clube: string) => pedir<InfoLoja>('GET', `/club/clubes/${clube}/loja`, undefined, true),
   catalogo: (clube: string, filialId?: string) => pedir<{ ativa: boolean; filialId: string | null; produtos: ProdutoLoja[] }>('GET', `/club/clubes/${clube}/catalogo${filialId ? `?filialId=${encodeURIComponent(filialId)}` : ''}`, undefined, true),
+  taxaEntrega: (clube: string, endereco: EnderecoEntrega) => pedir<TaxaEntregaLoja>('POST', `/club/clubes/${clube}/entrega/taxa`, { endereco }, true),
   pedir: (clube: string, d: NovoPedidoLoja) => pedir<{ pedido: PedidoLoja; pix: PixPedido | null }>('POST', `/club/clubes/${clube}/pedidos`, d, true),
   pedidos: (clube: string) => pedir<{ pedidos: PedidoLoja[] }>('GET', `/club/clubes/${clube}/pedidos`, undefined, true),
   pedido: (clube: string, id: string) => pedir<{ pedido: PedidoLoja; pix: PixPedido | null }>('GET', `/club/clubes/${clube}/pedidos/${id}`, undefined, true),
@@ -116,8 +117,13 @@ export interface PromocaoVitrine {
 export interface InfoLoja {
   ativa: boolean; pix: boolean; reservaHoras: number;
   retirada: { ativa: boolean; lojas: Array<{ id: string; nome: string; cidade: string | null }> };
-  entrega: { ativa: boolean; bairros: Array<{ bairro: string; taxa: number }>; taxaPadrao: number | null; filialId: string | null };
+  entrega: {
+    ativa: boolean; bairros: Array<{ bairro: string; taxa: number }>; taxaPadrao: number | null; filialId: string | null;
+    /** DISTANCIA: a taxa vem do servidor (km pela rua da loja até o endereço). */
+    modo?: 'BAIRRO' | 'DISTANCIA'; distancia?: { fixa: number; porKm: number; raioMaxKm: number | null } | null; cidade?: string | null;
+  };
 }
+export interface TaxaEntregaLoja { taxa: number; distanciaKm: number | null; modo: 'BAIRRO' | 'DISTANCIA'; aviso: string | null }
 export interface ProdutoLoja { id: string; nome: string; unidade: string; descricao: string | null; imagem: string | null; categoria: string | null; fracionado: boolean; preco: number; precoFinal: number; precoDoClube: boolean; disponivel: boolean }
 export interface EnderecoEntrega { logradouro: string; numero: string; complemento?: string; bairro: string; cidade?: string; referencia?: string }
 export interface NovoPedidoLoja {
@@ -126,7 +132,7 @@ export interface NovoPedidoLoja {
 }
 export interface PedidoLoja {
   id: string; numero: number; status: string; statusRotulo: string; modalidade: 'RETIRADA' | 'ENTREGA'; pagamento: 'PIX' | 'DINHEIRO'; pago: boolean;
-  filial: string | null; subtotal: number; desconto: number; taxaEntrega: number; total: number; trocoPara: number | null;
+  filial: string | null; subtotal: number; desconto: number; taxaEntrega: number; distanciaKm?: number | null; total: number; trocoPara: number | null;
   endereco: EnderecoEntrega | null; observacao: string | null; reservaAte: string; criadoEm: string; canceladoMotivo: string | null;
   itens: Array<{ produtoId: string; nome: string; quantidade: number; preco: number; desconto: number; total: number; precoDoClube: boolean }>;
 }

@@ -11,7 +11,7 @@ import CartaoPointModal from '@/components/CartaoPointModal';
 
 type Pedido = {
   id: string; numero: number; status: string; statusRotulo: string; modalidade: 'RETIRADA' | 'ENTREGA'; pagamento: 'PIX' | 'DINHEIRO';
-  pago: boolean; filial: string | null; cliente: string; telefone: string | null; total: number; taxaEntrega: number; trocoPara: number | null;
+  pago: boolean; filial: string | null; cliente: string; telefone: string | null; total: number; taxaEntrega: number; distanciaKm?: number | null; trocoPara: number | null;
   endereco: { logradouro: string; numero: string; complemento?: string; bairro: string; referencia?: string } | null;
   observacao: string | null; criadoEm: string; podeVender: boolean;
   itens: Array<{ nome: string; quantidade: number; total: number }>;
@@ -113,7 +113,7 @@ export default function PedidosClube({ caixaId, aoVender }: { caixaId?: string |
                 {' · '}{p.pagamento === 'PIX' ? (p.pago ? 'PIX pago' : 'PIX não pago') : `Dinheiro${p.trocoPara ? ` (troco para ${formatBRL(p.trocoPara)})` : ''}`}
                 {p.telefone ? ` · ${p.telefone}` : ''}
               </div>
-              <div className="text-[11.5px] text-[var(--nexus-muted)]">{p.itens.map((i) => `${i.quantidade}× ${i.nome}`).join(', ')}{p.taxaEntrega > 0 ? ` + entrega ${formatBRL(p.taxaEntrega)}` : ''}</div>
+              <div className="text-[11.5px] text-[var(--nexus-muted)]">{p.itens.map((i) => `${i.quantidade}× ${i.nome}`).join(', ')}{p.taxaEntrega > 0 ? ` + entrega ${formatBRL(p.taxaEntrega)}${p.distanciaKm != null ? ` (${p.distanciaKm.toLocaleString('pt-BR')} km)` : ''}` : ''}</div>
               {p.observacao && <div className="text-[11.5px] text-[var(--nexus-text)]">Obs.: {p.observacao}</div>}
             </div>
             <div className="flex flex-wrap gap-2">
