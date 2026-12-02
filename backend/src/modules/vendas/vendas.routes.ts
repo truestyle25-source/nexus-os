@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma, FormaPagamento } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
@@ -673,6 +674,12 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           }
         }
 
+        // N1: cada linha recebe o id do seu VendaItem antes da criacao, para que o
+        // registro da conversao de unidade (abaixo) atualize exatamente o item criado,
+        // sem comparar valores decimais (comparar Decimal com float falhava em certos
+        // totais, como 83,60 e 89,90, e a venda inteira caia com erro 500).
+        const idsDosItens = itensCalculados.map(() => randomUUID());
+
         const venda = await tx.venda.create({
           data: {
             empresaId: user.empresaId,
@@ -692,7 +699,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             status: 'FINALIZADA',
             createdAt: agoraUtc,
             dataOperacional,
-            itens: { create: itensCalculados.map((i) => ({ produtoId: i.produto.id, quantidade: i.quantidade, preco: i.preco, custoUnitario: Number(i.produto.custo), desconto: i.desconto, total: i.total, promocaoId: i.promocaoId })) },
+            itens: { create: itensCalculados.map((i, indice) => ({ id: idsDosItens[indice], produtoId: i.produto.id, quantidade: i.quantidade, preco: i.preco, custoUnitario: Number(i.produto.custo), desconto: i.desconto, total: i.total, promocaoId: i.promocaoId })) },
           },
           include: { itens: true },
         });
@@ -749,7 +756,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // é usada por Estoque/Compras — elimina duplicação que existia
         // aqui antes.
 
-        for (const item of itensCalculados) {
+        for (const [indice, item] of itensCalculados.entries()) {
           const produto = await tx.produto.findFirst({ where: { id: item.produto.id, empresaId: user.empresaId } });
           if (!produto) throw NaoEncontrado('Produto não encontrado nesta empresa.');
 
@@ -784,14 +791,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             : null;
 
           const snapshotAtualizado = await tx.vendaItem.updateMany({
-            where: {
-              vendaId: venda.id,
-              produtoId: item.produto.id,
-              quantidade: item.quantidade,
-              preco: item.preco,
-              desconto: item.desconto,
-              total: item.total,
-            },
+            where: { id: idsDosItens[indice], vendaId: venda.id },
             data: {
               unidadeVenda: item.produto.unidade,
               fatorAplicado: conversao.fator,
