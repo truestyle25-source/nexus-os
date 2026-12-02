@@ -5,7 +5,7 @@ import type { Prisma, FormaPagamento } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { emitirNfceAposVenda } from '../fiscal/nfce.service.js';
+import { emitirNfceAposVenda, cancelarDocumento } from '../fiscal/nfce.service.js';
 import { carregarPromocoesClube, dividirLinhaPeloClube, valorBeneficioClube, distribuirBeneficio } from '../clube/preco-clube-pdv.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
@@ -1017,7 +1017,25 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       let estornoDinheiro = { valor: 0, caixaId: null as string | null };
       const motivoCancelamento = body.motivo ?? `Cancelamento venda ${id}`;
 
-      const vendaCancelada = await prisma.$transaction(async (tx) => {
+      // N2 — a nota fiscal acompanha a venda. Venda com NFC-e/NF-e autorizada só é cancelada
+      // depois que a nota for cancelada na Focus NFe. O pedido à Focus não pode ficar dentro da
+      // transação (até 30 s, acima do limite dela), então: (1) a transação roda inteira e é
+      // desfeita de propósito, só para validar tudo; (2) a nota é cancelada; (3) a transação roda
+      // de verdade. Se a Focus recusar (ex.: fora do prazo), a venda continua FINALIZADA.
+      // Se o passo 3 falhar depois da nota cancelada, um novo pedido de cancelamento conclui a
+      // venda (a nota já CANCELADA não é enviada de novo).
+      const notasDaVenda = await prisma.fiscalDocumento.findMany({
+        where: { empresaId: user.empresaId, vendaId: id },
+        select: { id: true, modelo: true, status: true },
+      });
+      const notaEmAndamento = notasDaVenda.find((n) => n.status === 'ENVIANDO' || n.status === 'DESCONHECIDO');
+      if (notaEmAndamento) {
+        throw new ErroDeNegocio(`A ${notaEmAndamento.modelo === 'NFE' ? 'NF-e' : 'NFC-e'} desta venda ainda está em processamento na Focus NFe. Consulte a nota na tela Fiscal e tente cancelar a venda de novo.`, 409);
+      }
+      const notasAutorizadas = notasDaVenda.filter((n) => n.status === 'AUTORIZADO');
+
+      class ValidacaoConcluida extends Error {}
+      const cancelarNaTransacao = async (tx: Prisma.TransactionClient) => {
         const bloqueios = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id" FROM "Venda"
           WHERE "id" = ${id} AND "empresaId" = ${user.empresaId}
@@ -1143,12 +1161,32 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         }
 
         return vendaJaCancelada;
-      });
+      };
+
+      if (notasAutorizadas.length) {
+        try {
+          await prisma.$transaction(async (tx) => { await cancelarNaTransacao(tx); throw new ValidacaoConcluida(); });
+        } catch (e) {
+          if (!(e instanceof ValidacaoConcluida)) throw e;
+        }
+        estornoDinheiro = { valor: 0, caixaId: null };
+        const justificativa = `Venda cancelada: ${motivoCancelamento}`.slice(0, 255);
+        for (const nota of notasAutorizadas) {
+          try {
+            await cancelarDocumento(user.empresaId, nota.id, justificativa, user.id);
+          } catch (e) {
+            const tipoNota = nota.modelo === 'NFE' ? 'NF-e' : 'NFC-e';
+            if (e instanceof ErroDeNegocio) throw new ErroDeNegocio(`A venda não foi cancelada porque a ${tipoNota} não pôde ser cancelada. ${e.message}`, e.status);
+            throw e;
+          }
+        }
+      }
+      const vendaCancelada = await prisma.$transaction(cancelarNaTransacao);
 
       await registrarAuditoria({
         usuarioId: user.id, empresaId: user.empresaId, acao: 'EDITAR', entidade: 'Venda', entidadeId: id,
         valorNovo: vendaCancelada, origem: 'MANUAL', ip: req.ip,
-        contexto: `Cancelamento transacional (${motivoCancelamento}). Estorno de estoque: ${body.estornarEstoque ? 'sim' : 'não'}; estorno financeiro (financeiro, indicadores, metas, cliente e caixa): ${body.estornarFinanceiro ? 'sim' : 'não'}.${supervisorCancelValido ? ` Autorizado no balcão pelo supervisor ${autorizacaoCancel?.supervisorNome} (${autorizacaoCancel?.supervisorId}).` : ''}`,
+        contexto: `Cancelamento transacional (${motivoCancelamento}).${notasAutorizadas.length ? ` Nota fiscal cancelada junto (${notasAutorizadas.map((n) => n.modelo).join(', ')}).` : ''} Estorno de estoque: ${body.estornarEstoque ? 'sim' : 'não'}; estorno financeiro (financeiro, indicadores, metas, cliente e caixa): ${body.estornarFinanceiro ? 'sim' : 'não'}.${supervisorCancelValido ? ` Autorizado no balcão pelo supervisor ${autorizacaoCancel?.supervisorNome} (${autorizacaoCancel?.supervisorId}).` : ''}`,
       });
       // Dados extras para o comprovante de cancelamento impresso no PDV.
       return { ...vendaCancelada, estorno: { dinheiro: estornoDinheiro.valor, caixaId: estornoDinheiro.caixaId }, autorizadoPor: autorizacaoCancel ? { id: autorizacaoCancel.supervisorId, nome: autorizacaoCancel.supervisorNome } : null, motivo: motivoCancelamento };
