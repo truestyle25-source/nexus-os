@@ -16,8 +16,6 @@ on:
       confirmar:
         description: 'Digite APLICAR para confirmar que o backup de hoje está verde'
         required: true
-  push:
-    branches: [claude/project-thread-1e680j]
 
 permissions:
   contents: read
@@ -29,10 +27,7 @@ concurrency:
 jobs:
   migrar:
     name: Migrações em produção
-    # No push, só roda quando o commit pede explicitamente (autorização do dono registrada no commit).
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.confirmar == 'APLICAR') ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[aplicar-migracoes-producao]'))
+    if: github.event.inputs.confirmar == 'APLICAR'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
