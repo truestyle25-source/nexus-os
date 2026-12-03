@@ -1,3 +1,4 @@
+import { alertarErro } from './alerta-erro.js';
 import { randomUUID } from 'node:crypto';
 import { prisma } from './prisma.js';
 import { comoSistema } from './tenant-context.js';
@@ -74,6 +75,7 @@ export async function executarUmaVezPorDia(nome: string, tarefa: () => Promise<v
     const mensagem = err instanceof Error ? err.message : String(err);
     await concluirExecucao(nome, { sucesso: false, erro: mensagem }).catch(() => undefined);
     log.error({ err, tarefa: nome, duracaoMs: Date.now() - inicio, evento: 'tarefa_falhou' }, 'tarefa diária falhou');
+    alertarErro({ origem: 'tarefa', onde: nome, erro: err });
     return { executou: true, sucesso: false };
   }
 }
