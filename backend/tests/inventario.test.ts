@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   aceitaContagem, podeMudarStatus, classificarDivergencia,
   resumirSessao, validarContagem, validarAbertura,
-  expandirGrupos, grupoRaiz,
+  expandirGrupos, grupoRaiz, saldoAposAjuste,
 } from '../src/modules/rh/inventario.js';
 
 /**
@@ -192,5 +192,21 @@ test('abertura por grupo: item ja em outra folha aberta e recusado com o motivo'
 
 test('abertura por grupo: grupo sem item na filial explica o motivo', () => {
   const r = validarAbertura({ nome: 'Bebidas', filialId: 'f1', itensNaFilial: 0, itensEmOutraContagem: 0, porGrupo: true });
-  assert.match(r[0], /grupos escolhidos/i);
+  assert.match(r[0], /grupos e tipos escolhidos/i);
+});
+
+// ═══ AJUSTE AUTOMÁTICO AO CONCLUIR ═══════════════════════════════════════
+test('ajuste: sem venda no meio, o saldo vira a contagem', () => {
+  assert.equal(saldoAposAjuste(50, 50, 47), 47);
+  assert.equal(saldoAposAjuste(10, 10, 12), 12);
+});
+
+test('ajuste: venda depois da abertura nao e apagada', () => {
+  // Abriu com 50, contou 47 (faltam 3); vendeu 5 depois: 45 - 3 = 42.
+  assert.equal(saldoAposAjuste(45, 50, 47), 42);
+});
+
+test('ajuste: nunca deixa o saldo negativo e respeita 3 casas', () => {
+  assert.equal(saldoAposAjuste(1, 10, 0), 0);
+  assert.equal(saldoAposAjuste(2.5, 2.5, 2.1), 2.1);
 });

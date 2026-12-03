@@ -681,6 +681,12 @@ model SessaoInventario {
   /// a filial inteira. `grupoNomes` é a cópia legível, como na contagem.
   grupoIds       String[]               @default([])
   grupoNomes     String[]               @default([])
+  /// Tipos de produto escolhidos (Mercadoria, Insumo…). Vazio = todos.
+  tipoIds        String[]               @default([])
+  tipoNomes      String[]               @default([])
+  /// `true` quando, ao concluir, as diferenças viraram movimento de
+  /// inventário no estoque (ajuste automático).
+  estoqueAjustado Boolean               @default(false)
   createdAt      DateTime               @default(now())
   updatedAt      DateTime               @updatedAt
 
@@ -711,6 +717,11 @@ model ContagemInventario {
   /// Grupo do produto (categoria de nível 0) copiado na abertura. NULL =
   /// produto sem categoria.
   grupo             String?
+  /// Tipo do produto (nome do TipoProduto) copiado na abertura.
+  tipo              String?
+  /// Código de barras e SKU copiados na abertura, para identificar o item.
+  codigoBarras      String?
+  sku               String?
   /// Saldo do sistema NO MOMENTO DA ABERTURA. Congelado, nunca recalculado.
   quantidadeSistema Decimal   @db.Decimal(14, 3)
   /// NULL enquanto ninguém contou. É o que distingue "não contado" de

@@ -9,6 +9,16 @@ import { ErroDeNegocio } from '../../lib/erros.js';
 import { filialDoUsuario, exigirFilialPermitida, filtroDeFilial, GESTAO_ESTOQUE } from '../../lib/escopo-filial.js';
 import { aplicarMovimento, transferirEstoque, receberTransferencia, cancelarTransferencia } from './estoque.service.js';
 import { calcularGiroPorProduto, gerarSnapshotDoDia } from './estoque-indicadores.service.js';
+import { produtosDoFiltro, intervaloDeDatas } from './filtro-produto.js';
+
+const dataISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD.');
+/** Filtros comuns às abas Movimentações, Transferências e Curva ABC. */
+const filtrosComuns = {
+  de: dataISO.optional(),
+  ate: dataISO.optional(),
+  grupoId: z.string().min(1).optional(),
+  tipoProdutoId: z.string().min(1).optional(),
+};
 
 const origemMovimento = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO', 'PDV', 'PONTO', 'INTEGRACAO', 'IA']);
 const tipoMovimento = z.enum(['ENTRADA', 'SAIDA', 'AJUSTE', 'INVENTARIO', 'PERDA', 'AVARIA', 'DESCARTE', 'TRANSFERENCIA', 'DEVOLUCAO', 'VENDA', 'COMPRA']);
@@ -69,6 +79,7 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
               ...(podeVerCusto ? { custo: true, precoVenda: true } : { custo: false, precoVenda: false }),
               // Pais até o grupo (nível 0): a tela agrupa e filtra por grupo,
               // e o produto aponta para o subgrupo mais específico.
+              tipoProduto: { select: { id: true, nome: true } },
               categoria: { select: { id: true, nome: true, categoriaPai: { select: { id: true, nome: true, categoriaPai: { select: { id: true, nome: true, categoriaPai: { select: { id: true, nome: true } } } } } } } },
               fornecedor: { select: { id: true, nome: true } },
             },
@@ -262,19 +273,24 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
       const q = z.object({
         status: z.enum(['ENVIADA', 'RECEBIDA', 'CANCELADA']).optional(),
         limite: z.coerce.number().int().min(1).max(200).default(50),
+        ...filtrosComuns,
       }).parse(req.query);
       const limite = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE);
+      const produtosFiltro = await produtosDoFiltro(req.user.empresaId, q);
+      const periodo = intervaloDeDatas(q.de, q.ate);
       const lista = await prisma.transferenciaEstoque.findMany({
         where: {
           empresaId: req.user.empresaId,
           ...(q.status ? { status: q.status } : {}),
+          ...(produtosFiltro ? { produtoId: { in: produtosFiltro } } : {}),
+          ...(periodo ? { enviadoEm: periodo } : {}),
           ...(limite ? { OR: [{ filialOrigemId: limite }, { filialDestinoId: limite }] } : {}),
         },
         orderBy: { enviadoEm: 'desc' },
         take: q.limite,
       });
       const [produtos, filiais] = await Promise.all([
-        prisma.produto.findMany({ where: { empresaId: req.user.empresaId, id: { in: [...new Set(lista.map((t) => t.produtoId))] } }, select: { id: true, nome: true, sku: true, unidade: true } }),
+        prisma.produto.findMany({ where: { empresaId: req.user.empresaId, id: { in: [...new Set(lista.map((t) => t.produtoId))] } }, select: { id: true, nome: true, sku: true, codigoBarras: true, unidade: true } }),
         prisma.filial.findMany({ where: { empresaId: req.user.empresaId }, select: { id: true, nome: true } }),
       ]);
       const produtoPorId = new Map(produtos.map((p) => [p.id, p]));
@@ -353,20 +369,25 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
           tipo: tipoMovimento.optional(),
           take: z.coerce.number().int().min(1).max(500).default(200),
           skip: z.coerce.number().int().min(0).default(0),
+          ...filtrosComuns,
         })
         .parse(req.query);
+      const produtosFiltro = await produtosDoFiltro(req.user.empresaId, query);
+      const periodo = intervaloDeDatas(query.de, query.ate);
       // P3 — usuário limitado à filial só vê as movimentações da própria filial.
       const filialConsultada = filtroDeFilial(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE), query.filialId);
       const where: Prisma.EstoqueMovimentacaoWhereInput = {
         empresaId: req.user.empresaId,
         ...(filialConsultada ? { filialId: filialConsultada } : {}),
         ...(query.produtoId ? { produtoId: query.produtoId } : {}),
+        ...(produtosFiltro ? { AND: [{ produtoId: { in: produtosFiltro } }] } : {}),
         ...(query.tipo ? { tipo: query.tipo } : {}),
+        ...(periodo ? { createdAt: periodo } : {}),
       };
       const [movimentacoes, total] = await Promise.all([
         prisma.estoqueMovimentacao.findMany({
           where,
-          include: { produto: { select: { nome: true, sku: true } }, usuario: { select: { nome: true } }, filial: { select: { nome: true } } },
+          include: { produto: { select: { nome: true, sku: true, codigoBarras: true } }, usuario: { select: { nome: true } }, filial: { select: { nome: true } } },
           orderBy: { createdAt: 'desc' },
           take: query.take,
           skip: query.skip,
@@ -374,6 +395,59 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
         prisma.estoqueMovimentacao.count({ where }),
       ]);
       return { movimentacoes, total, take: query.take, skip: query.skip };
+    },
+  );
+
+  /** Listas para os filtros das abas: grupos (nível 0) e tipos de produto. */
+  app.get(
+    '/estoque/filtros',
+    { preHandler: [app.authenticate, await permissaoMiddleware('estoque', 'visualizar')] },
+    async (req: FastifyRequest) => {
+      const [grupos, tipos] = await Promise.all([
+        prisma.categoria.findMany({ where: { empresaId: req.user.empresaId, categoriaPaiId: null }, select: { id: true, nome: true }, orderBy: { nome: 'asc' } }),
+        prisma.tipoProduto.findMany({ where: { empresaId: req.user.empresaId, ativo: true }, select: { id: true, nome: true }, orderBy: { nome: 'asc' } }),
+      ]);
+      return { grupos, tipos };
+    },
+  );
+
+  /**
+   * Curva ABC por VENDAS no período (faturamento líquido dos itens de vendas
+   * finalizadas). A curva por valor em estoque continua sendo calculada na tela
+   * a partir de GET /estoque — é uma foto de hoje e não tem período.
+   */
+  app.get(
+    '/estoque/curva-abc',
+    { preHandler: [app.authenticate, await permissaoMiddleware('vendas', 'visualizar')] },
+    async (req: FastifyRequest) => {
+      const q = z.object({ filialId: z.string().optional(), ...filtrosComuns }).parse(req.query);
+      const filialConsultada = filtroDeFilial(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE), q.filialId);
+      const produtosFiltro = await produtosDoFiltro(req.user.empresaId, q);
+      const periodo = intervaloDeDatas(q.de, q.ate);
+      const linhas = await prisma.vendaItem.groupBy({
+        by: ['produtoId'],
+        where: {
+          ...(produtosFiltro ? { produtoId: { in: produtosFiltro } } : {}),
+          venda: {
+            empresaId: req.user.empresaId,
+            status: 'FINALIZADA',
+            ...(filialConsultada ? { filialId: filialConsultada } : {}),
+            ...(periodo ? { createdAt: periodo } : {}),
+          },
+        },
+        _sum: { total: true, quantidade: true },
+      });
+      const produtos = await prisma.produto.findMany({
+        where: { empresaId: req.user.empresaId, id: { in: linhas.map((l) => l.produtoId) } },
+        select: { id: true, nome: true, sku: true, codigoBarras: true, unidade: true },
+      });
+      const porId = new Map(produtos.map((p) => [p.id, p]));
+      return {
+        itens: linhas
+          .map((l) => ({ produto: porId.get(l.produtoId) ?? null, id: l.produtoId, valor: Number(l._sum.total ?? 0), quantidade: Number(l._sum.quantidade ?? 0) }))
+          .filter((i) => i.produto && i.valor > 0)
+          .sort((a, b) => b.valor - a.valor),
+      };
     },
   );
 

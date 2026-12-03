@@ -18,6 +18,10 @@ import {
 } from 'lucide-react';
 import api from '@/lib/api';
 import TransferenciasEmTransito from '@/components/estoque/TransferenciasEmTransito';
+import HistoricoTransferencias from '@/components/estoque/HistoricoTransferencias';
+import MovimentacoesView from '@/components/estoque/MovimentacoesView';
+import CurvaAbcView from '@/components/estoque/CurvaAbcView';
+import FiltrosEstoque, { useOpcoesFiltro, filtroInicial, type FiltroValor } from '@/components/estoque/FiltrosEstoque';
 import { formatBRL, formatDate } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 
@@ -42,6 +46,7 @@ type EstoqueItem = {
     estoqueMinimo?: number;
     validade?: string | null;
     categoria?: CategoriaComPai | null;
+    tipoProduto?: { id: string; nome: string } | null;
     fornecedor?: { id: string; nome: string } | null;
   };
 };
@@ -76,6 +81,9 @@ type ContagemSessao = {
   contadoPor: string | null; contadoEm: string | null;
   observacoes: string | null;
   grupo?: string | null;
+  tipo?: string | null;
+  codigoBarras?: string | null;
+  sku?: string | null;
   divergencia: 'BATEU' | 'SOBROU' | 'FALTOU' | null;
 };
 type SessaoInventario = {
@@ -85,6 +93,8 @@ type SessaoInventario = {
   concluidoPor: string | null; concluidoEm: string | null;
   observacoes: string | null;
   grupoIds: string[]; grupoNomes: string[];
+  tipoIds?: string[]; tipoNomes?: string[];
+  estoqueAjustado?: boolean;
   contagens: ContagemSessao[];
   resumo: { total: number; contados: number; pendentes: number; bateram: number; sobraram: number; faltaram: number; fechavel: boolean };
 };
@@ -93,6 +103,8 @@ type ResumoSessao = {
   filial: { id: string; nome: string } | null;
   criadoPor: string | null; criadoEm: string; concluidoPor: string | null; concluidoEm: string | null;
   grupoNomes?: string[];
+  tipoNomes?: string[];
+  estoqueAjustado?: boolean;
   resumo: SessaoInventario['resumo'];
 };
 type EstoqueResponse = {
@@ -208,15 +220,6 @@ const ESTOQUE_PRINT = `
 
 const date = (value?: string | null) => formatDate(value);
 
-const relativeTime = (value: string) => {
-  const diff = Date.now() - new Date(value).getTime();
-  const mins = Math.max(1, Math.floor(diff / 60000));
-  if (mins < 60) return `h ${mins} min`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `h ${hours}h`;
-  return `h ${Math.floor(hours / 24)}d`;
-};
-
 function statusOf(item: EstoqueItem) {
   const qtd = Number(item.quantidade || 0);
   const min = Number(item.produto?.estoqueMinimo || 0);
@@ -288,10 +291,11 @@ function PreviaSaldo({ tipo, atual, quantidade, unidade }: { tipo: string; atual
  * conta precisa escrever a contagem antes de saber o número esperado, senão
  * conta o que o sistema quer e o inventário não descobre desvio nenhum.
  */
-type NovaContagem = { nome: string; filialId: string; cegas: boolean; porGrupo: boolean; grupoIds: string[] };
+type NovaContagem = { nome: string; filialId: string; cegas: boolean; porGrupo: boolean; grupoIds: string[]; tipoIds: string[] };
 type GrupoInventario = { id: string; nome: string; itens: number; emContagem: number };
 
 const SEM_GRUPO_NOME = 'Sem grupo';
+const SEM_TIPO_NOME = 'Sem tipo';
 
 function FolhaInventario({
   sessao, abertas, filiais, nova, setNova, abrir, setAbrir, salvando, erro, aviso,
@@ -319,14 +323,15 @@ function FolhaInventario({
   // Grupos da filial escolhida no formulário de abertura, com quantos itens
   // cada um tem e quantos já estão em outra contagem aberta.
   const [grupos, setGrupos] = useState<GrupoInventario[]>([]);
+  const [tiposInv, setTiposInv] = useState<GrupoInventario[]>([]);
   const [carregandoGrupos, setCarregandoGrupos] = useState(false);
   useEffect(() => {
-    if (!abrir || !nova.filialId) { setGrupos([]); return; }
+    if (!abrir || !nova.filialId) { setGrupos([]); setTiposInv([]); return; }
     let vivo = true;
     setCarregandoGrupos(true);
     api.get<any>('/estoque/inventarios/grupos', { params: { filialId: nova.filialId } })
-      .then((resp) => { if (vivo) setGrupos(((resp as any).data ?? resp)?.grupos ?? []); })
-      .catch(() => { if (vivo) setGrupos([]); })
+      .then((resp) => { if (vivo) { const d = (resp as any).data ?? resp; setGrupos(d?.grupos ?? []); setTiposInv(d?.tipos ?? []); } })
+      .catch(() => { if (vivo) { setGrupos([]); setTiposInv([]); } })
       .finally(() => { if (vivo) setCarregandoGrupos(false); });
     return () => { vivo = false; };
   }, [abrir, nova.filialId]);
@@ -335,7 +340,11 @@ function FolhaInventario({
   // servidor: só mostra a parte que a pessoa vai contar agora.
   const [filtroGrupo, setFiltroGrupo] = useState<string>('TODOS');
   const [busca, setBusca] = useState('');
-  useEffect(() => { setFiltroGrupo('TODOS'); setBusca(''); }, [sessao?.id]);
+  // Separar a folha por grupo ou por tipo de produto.
+  const [separarPor, setSepararPor] = useState<'grupo' | 'tipo'>('grupo');
+  useEffect(() => { setFiltroGrupo('TODOS'); setBusca(''); }, [sessao?.id, separarPor]);
+  const chaveDe = useCallback((c: ContagemSessao) => separarPor === 'tipo' ? (c.tipo || SEM_TIPO_NOME) : (c.grupo || SEM_GRUPO_NOME), [separarPor]);
+  const SEM_NOME = separarPor === 'tipo' ? SEM_TIPO_NOME : SEM_GRUPO_NOME;
 
   // REVELAÇÃO DO SALDO DO SISTEMA
   // ------------------------------
@@ -352,35 +361,35 @@ function FolhaInventario({
   const gruposDaFolha = useMemo(() => {
     const mapa = new Map<string, { total: number; contados: number }>();
     for (const c of sessao?.contagens ?? []) {
-      const g = c.grupo || SEM_GRUPO_NOME;
+      const g = chaveDe(c);
       const atual = mapa.get(g) ?? { total: 0, contados: 0 };
       atual.total++;
       if (c.quantidadeContada !== null) atual.contados++;
       mapa.set(g, atual);
     }
     return Array.from(mapa.entries()).sort(([a], [b]) =>
-      a === SEM_GRUPO_NOME ? 1 : b === SEM_GRUPO_NOME ? -1 : a.localeCompare(b, 'pt-BR'));
-  }, [sessao?.contagens]);
+      a === SEM_NOME ? 1 : b === SEM_NOME ? -1 : a.localeCompare(b, 'pt-BR'));
+  }, [sessao?.contagens, chaveDe, SEM_NOME]);
 
   const linhas = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return (sessao?.contagens ?? [])
-      .filter((c) => filtroGrupo === 'TODOS' || (c.grupo || SEM_GRUPO_NOME) === filtroGrupo)
-      .filter((c) => !termo || c.produtoNome.toLowerCase().includes(termo) || (c.local || '').toLowerCase().includes(termo));
-  }, [sessao?.contagens, filtroGrupo, busca]);
+      .filter((c) => filtroGrupo === 'TODOS' || chaveDe(c) === filtroGrupo)
+      .filter((c) => !termo || [c.produtoNome, c.local, c.codigoBarras, c.sku].some((v) => (v || '').toLowerCase().includes(termo)));
+  }, [sessao?.contagens, filtroGrupo, busca, chaveDe]);
 
   // Seções por grupo, na ordem dos chips.
   const secoes = useMemo(() => {
     const ordem = gruposDaFolha.map(([g]) => g);
     const porGrupo = new Map<string, ContagemSessao[]>();
     for (const c of linhas) {
-      const g = c.grupo || SEM_GRUPO_NOME;
+      const g = chaveDe(c);
       const l = porGrupo.get(g) ?? [];
       l.push(c);
       porGrupo.set(g, l);
     }
     return ordem.filter((g) => porGrupo.has(g)).map((g) => [g, porGrupo.get(g)!] as const);
-  }, [linhas, gruposDaFolha]);
+  }, [linhas, gruposDaFolha, chaveDe]);
 
   const outrasAbertas = abertas.filter((a) => a.id !== sessao?.id);
   const pillsAbertas = outrasAbertas.length > 0 && (
@@ -398,20 +407,42 @@ function FolhaInventario({
   //  Sem sessão: a porta de entrada
   if (!sessao) {
     const selecionaveis = grupos.filter((g) => g.itens - g.emContagem > 0);
-    const itensEscolhidos = nova.porGrupo
-      ? grupos.filter((g) => nova.grupoIds.includes(g.id)).reduce((s, g) => s + g.itens, 0)
-      : grupos.reduce((s, g) => s + g.itens, 0);
-    const podeAbrir = !!nova.nome.trim() && !!nova.filialId && (!nova.porGrupo || nova.grupoIds.length > 0);
+    // Estimativa só quando um dos dois filtros está em uso: com grupo E tipo
+    // a folha é a interseção, e o servidor é quem sabe o número.
+    const soma = (lista: GrupoInventario[], ids: string[]) => lista.filter((g) => ids.includes(g.id)).reduce((s, g) => s + g.itens, 0);
+    const itensEscolhidos: number | null = !nova.porGrupo
+      ? grupos.reduce((s, g) => s + g.itens, 0)
+      : nova.grupoIds.length && nova.tipoIds.length ? null
+        : nova.grupoIds.length ? soma(grupos, nova.grupoIds) : soma(tiposInv, nova.tipoIds);
+    const algoEscolhido = nova.grupoIds.length > 0 || nova.tipoIds.length > 0;
+    const podeAbrir = !!nova.nome.trim() && !!nova.filialId && (!nova.porGrupo || algoEscolhido);
     const alternarGrupo = (id: string) => setNova({
       ...nova,
       grupoIds: nova.grupoIds.includes(id) ? nova.grupoIds.filter((g) => g !== id) : [...nova.grupoIds, id],
     });
+    const alternarTipo = (id: string) => setNova({
+      ...nova,
+      tipoIds: nova.tipoIds.includes(id) ? nova.tipoIds.filter((g) => g !== id) : [...nova.tipoIds, id],
+    });
+    const chip = (g: GrupoInventario, marcado: boolean, alternar: (id: string) => void) => {
+      const livre = g.itens - g.emContagem > 0;
+      return (
+        <button key={g.id} type="button" disabled={!livre} onClick={() => alternar(g.id)}
+          aria-pressed={marcado}
+          title={livre ? '' : 'Já está em uma contagem aberta'}
+          className={`h-10 pl-3 pr-4 rounded-full border text-[12.5px] inline-flex items-center gap-2 transition disabled:opacity-40 disabled:cursor-not-allowed ${marcado ? 'border-violet-500/60 bg-violet-500/15 text-white' : 'border-[var(--nexus-border)] bg-[var(--nexus-panel-2)] text-[var(--nexus-text)] hover:border-violet-500/40'}`}>
+          <span className={`w-4 h-4 rounded-[5px] border grid place-items-center text-[10px] ${marcado ? 'bg-violet-500 border-violet-500 text-white' : 'border-[var(--nexus-border)]'}`}>{marcado ? '✓' : ''}</span>
+          {g.nome}
+          <span className="text-[10.5px] text-[var(--nexus-muted)]">{livre ? `${g.itens} ${g.itens === 1 ? 'item' : 'itens'}` : 'em contagem'}</span>
+        </button>
+      );
+    };
     return (
       <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-5">
         {pillsAbertas}
         <h2 className="text-[15px] font-medium">Nova contagem</h2>
         <p className="text-[11.5px] text-[var(--nexus-muted)] mt-1 mb-4">
-          Conte a filial inteira ou só os grupos de produto que você quer. O saldo do sistema é congelado
+          Conte a filial inteira ou só os grupos e tipos de produto que você quer. O saldo do sistema é congelado
           no instante da abertura, então a divergência compara o que estava lá com o que realmente existe.
         </p>
         {erro && <p className="mb-3 rounded-[12px] bg-red-500/10 border border-red-500/20 p-3 text-[11px] text-red-200">{erro}</p>}
@@ -442,8 +473,8 @@ function FolhaInventario({
             <div>
               <label className="block text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)] mb-2">O que contar</label>
               <div className="inline-flex p-1 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)]">
-                {([[false, 'Estoque inteiro'], [true, 'Só alguns grupos']] as const).map(([v, rot]) => (
-                  <button key={rot} type="button" onClick={() => setNova({ ...nova, porGrupo: v, grupoIds: v ? nova.grupoIds : [] })}
+                {([[false, 'Estoque inteiro'], [true, 'Escolher grupos e tipos']] as const).map(([v, rot]) => (
+                  <button key={rot} type="button" onClick={() => setNova({ ...nova, porGrupo: v, grupoIds: v ? nova.grupoIds : [], tipoIds: v ? nova.tipoIds : [] })}
                     className={`h-9 px-4 rounded-full text-[12.5px] ${nova.porGrupo === v ? 'bg-[var(--nexus-accent)] text-white font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>
                     {rot}
                   </button>
@@ -458,30 +489,27 @@ function FolhaInventario({
                   ) : !grupos.length ? (
                     <p className="text-[11.5px] text-[var(--nexus-muted)]">Esta filial não tem itens em estoque.</p>
                   ) : (
-                    <>
-                      <div className="flex flex-wrap gap-2">
-                        {grupos.map((g) => {
-                          const livre = g.itens - g.emContagem > 0;
-                          const marcado = nova.grupoIds.includes(g.id);
-                          return (
-                            <button key={g.id} type="button" disabled={!livre} onClick={() => alternarGrupo(g.id)}
-                              aria-pressed={marcado}
-                              title={livre ? '' : 'Este grupo já está em uma contagem aberta'}
-                              className={`h-10 pl-3 pr-4 rounded-full border text-[12.5px] inline-flex items-center gap-2 transition disabled:opacity-40 disabled:cursor-not-allowed ${marcado ? 'border-violet-500/60 bg-violet-500/15 text-white' : 'border-[var(--nexus-border)] bg-[var(--nexus-panel-2)] text-[var(--nexus-text)] hover:border-violet-500/40'}`}>
-                              <span className={`w-4 h-4 rounded-[5px] border grid place-items-center text-[10px] ${marcado ? 'bg-violet-500 border-violet-500 text-white' : 'border-[var(--nexus-border)]'}`}>{marcado ? '✓' : ''}</span>
-                              {g.nome}
-                              <span className="text-[10.5px] text-[var(--nexus-muted)]">{livre ? `${g.itens} ${g.itens === 1 ? 'item' : 'itens'}` : 'em contagem'}</span>
+                    <div className="space-y-3">
+                      <div>
+                        <div className="flex items-center gap-3 mb-1.5">
+                          <span className="text-[11px] font-medium text-[var(--nexus-text)]">Grupos</span>
+                          {selecionaveis.length > 1 && (
+                            <button type="button" onClick={() => setNova({ ...nova, grupoIds: nova.grupoIds.length === selecionaveis.length ? [] : selecionaveis.map((g) => g.id) })}
+                              className="text-[11px] text-violet-300 hover:text-violet-200">
+                              {nova.grupoIds.length === selecionaveis.length ? 'Desmarcar todos' : 'Marcar todos'}
                             </button>
-                          );
-                        })}
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">{grupos.map((g) => chip(g, nova.grupoIds.includes(g.id), alternarGrupo))}</div>
                       </div>
-                      {selecionaveis.length > 1 && (
-                        <button type="button" onClick={() => setNova({ ...nova, grupoIds: nova.grupoIds.length === selecionaveis.length ? [] : selecionaveis.map((g) => g.id) })}
-                          className="mt-2 text-[11.5px] text-violet-300 hover:text-violet-200">
-                          {nova.grupoIds.length === selecionaveis.length ? 'Desmarcar todos' : 'Marcar todos'}
-                        </button>
+                      {tiposInv.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-medium text-[var(--nexus-text)] mb-1.5">Tipos de produto</div>
+                          <div className="flex flex-wrap gap-2">{tiposInv.map((t) => chip(t, nova.tipoIds.includes(t.id), alternarTipo))}</div>
+                        </div>
                       )}
-                    </>
+                      <p className="text-[11px] text-[var(--nexus-muted)]">Marcando grupo e tipo juntos, entram só os produtos que são dos dois (ex.: Bebidas que são Mercadoria).</p>
+                    </div>
                   )}
                 </div>
               )}
@@ -499,7 +527,7 @@ function FolhaInventario({
               </button>
               <button type="button" onClick={() => setAbrir(false)}
                 className="h-11 px-5 rounded-full border border-[var(--nexus-border)] text-[13px] text-[var(--nexus-text)]">Cancelar</button>
-              {nova.filialId && grupos.length > 0 && (!nova.porGrupo || nova.grupoIds.length > 0) && (
+              {nova.filialId && grupos.length > 0 && (!nova.porGrupo || algoEscolhido) && itensEscolhidos !== null && (
                 <span className="text-[11.5px] text-[var(--nexus-muted)]">{itensEscolhidos} {itensEscolhidos === 1 ? 'item' : 'itens'} na folha</span>
               )}
             </div>
@@ -524,6 +552,14 @@ function FolhaInventario({
               <span className="inline-flex items-center rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-0.5 text-[10.5px] text-violet-200">
                 {sessao.grupoNomes.length === 1 ? 'Grupo' : 'Grupos'}: {sessao.grupoNomes.join(', ')}
               </span>
+            )}
+            {(sessao.tipoNomes ?? []).length > 0 && (
+              <span className="inline-flex items-center rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[10.5px] text-sky-200">
+                {sessao.tipoNomes!.length === 1 ? 'Tipo' : 'Tipos'}: {sessao.tipoNomes!.join(', ')}
+              </span>
+            )}
+            {sessao.estoqueAjustado && (
+              <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10.5px] text-emerald-200">Estoque ajustado</span>
             )}
           </h2>
           <p className="text-[11px] text-[var(--nexus-muted)] mt-1">
@@ -555,9 +591,9 @@ function FolhaInventario({
               <button type="button" disabled={salvando} onClick={() => onFechar('CANCELADA')}
                 className="h-11 px-4 rounded-full border border-[var(--nexus-border)] text-[13px] text-[var(--nexus-text)] disabled:opacity-40">Cancelar contagem</button>
               <button type="button" disabled={salvando || !r?.fechavel} onClick={() => onFechar('CONCLUIDA')}
-                title={r?.fechavel ? '' : 'Faltam itens sem contar'}
+                title={r?.fechavel ? 'Fecha a folha e ajusta o estoque dos itens que não bateram' : 'Faltam itens sem contar'}
                 className="h-11 px-4 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-[13px] text-emerald-200 disabled:opacity-40 disabled:border-[var(--nexus-border)] disabled:bg-[var(--nexus-panel-2)] disabled:text-[var(--nexus-muted)]">
-                Concluir contagem
+                Concluir e ajustar estoque
               </button>
             </>
           )}
@@ -583,19 +619,33 @@ function FolhaInventario({
       {/* Filtro por grupo dentro da folha: conta e imprime só um grupo. */}
       {sessao.contagens.length > 0 && (
         <div className="estoque-print-hide mb-3 flex flex-col lg:flex-row lg:items-center gap-3">
+          <div className="inline-flex p-1 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] w-fit">
+            {([['grupo', 'Por grupo'], ['tipo', 'Por tipo']] as const).map(([v, rot]) => (
+              <button key={v} type="button" onClick={() => setSepararPor(v)}
+                className={`h-8 px-3 rounded-full text-[11.5px] ${separarPor === v ? 'bg-[var(--nexus-accent)] text-white font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>{rot}</button>
+            ))}
+          </div>
           {gruposDaFolha.length > 1 && (
             <div className="flex flex-wrap gap-1.5">
               {([['TODOS', { total: sessao.contagens.length, contados: r?.contados ?? 0 }] as const, ...gruposDaFolha]).map(([g, info]) => (
                 <button key={g} type="button" onClick={() => setFiltroGrupo(g)}
                   className={`h-8 px-3 rounded-full border text-[11.5px] ${filtroGrupo === g ? 'border-violet-500/60 bg-violet-500/15 text-white' : 'border-[var(--nexus-border)] bg-[var(--nexus-panel-2)] text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>
-                  {g === 'TODOS' ? 'Todos os grupos' : g} <span className="font-mono text-[10.5px] opacity-80">{info.contados}/{info.total}</span>
+                  {g === 'TODOS' ? (separarPor === 'tipo' ? 'Todos os tipos' : 'Todos os grupos') : g} <span className="font-mono text-[10.5px] opacity-80">{info.contados}/{info.total}</span>
                 </button>
               ))}
             </div>
           )}
           <div className="relative lg:ml-auto lg:w-72">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--nexus-muted)]" />
-            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar produto ou local"
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Produto, código de barras ou local"
+              onKeyDown={(e) => {
+                // Leitor de código de barras digita o código e manda Enter:
+                // se sobrou um item só, o cursor pula para a contagem dele.
+                if (e.key !== 'Enter' || linhas.length !== 1) return;
+                e.preventDefault();
+                const alvo = document.querySelector<HTMLInputElement>(`input[data-contagem="${linhas[0].id}"]`);
+                alvo?.focus(); alvo?.select();
+              }}
               className="w-full h-9 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] pl-9 pr-3 text-[12px] outline-none focus:border-violet-500/40" />
           </div>
         </div>
@@ -630,7 +680,14 @@ function FolhaInventario({
                   return (
                     <tr key={c.id} className="border-b border-[var(--nexus-border)]">
                       <td className="px-4 py-2.5 text-[11px] text-[var(--nexus-muted)] font-mono">{numero}</td>
-                      <td className="px-4 py-2.5 text-[12px] font-medium">{c.produtoNome}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="text-[12px] font-medium">{c.produtoNome}</div>
+                        {(c.codigoBarras || c.sku) && (
+                          <div className="text-[10.5px] font-mono text-[var(--nexus-muted)] mt-0.5">
+                            {c.codigoBarras ? <>EAN {c.codigoBarras}</> : null}{c.codigoBarras && c.sku ? ' · ' : ''}{c.sku ? <>SKU {c.sku}</> : null}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-2.5 text-[11px] text-[var(--nexus-muted)]">{c.local || '—'}</td>
                       {revelarSaldo && <td className="px-4 py-2.5 font-mono text-[12px]">{c.quantidadeSistema}</td>}
                       <td className="px-4 py-2.5">
@@ -638,6 +695,7 @@ function FolhaInventario({
                           type="number" min="0" step="0.001"
                           defaultValue={c.quantidadeContada === null ? '' : String(c.quantidadeContada)}
                           disabled={!editavel}
+                          data-contagem={c.id}
                           onBlur={(e) => {
                             const bruto = e.target.value;
                             const n = bruto === '' ? null : Number(bruto);
@@ -678,8 +736,9 @@ function FolhaInventario({
       )}
       <p className="mt-4 text-[10.5px] text-[var(--nexus-muted)]">
         A contagem é salva: pode fechar o navegador e voltar. O saldo exibido é o que estava
-        gravado quando a folha abriu. Concluir NÃO ajusta o estoque — registrar a diferença é um
-        movimento de inventário, feito pelo botão de ações da aba Visão Geral.
+        gravado quando a folha abriu. Ao concluir, o estoque dos itens que não bateram é ajustado
+        sozinho (movimento de inventário, visível em Movimentações). Vendas feitas durante a
+        contagem são respeitadas: o ajuste aplica só a diferença encontrada.
       </p>
     </div>
   );
@@ -689,7 +748,11 @@ export default function EstoquePage() {
 
   const [tab, setTab] = useState<'overview' | 'mov' | 'inventory' | 'transfer' | 'abc'>('overview');
   const [data, setData] = useState<EstoqueResponse | null>(null);
-  const [movs, setMovs] = useState<Movimento[]>([]);
+  const opcoesFiltro = useOpcoesFiltro();
+  const [tipoFiltro, setTipoFiltro] = useState('ALL');
+  // Filtro de grupo/tipo da lista de saldos para transferir.
+  const [filtroTransf, setFiltroTransf] = useState<FiltroValor>(() => filtroInicial('tudo'));
+  const [modoTransf, setModoTransf] = useState<'nova' | 'historico'>('nova');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -768,7 +831,7 @@ export default function EstoquePage() {
   // a sessao foi aberta.
   const [sessao, setSessao] = useState<SessaoInventario | null>(null);
   const [historico, setHistorico] = useState<ResumoSessao[]>([]);
-  const [nova, setNova] = useState<NovaContagem>({ nome: '', filialId: '', cegas: true, porGrupo: false, grupoIds: [] });
+  const [nova, setNova] = useState<NovaContagem>({ nome: '', filialId: '', cegas: true, porGrupo: false, grupoIds: [], tipoIds: [] });
   // Folha escolhida pelo gestor. Com contagem por grupo pode haver várias
   // abertas ao mesmo tempo; `null` = a primeira aberta, 'NOVA' = formulário.
   const [sessaoEscolhida, setSessaoEscolhida] = useState<string | null>(null);
@@ -813,17 +876,18 @@ export default function EstoquePage() {
 
   const abrirSessao = useCallback(async () => {
     if (!nova.nome.trim() || !nova.filialId) return;
-    if (nova.porGrupo && !nova.grupoIds.length) return;
+    if (nova.porGrupo && !nova.grupoIds.length && !nova.tipoIds.length) return;
     setSalvando(true); setErroInv(null); setAviso(null);
     try {
       const r = await api.post<any>("/estoque/inventarios", {
         nome: nova.nome.trim(), filialId: nova.filialId, cegas: nova.cegas,
-        ...(nova.porGrupo ? { grupoIds: nova.grupoIds } : {}),
+        ...(nova.porGrupo && nova.grupoIds.length ? { grupoIds: nova.grupoIds } : {}),
+        ...(nova.porGrupo && nova.tipoIds.length ? { tipoIds: nova.tipoIds } : {}),
       });
       const s = ((r as any).data ?? r)?.sessao;
       setSessao(s);
       setAbrir(false);
-      setNova({ nome: "", filialId: "", cegas: true, porGrupo: false, grupoIds: [] });
+      setNova({ nome: "", filialId: "", cegas: true, porGrupo: false, grupoIds: [], tipoIds: [] });
       setSessaoEscolhida(s?.id ?? null);
       await carregarInventario(s?.id ?? null);
     } catch (e: any) {
@@ -846,13 +910,23 @@ export default function EstoquePage() {
   const fecharSessao = useCallback(async (status: "CONCLUIDA" | "CANCELADA") => {
     if (!sessao) return;
     if (status === "CANCELADA" && typeof window !== "undefined" && !window.confirm(
-      "Cancelar a contagem?\n\nA folha continua no histórico, mas não aceita mais lançamentos.",
+      "Cancelar a contagem?\n\nA folha continua no histórico, mas não aceita mais lançamentos. O estoque não muda.",
     )) return;
+    if (status === "CONCLUIDA" && typeof window !== "undefined") {
+      const diferentes = sessao.contagens.filter((c) => c.divergencia === 'SOBROU' || c.divergencia === 'FALTOU').length;
+      if (!window.confirm(diferentes
+        ? `Concluir a contagem e ajustar o estoque?\n\n${diferentes} item(ns) não bateram e terão o saldo corrigido para o que foi contado. Depois de concluída, a folha não aceita mais lançamentos.`
+        : "Concluir a contagem?\n\nTodos os itens bateram: o estoque não muda.")) return;
+    }
     setSalvando(true); setErroInv(null);
     try {
       const r = await api.post<any>("/estoque/inventarios/" + sessao.id + "/fechar", { status });
       setSessao(((r as any).data ?? r)?.sessao ?? null);
-      setAviso(status === "CONCLUIDA" ? "Contagem concluída. O resultado fica no histórico; corrigir o saldo é um movimento de inventário." : "Contagem cancelada.");
+      const ajustados = Number(((r as any).data ?? r)?.ajustados ?? 0);
+      setAviso(status === "CONCLUIDA"
+        ? (ajustados ? `Contagem concluída. Estoque ajustado em ${ajustados} item(ns); os movimentos aparecem na aba Movimentações.` : "Contagem concluída. Todos os itens bateram, o estoque não mudou.")
+        : "Contagem cancelada. O estoque não mudou.");
+      await load();
       await carregarInventario();
     } catch (e: any) {
       setErroInv(e?.message ?? "Não foi possível fechar a contagem.");
@@ -866,8 +940,6 @@ export default function EstoquePage() {
     try {
       const response = await api.get<EstoqueResponse>('/estoque', { params: { diasParado: DIAS_PARADO, diasGiro: 30 } });
       setData(response.data);
-      const mov = await api.get<{ movimentacoes: Movimento[] }>('/estoque/movimentacoes', { params: { take: 100 } });
-      setMovs(mov.data.movimentacoes || []);
     } catch (e: any) {
       setError(e?.message || 'Não foi possível carregar o estoque.');
     } finally {
@@ -911,9 +983,10 @@ export default function EstoquePage() {
     const matchesText = !text || [item.produto?.nome, item.produto?.sku, item.produto?.codigoBarras, item.lote, item.local].some(v => String(v || '').toLowerCase().includes(text));
     const matchesFilial = filial === 'ALL' || item.filialId === filial;
     const matchesCategoria = categoria === 'ALL' || grupoDe(item).id === categoria;
+    const matchesTipo = tipoFiltro === 'ALL' || (item.produto?.tipoProduto?.id ?? 'SEM_TIPO') === tipoFiltro;
     const matchesStatus = status === 'ALL' || statusOf(item).label === status;
-    return matchesText && matchesFilial && matchesCategoria && matchesStatus;
-  }), [items, query, filial, categoria, status]);
+    return matchesText && matchesFilial && matchesCategoria && matchesTipo && matchesStatus;
+  }), [items, query, filial, categoria, tipoFiltro, status]);
 
   // O gate de custos  do servidor. O total NO pode ser recalculado aqui a
   // partir das linhas: antes essa era a linha `?? items.reduce(...)`, que
@@ -943,31 +1016,6 @@ export default function EstoquePage() {
     return `${(reais.reduce((a: number, b: number) => a + b, 0) / reais.length).toFixed(1)}x`;
   })();
 
-  /**
-   * Curva ABC por PRODUTO, nao por linha de estoque.
-   *
-   * items sao linhas de estoque (produto x filial). Um produto com saldo em
-   * tres filiais aparecia tres vezes, era contado tres vezes e o valor total
-   * da curva somava o mesmo dinheiro tres vezes - enquanto o cartao dizia
-   * "N SKUs". Aqui as linhas sao agrupadas por produto antes de qualquer conta.
-   */
-  const abc = useMemo(() => {
-    const porProduto = new Map<string, { produto: EstoqueItem['produto']; valor: number }>();
-    for (const i of items) {
-      const valor = Number(i.valorTotal || 0);
-      const anterior = porProduto.get(i.produtoId);
-      if (anterior) anterior.valor += valor;
-      else porProduto.set(i.produtoId, { produto: i.produto, valor });
-    }
-    const groups = Array.from(porProduto.entries()).map(([id, g]) => ({ id, produto: g.produto, valor: g.valor }));
-    groups.sort((a, b) => b.valor - a.valor);
-    const total = groups.reduce((s, g) => s + g.valor, 0) || 1;
-    let accumulated = 0;
-    return groups.map(g => {
-      accumulated += g.valor;
-      return { ...g, classe: accumulated / total <= 0.8 ? 'A' : accumulated / total <= 0.95 ? 'B' : 'C' };
-    });
-  }, [items]);
 
   async function submitAdjustment() {
     if (!selected) return;
@@ -1073,6 +1121,7 @@ export default function EstoquePage() {
                 <div className="flex flex-col lg:flex-row gap-3">
                   <div className="relative flex-1"><Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--nexus-muted)]" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por nome, SKU, EAN, lote ou local" className="w-full h-11 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] pl-11 pr-4 text-[13px] outline-none focus:border-violet-500/40" /></div>
                   <Select value={filial} onChange={setFilial} options={[["ALL", "Todas as filiais"], ...filiais.map(([id, name]) => [id, name] as [string, string])]} />
+                  <Select value={tipoFiltro} onChange={setTipoFiltro} options={[["ALL", "Todos os tipos"], ...opcoesFiltro.tipos.map((t) => [t.id, t.nome] as [string, string]), ["SEM_TIPO", "Sem tipo"]]} />
                   <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] w-fit">
                     {([['ALL', 'Todos'], ['OK', 'OK'], ['BAIXO', 'Baixo'], ['RUPTURA', 'Ruptura']] as const).map(([v, rot]) => (
                       <button key={v} type="button" onClick={() => setStatus(v)}
@@ -1152,7 +1201,7 @@ export default function EstoquePage() {
               </div>
             </>}
 
-            {tab === 'mov' && <MovementTable movs={movs} />}
+            {tab === 'mov' && <MovimentacoesView grupos={opcoesFiltro.grupos} tipos={opcoesFiltro.tipos} />}
 
             {tab === 'inventory' && (
               <FolhaInventario
@@ -1186,7 +1235,7 @@ export default function EstoquePage() {
                       <tr>
                         <th className="py-2 pr-3 font-bold">Contagem</th>
                         <th className="py-2 pr-3 font-bold">Filial</th>
-                        <th className="py-2 pr-3 font-bold">Grupos</th>
+                        <th className="py-2 pr-3 font-bold">Grupos / tipos</th>
                         <th className="py-2 pr-3 font-bold">Tipo</th>
                         <th className="py-2 pr-3 font-bold">Aberta por</th>
                         <th className="py-2 pr-3 font-bold">Fechada por</th>
@@ -1200,7 +1249,7 @@ export default function EstoquePage() {
                           className={`border-t border-[var(--nexus-border)] cursor-pointer hover:bg-[var(--nexus-panel-2)] ${h.id === sessao?.id ? 'bg-violet-500/5' : ''}`}>
                           <td className="py-2 pr-3">{h.nome}</td>
                           <td className="py-2 pr-3">{h.filial?.nome ?? "—"}</td>
-                          <td className="py-2 pr-3 text-[var(--nexus-muted)]">{h.grupoNomes?.length ? h.grupoNomes.join(', ') : 'Estoque inteiro'}</td>
+                          <td className="py-2 pr-3 text-[var(--nexus-muted)]">{[...(h.grupoNomes ?? []), ...(h.tipoNomes ?? [])].join(', ') || 'Estoque inteiro'}</td>
                           <td className="py-2 pr-3">
                             <span className={h.cegas ? "text-amber-300" : "text-[var(--nexus-muted)]"}>{h.cegas ? "Às cegas" : "Com saldo"}</span>
                           </td>
@@ -1213,6 +1262,7 @@ export default function EstoquePage() {
                           <td className="py-2 pr-3 font-mono text-[11px]">
                             {h.resumo.contados}/{h.resumo.total}
                             {h.resumo.faltaram > 0 && <span className="text-red-300"> · {h.resumo.faltaram} faltando</span>}
+                            {h.estoqueAjustado && <span className="text-emerald-300"> · estoque ajustado</span>}
                           </td>
                           <td className="py-2">
                             <span className={h.status === "CONCLUIDA" ? "text-emerald-300" : h.status === "CANCELADA" ? "text-[var(--nexus-muted)]" : "text-amber-300"}>
@@ -1231,8 +1281,19 @@ export default function EstoquePage() {
               <TransferenciasEmTransito versao={versaoTransito} onMudou={load} />
             )}
             {tab === 'transfer' && (
+              <div className="estoque-print-hide inline-flex p-1 rounded-full bg-[var(--nexus-panel)] border border-[var(--nexus-border)] mb-4">
+                {([['nova', 'Transferir saldo'], ['historico', 'Histórico de transferências']] as const).map(([v, rot]) => (
+                  <button key={v} type="button" onClick={() => setModoTransf(v)}
+                    className={`h-9 px-4 rounded-full text-[12.5px] ${modoTransf === v ? 'bg-[var(--nexus-accent)] text-white font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>{rot}</button>
+                ))}
+              </div>
+            )}
+            {tab === 'transfer' && modoTransf === 'nova' && (
+              <FiltrosEstoque valor={filtroTransf} onChange={setFiltroTransf} grupos={opcoesFiltro.grupos} tipos={opcoesFiltro.tipos} periodo={false} />
+            )}
+            {tab === 'transfer' && modoTransf === 'nova' && (
               <TransferView
-                items={items}
+                items={items.filter((i) => (!filtroTransf.grupoId || grupoDe(i).id === filtroTransf.grupoId) && (!filtroTransf.tipoProdutoId || i.produto?.tipoProduto?.id === filtroTransf.tipoProdutoId))}
                 filiais={filiais}
                 origem={tOrigem}
                 destino={tDestino}
@@ -1244,16 +1305,18 @@ export default function EstoquePage() {
                 onSelect={abrirTransferencia}
               />
             )}
+            {tab === 'transfer' && modoTransf === 'historico' && (
+              <HistoricoTransferencias grupos={opcoesFiltro.grupos} tipos={opcoesFiltro.tipos} versao={versaoTransito} />
+            )}
 
-            {tab === 'abc' && (!podeVerCusto ? (
-              // A curva ABC  CLASSIFICA!O POR VALOR: sem `custos:visualizar`
-              // ela no tem o que classificar. Mostrar as classes com valor
-              // zerado seria pior que esconder  pareceria que a empresa no
-              // tem nenhum valor em estoque.
-              <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-10 text-center text-[13px] text-[var(--nexus-muted)]">
-                A curva ABC é calculada sobre o valor em estoque. Requer a permissão de custos para ser exibida.
-              </div>
-            ) : <div className="grid lg:grid-cols-[0.9fr_1.1fr] gap-4"><div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-5"><h3 className="font-medium">Curva ABC · Valor em estoque</h3><p className="text-[11px] text-[var(--nexus-muted)] mt-1 mb-5">Classificação calculada sobre o valor atual de cada SKU. Não é o faturamento de vendas.</p><div className="space-y-2">{abc.slice(0, 12).map(i => <div key={i.id} className="flex items-center gap-3"><span className={`w-7 h-7 rounded-full grid place-items-center text-[11px] font-bold ${i.classe === 'A' ? 'bg-violet-500/15 text-violet-300' : i.classe === 'B' ? 'bg-amber-500/15 text-amber-300' : 'bg-white/10 text-[var(--nexus-muted)]'}`}>{i.classe}</span><div className="min-w-0 flex-1"><div className="text-[12px] truncate">{i.produto?.nome}</div><div className="h-1.5 bg-[var(--nexus-panel-2)] rounded-full mt-1 overflow-hidden"><div className="h-full bg-violet-500 rounded-full" style={{ width: `${Math.min(100, Number(i.valor) / Math.max(...abc.map(x => Number(x.valor)), 1) * 100)}%` }} /></div></div><span className="font-mono text-[11px] text-[var(--nexus-muted)]">{money(i.valor)}</span></div>)}</div></div><div className="space-y-3">{(['A','B','C'] as const).map(cls => { const count = abc.filter(i => i.classe === cls).length; const value = abc.filter(i => i.classe === cls).reduce((s,i) => s + Number(i.valor), 0); return <div key={cls} className="rounded-[16px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-4 flex items-center justify-between"><div><div className="text-[13px] font-medium">Classe {cls}</div><div className="text-[11px] text-[var(--nexus-muted)] mt-1">{count} SKUs classificados</div></div><div className="font-mono text-[13px]">{money(value)}</div></div>; })}</div></div>)}
+            {tab === 'abc' && (
+              <CurvaAbcView
+                podeVerCusto={podeVerCusto}
+                grupos={opcoesFiltro.grupos}
+                tipos={opcoesFiltro.tipos}
+                itensEstoque={items.map((i) => ({ produtoId: i.produtoId, valor: Number(i.valorTotal || 0), grupoId: grupoDe(i).id, tipoProdutoId: i.produto?.tipoProduto?.id ?? null, produto: i.produto }))}
+              />
+            )}
           </>
         )}
       </main>
@@ -1305,7 +1368,6 @@ function Kpi({ title, value, trend, icon, tone = 'neutral', onClick }: { title: 
 function Th({ children }: { children: React.ReactNode }) { return <th className="px-4 py-3.5 font-medium whitespace-nowrap">{children}</th>; }
 function Select({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: [string,string][] }) { return <div className="relative"><select value={value} onChange={e => onChange(e.target.value)} className="h-11 min-w-[145px] appearance-none rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-4 pr-9 text-[13px] outline-none focus:border-violet-500/40">{options.map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--nexus-muted)]" /></div>; }
 
-function MovementTable({ movs }: { movs: Movimento[] }) { return <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] overflow-hidden"><div className="p-5 border-b border-[var(--nexus-border)]"><h2 className="text-[15px] font-medium">Movimentações recentes</h2><p className="text-[11px] text-[var(--nexus-muted)] mt-1">Registros reais do histórico de estoque.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left"><thead><tr className="border-b border-[var(--nexus-border)] text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]"><Th>{traduzir('tipo', "Tipo")}</Th><Th>{traduzir('produto', "Produto")}</Th><Th>Filial</Th><Th>{traduzir('quantidade', "Quantidade")}</Th><Th>Documento</Th><Th>{traduzir('usuario', "Usuário")}</Th><Th>{traduzir('data', "Data")}</Th></tr></thead><tbody>{movs.map(m => <tr key={m.id} className="border-b border-[var(--nexus-border)]"><td className="px-5 py-4"><span className={`inline-flex px-2.5 py-1 rounded-full text-[10px] border ${m.quantidade >= 0 ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20' : 'text-red-300 bg-red-500/10 border-red-500/20'}`}>{m.tipo}</span></td><td className="px-5 py-4"><div className="text-[12px] font-medium">{m.produto?.nome}</div><div className="text-[10px] text-[var(--nexus-muted)] font-mono">{m.produto?.sku || ''}</div></td><td className="px-5 py-4 text-[12px] text-[var(--nexus-muted)]">{m.filial?.nome || ''}</td><td className="px-5 py-4 font-mono text-[12px]">{m.quantidade > 0 ? '+' : ''}{m.quantidade}</td><td className="px-5 py-4 font-mono text-[11px] text-[var(--nexus-muted)]">{m.documento || ''}</td><td className="px-5 py-4 text-[11px] text-[var(--nexus-muted)]">{m.usuario?.nome || 'Sistema'}</td><td className="px-5 py-4 text-[11px] text-[var(--nexus-muted)]">{relativeTime(m.createdAt)}</td></tr>)}</tbody></table></div>{!movs.length && <div className="p-10 text-center text-[13px] text-[var(--nexus-muted)]">Nenhuma movimentação registrada.</div>}</div>; }
 
 /** Quantos cartes a grade mostra antes de resumir. Ver o rodap. */
 const LIMITE_CARDS = 60;

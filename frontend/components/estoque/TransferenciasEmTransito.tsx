@@ -73,7 +73,7 @@ export default function TransferenciasEmTransito({ versao, onMudou }: { versao: 
   if (!lista.length && !erro) return null;
 
   return (
-    <div className="rounded-[18px] border border-amber-500/20 bg-[var(--nexus-panel)] p-5 mb-4">
+    <div className="estoque-print-hide rounded-[18px] border border-amber-500/20 bg-[var(--nexus-panel)] p-5 mb-4">
       <h2 className="text-[15px] font-medium flex items-center gap-2">
         <Truck className="w-4 h-4 text-amber-300" />Em trânsito
         <span className="text-[11px] font-normal text-[var(--nexus-muted)]">· {lista.length} aguardando o recebimento</span>

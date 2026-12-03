@@ -134,12 +134,12 @@ export function validarAbertura(input: {
   if (!input.filialId) erros.push('Escolha a filial que será contada.');
   if (input.itensNaFilial === 0) {
     erros.push(input.porGrupo
-      ? 'Os grupos escolhidos não têm nenhum item em estoque nesta filial.'
+      ? 'Os grupos e tipos escolhidos não têm nenhum item em estoque nesta filial.'
       : 'Esta filial não tem nenhum item em estoque para contar.');
   }
   if (input.itensEmOutraContagem > 0) {
     erros.push(input.porGrupo
-      ? `${input.itensEmOutraContagem} item(ns) destes grupos já estão em outra contagem aberta nesta filial. Retome a que está em andamento ou escolha outros grupos.`
+      ? `${input.itensEmOutraContagem} item(ns) desta seleção já estão em outra contagem aberta nesta filial. Retome a que está em andamento ou escolha outros grupos ou tipos.`
       : 'Já existe uma contagem aberta nesta filial. Retome a que está em andamento.');
   }
   return erros;
@@ -193,3 +193,19 @@ export function grupoRaiz(categorias: CategoriaArvore[], categoriaId: string | n
 
 /** Id usado na tela para "produtos sem grupo". Não é id de categoria. */
 export const SEM_GRUPO = 'SEM_GRUPO';
+
+/** Id usado na tela para "produtos sem tipo". Não é id de TipoProduto. */
+export const SEM_TIPO = 'SEM_TIPO';
+
+/**
+ * Saldo final do ajuste automático de um item, ao concluir a contagem.
+ *
+ * A diferença é medida contra o saldo CONGELADO na abertura e aplicada sobre
+ * o saldo de AGORA. Se a contagem começou às 8h com 50 no sistema, contou 47,
+ * e às 10h vendeu 5 (saldo agora 45), o certo é 45 + (47 − 50) = 42 — e não
+ * 47, que apagaria as 5 vendas feitas depois da abertura.
+ */
+export function saldoAposAjuste(atual: number, congelado: number, contada: number): number {
+  const alvo = atual + (contada - congelado);
+  return Math.max(0, Math.round(alvo * 1000) / 1000);
+}

@@ -7,8 +7,9 @@ import { ErroDeNegocio } from '../../lib/erros.js';
 import {
   aceitaContagem, podeMudarStatus, classificarDivergencia,
   resumirSessao, validarContagem, validarAbertura,
-  expandirGrupos, grupoRaiz, SEM_GRUPO, type CategoriaArvore,
+  expandirGrupos, grupoRaiz, SEM_GRUPO, SEM_TIPO, saldoAposAjuste, type CategoriaArvore,
 } from './inventario.js';
+import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
 
 /**
  * ROTAS — SESSÃO DE INVENTÁRIO (Ciclo 6)
@@ -20,15 +21,12 @@ import {
  * 2. guardam a contagem item a item, com QUEM e QUANDO;
  * 3. permitem retomar uma folha aberta em outro dia;
  * 4. fecham a folha, recusando se sobrar item sem contar;
- * 5. listam o histórico, com autor e data de cada uma.
- *
- * O QUE ELAS NÃO FAZEM — E POR QUÊ
- * ---------------------------------
- * Não aplicam a diferença no estoque. Um inventário acha desvio; corrigir o
- * saldo é decisão da empresa, e ela passa por um movimento de inventário no
- * botão de ações, com motivo e auditoria. Se a rota ajustasse o estoque sozinha,
- * fechar a folha viraria um ajuste em massa sem que ninguém tivesse olhado a
- * diferença.
+ * 5. ao CONCLUIR, gravam a diferença no estoque como movimento de inventário
+ *    (pedido do samuel em 03/12/2026: concluir a contagem reajusta o estoque).
+ *    Quem conclui precisa de `estoque:administrar`, a folha pode ser revista
+ *    antes com "Mostrar o saldo do sistema", e cada ajuste fica no histórico
+ *    de movimentações com o documento INV-xxxx e na auditoria;
+ * 6. listam o histórico, com autor e data de cada uma.
  *
  * MULTI-TENANT
  * ------------
@@ -58,6 +56,8 @@ const criarSchema = z.object({
    * produtos sem categoria.
    */
   grupoIds: z.array(z.string().min(1)).max(200).optional().default([]),
+  /** Só produtos destes tipos (Mercadoria, Insumo…). `SEM_TIPO` = sem tipo. */
+  tipoIds: z.array(z.string().min(1)).max(50).optional().default([]),
 });
 
 /** Categorias da empresa, para descer e subir a árvore de grupos. */
@@ -121,6 +121,9 @@ function paraSessaoDTO(s: any) {
     contadoEm: c.contadoEm ? c.contadoEm.toISOString() : null,
     observacoes: c.observacoes,
     grupo: c.grupo ?? null,
+    tipo: c.tipo ?? null,
+    codigoBarras: c.codigoBarras ?? null,
+    sku: c.sku ?? null,
     divergencia: classificarDivergencia(quantidadesNumericas(c).quantidadeSistema, quantidadesNumericas(c).quantidadeContada),
   }));
   return {
@@ -136,6 +139,9 @@ function paraSessaoDTO(s: any) {
     observacoes: s.observacoes,
     grupoIds: s.grupoIds ?? [],
     grupoNomes: s.grupoNomes ?? [],
+    tipoIds: s.tipoIds ?? [],
+    tipoNomes: s.tipoNomes ?? [],
+    estoqueAjustado: !!s.estoqueAjustado,
     contagens,
     resumo: resumirSessao((s.contagens ?? []).map(quantidadesNumericas)),
   };
@@ -179,6 +185,8 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
         concluidoEm: s.concluidoEm ? s.concluidoEm.toISOString() : null,
         observacoes: s.observacoes,
         grupoNomes: s.grupoNomes ?? [],
+        tipoNomes: s.tipoNomes ?? [],
+        estoqueAjustado: !!s.estoqueAjustado,
         resumo: resumirSessao((s.contagens ?? []).map(quantidadesNumericas)),
       })),
       abertas: sessoes.filter((s: any) => s.status === 'ABERTA').length,
@@ -207,14 +215,20 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
     const categorias = await categoriasDaEmpresa(empresaId);
     const estoques = await prisma.estoque.findMany({
       where: { empresaId, filialId },
-      select: { id: true, produto: { select: { categoriaId: true } } },
+      select: { id: true, produto: { select: { categoriaId: true, tipoProduto: { select: { id: true, nome: true } } } } },
     });
     const emAberto = new Set((await prisma.contagemInventario.findMany({
       where: { empresaId, sessao: { filialId, status: 'ABERTA' } },
       select: { estoqueId: true },
     })).map((c) => c.estoqueId));
     const porGrupo = new Map<string, { id: string; nome: string; itens: number; emContagem: number }>();
+    const porTipo = new Map<string, { id: string; nome: string; itens: number; emContagem: number }>();
     for (const e of estoques) {
+      const tid = e.produto.tipoProduto?.id ?? SEM_TIPO;
+      const t = porTipo.get(tid) ?? { id: tid, nome: e.produto.tipoProduto?.nome ?? 'Sem tipo', itens: 0, emContagem: 0 };
+      t.itens++;
+      if (emAberto.has(e.id)) t.emContagem++;
+      porTipo.set(tid, t);
       const raiz = grupoRaiz(categorias, e.produto.categoriaId);
       const id = raiz?.id ?? SEM_GRUPO;
       const g = porGrupo.get(id) ?? { id, nome: raiz?.nome ?? 'Sem grupo', itens: 0, emContagem: 0 };
@@ -224,7 +238,9 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
     }
     const grupos = [...porGrupo.values()].sort((a, b) =>
       a.id === SEM_GRUPO ? 1 : b.id === SEM_GRUPO ? -1 : a.nome.localeCompare(b.nome, 'pt-BR'));
-    return { grupos };
+    const tipos = [...porTipo.values()].sort((a, b) =>
+      a.id === SEM_TIPO ? 1 : b.id === SEM_TIPO ? -1 : a.nome.localeCompare(b.nome, 'pt-BR'));
+    return { grupos, tipos };
   });
 
   app.post('/estoque/inventarios', escrita, async (req: any) => {
@@ -239,21 +255,28 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
 
     const categorias = await categoriasDaEmpresa(empresaId);
     const porGrupo = b.grupoIds.length > 0;
+    const porTipo = b.tipoIds.length > 0;
     const semGrupo = b.grupoIds.includes(SEM_GRUPO);
+    const semTipo = b.tipoIds.includes(SEM_TIPO);
+    const tiposEmpresa = porTipo
+      ? await prisma.tipoProduto.findMany({ where: { empresaId, id: { in: b.tipoIds } }, select: { id: true, nome: true } })
+      : [];
+    if (porTipo && tiposEmpresa.length === 0 && !semTipo) {
+      throw new ErroDeNegocio('Nenhum dos tipos escolhidos existe nesta empresa.', 422);
+    }
+    const tiposValidos = new Set(tiposEmpresa.map((t) => t.id));
     const escolhidas = expandirGrupos(categorias, b.grupoIds.filter((id) => id !== SEM_GRUPO));
     if (porGrupo && escolhidas.size === 0 && !semGrupo) {
       throw new ErroDeNegocio('Nenhum dos grupos escolhidos existe nesta empresa.', 422);
     }
     const estoquesFilial = await prisma.estoque.findMany({
       where: { empresaId, filialId: filial.id },
-      include: { produto: { select: { id: true, nome: true, unidade: true, categoriaId: true } } },
+      include: { produto: { select: { id: true, nome: true, unidade: true, categoriaId: true, codigoBarras: true, sku: true, tipoProduto: { select: { id: true, nome: true } } } } },
       orderBy: { produto: { nome: 'asc' } },
     });
-    const estoques = porGrupo
-      ? estoquesFilial.filter((e) => e.produto.categoriaId
-        ? escolhidas.has(e.produto.categoriaId)
-        : semGrupo)
-      : estoquesFilial;
+    const estoques = estoquesFilial
+      .filter((e) => !porGrupo || (e.produto.categoriaId ? escolhidas.has(e.produto.categoriaId) : semGrupo))
+      .filter((e) => !porTipo || (e.produto.tipoProduto ? tiposValidos.has(e.produto.tipoProduto.id) : semTipo));
     // A trava é por ITEM: o mesmo item em duas folhas abertas teria o saldo
     // congelado duas vezes. Grupos diferentes podem ser contados juntos.
     const itensEmOutraContagem = estoques.length === 0 ? 0 : await prisma.contagemInventario.count({
@@ -264,7 +287,7 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     const erros = validarAbertura({
-      nome: b.nome, filialId: b.filialId, itensNaFilial: estoques.length, itensEmOutraContagem, porGrupo,
+      nome: b.nome, filialId: b.filialId, itensNaFilial: estoques.length, itensEmOutraContagem, porGrupo: porGrupo || porTipo,
     });
     if (erros.length > 0) throw new ErroDeNegocio(erros[0], 422);
 
@@ -278,6 +301,10 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
           grupoIds: porGrupo ? b.grupoIds : [],
           grupoNomes: porGrupo
             ? b.grupoIds.map((id) => id === SEM_GRUPO ? 'Sem grupo' : categorias.find((c) => c.id === id)?.nome).filter((n): n is string => !!n)
+            : [],
+          tipoIds: porTipo ? b.tipoIds : [],
+          tipoNomes: porTipo
+            ? b.tipoIds.map((id) => id === SEM_TIPO ? 'Sem tipo' : tiposEmpresa.find((t) => t.id === id)?.nome).filter((n): n is string => !!n)
             : [],
         },
       });
@@ -294,6 +321,9 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
             unidade: e.produto.unidade ?? null,
             local: e.local ?? null,
             grupo: grupoRaiz(categorias, e.produto.categoriaId)?.nome ?? null,
+            tipo: e.produto.tipoProduto?.nome ?? null,
+            codigoBarras: e.produto.codigoBarras ?? null,
+            sku: e.produto.sku ?? null,
             quantidadeSistema: e.quantidade,
           })),
         });
@@ -303,9 +333,9 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
 
     await registrarAuditoria({
       usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: 'SessaoInventario', entidadeId: sessao.id,
-      valorNovo: { nome: sessao.nome, filial: filial.nome, cegas: sessao.cegas, itens: estoques.length, grupos: sessao.grupoNomes },
+      valorNovo: { nome: sessao.nome, filial: filial.nome, cegas: sessao.cegas, itens: estoques.length, grupos: sessao.grupoNomes, tipos: sessao.tipoNomes },
       origem: 'MANUAL', ip: req.ip,
-      contexto: `Inventario "${sessao.nome}" aberto em ${filial.nome} com ${estoques.length} item(ns)${sessao.grupoNomes.length ? ` dos grupos ${sessao.grupoNomes.join(', ')}` : ''}${sessao.cegas ? ' em visao cega' : ''}.`,
+      contexto: `Inventario "${sessao.nome}" aberto em ${filial.nome} com ${estoques.length} item(ns)${sessao.grupoNomes.length ? ` dos grupos ${sessao.grupoNomes.join(', ')}` : ''}${sessao.tipoNomes.length ? ` dos tipos ${sessao.tipoNomes.join(', ')}` : ''}${sessao.cegas ? ' em visao cega' : ''}.`,
     });
 
     const completa = await carregarSessao(empresaId, sessao.id);
@@ -387,7 +417,7 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
     const b = fecharSchema.parse(req.body ?? {});
     const s = await prisma.sessaoInventario.findFirst({
       where: { id: req.params.id, empresaId },
-      include: { contagens: { select: { quantidadeSistema: true, quantidadeContada: true } } },
+      include: { contagens: { select: { quantidadeSistema: true, quantidadeContada: true, produtoId: true, estoqueId: true } } },
     });
     if (!s) throw new ErroDeNegocio('Contagem nao encontrada nesta empresa.', 404);
     if (!podeMudarStatus(s.status, b.status)) {
@@ -407,23 +437,57 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
         409,
       );
     }
-    const salva = await prisma.sessaoInventario.update({
-      where: { id: s.id },
-      data: {
-        status: b.status,
-        concluidoPorId: req.user.id,
-        concluidoEm: new Date(),
-        ...(b.observacoes !== undefined ? { observacoes: b.observacoes } : {}),
-      },
+    // AJUSTE AUTOMÁTICO AO CONCLUIR
+    // ----------------------------
+    // Concluir grava a diferença no estoque, como movimento de INVENTÁRIO de
+    // cada item que não bateu, na mesma transação que fecha a folha: ou a
+    // folha fecha com o estoque ajustado, ou nada muda. A diferença é a do
+    // saldo congelado na abertura, aplicada sobre o saldo de agora (ver
+    // `saldoAposAjuste`), para não apagar vendas feitas durante a contagem.
+    const divergentes = b.status === 'CONCLUIDA'
+      ? s.contagens.filter((c) => c.estoqueId && c.quantidadeContada !== null
+        && Number(c.quantidadeContada) !== Number(c.quantidadeSistema))
+      : [];
+    const ajustes: Array<{ produtoId: string; de: number; para: number }> = [];
+    const salva = await prisma.$transaction(async (tx) => {
+      // Fecha só se ainda está ABERTA: dois cliques em "Concluir" não ajustam duas vezes.
+      const fechou = await tx.sessaoInventario.updateMany({
+        where: { id: s.id, empresaId, status: 'ABERTA' },
+        data: {
+          status: b.status,
+          concluidoPorId: req.user.id,
+          concluidoEm: new Date(),
+          estoqueAjustado: b.status === 'CONCLUIDA',
+          ...(b.observacoes !== undefined ? { observacoes: b.observacoes } : {}),
+        },
+      });
+      if (fechou.count !== 1) throw new ErroDeNegocio('Esta contagem ja foi fechada por outra pessoa.', 409);
+      if (divergentes.length) {
+        const saldos = await travarEstoquesEmOrdem(tx, divergentes.map((c) => ({ filialId: s.filialId, produtoId: c.produtoId })));
+        for (const c of divergentes) {
+          const atual = saldos.get(`${s.filialId}:${c.produtoId}`);
+          if (atual === undefined) continue; // linha de estoque removida depois da abertura
+          const alvo = saldoAposAjuste(atual, Number(c.quantidadeSistema), Number(c.quantidadeContada));
+          if (alvo === atual) continue;
+          await aplicarMovimento(tx, {
+            empresaId, filialId: s.filialId, produtoId: c.produtoId, usuarioId: req.user.id,
+            tipo: 'INVENTARIO', quantidade: alvo, origem: 'MANUAL',
+            motivo: `Inventário "${s.nome}": contado ${Number(c.quantidadeContada)}, sistema na abertura ${Number(c.quantidadeSistema)}`,
+            documento: `INV-${s.id.slice(-8).toUpperCase()}`,
+          });
+          ajustes.push({ produtoId: c.produtoId, de: atual, para: alvo });
+        }
+      }
+      return tx.sessaoInventario.findFirstOrThrow({ where: { id: s.id } });
     });
     await registrarAuditoria({
       usuarioId: req.user.id, empresaId, acao: 'EDITAR', entidade: 'SessaoInventario', entidadeId: salva.id,
       valorAnterior: { status: s.status },
-      valorNovo: { status: salva.status, contados: resumo.contados, faltaram: resumo.faltaram, sobraram: resumo.sobraram },
+      valorNovo: { status: salva.status, contados: resumo.contados, faltaram: resumo.faltaram, sobraram: resumo.sobraram, ajustes },
       origem: 'MANUAL', ip: req.ip,
-      contexto: `Inventario "${s.nome}" ${salva.status === 'CONCLUIDA' ? 'concluido' : 'cancelado'}: ${resumo.contados}/${resumo.total} contados.`,
+      contexto: `Inventario "${s.nome}" ${salva.status === 'CONCLUIDA' ? `concluido; estoque ajustado em ${ajustes.length} item(ns)` : 'cancelado'}: ${resumo.contados}/${resumo.total} contados.`,
     });
     const completa = await carregarSessao(empresaId, s.id);
-    return { sessao: paraSessaoDTO(completa) };
+    return { sessao: paraSessaoDTO(completa), ajustados: ajustes.length };
   });
 }
