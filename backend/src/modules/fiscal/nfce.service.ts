@@ -41,6 +41,19 @@ export interface RespostaFiscal {
   urlDanfe?: string | null;
   qrcodeUrl?: string | null;
   urlConsulta?: string | null;
+  /** Plano 1.1 — emitida em contingência offline e se já foi transmitida à SEFAZ. */
+  contingenciaOffline?: boolean;
+  contingenciaEfetivada?: boolean | null;
+}
+
+/** Resposta de inutilização ou carta de correção (eventos fiscais avulsos). */
+export interface RespostaEvento {
+  situacao: 'autorizado' | 'rejeitado' | 'desconhecido';
+  mensagem?: string | null;
+  protocolo?: string | null;
+  sequencia?: number | null;
+  urlXml?: string | null;
+  urlPdf?: string | null;
 }
 
 export type ModeloFiscal = 'NFCE' | 'NFE';
@@ -52,6 +65,12 @@ export interface ProvedorFiscal {
   emitir(ref: string, nota: Record<string, unknown>, modelo?: ModeloFiscal): Promise<RespostaFiscal>;
   consultar(ref: string, modelo?: ModeloFiscal): Promise<RespostaFiscal>;
   cancelar(ref: string, justificativa: string, modelo?: ModeloFiscal): Promise<RespostaFiscal>;
+  /** Plano 1.3 — avisa a SEFAZ que uma faixa de números não será usada. */
+  inutilizar?(modelo: ModeloFiscal, dados: { cnpj: string; serie: string; numeroInicial: number; numeroFinal: number; justificativa: string }): Promise<RespostaEvento>;
+  /** Plano 1.4 — carta de correção de NF-e autorizada. */
+  cartaCorrecao?(ref: string, correcao: string): Promise<RespostaEvento>;
+  /** Plano 1.8 — baixa um arquivo da nota (XML) guardado no provedor. null se não conseguiu. */
+  baixarArquivo?(url: string): Promise<Buffer | null>;
 }
 
 let provedorDeTeste: ((empresaId: string) => ProvedorFiscal | null) | null = null;
@@ -71,6 +90,7 @@ function traduzirFocus(status: number, json: any, base: string): RespostaFiscal 
     numero: json?.numero != null ? String(json.numero) : null, serie: json?.serie != null ? String(json.serie) : null,
     chave: json?.chave_nfe ? String(json.chave_nfe).replace(/^NFe/, '') : null, protocolo: json?.protocolo ? String(json.protocolo) : null,
     urlXml: abs(json?.caminho_xml_nota_fiscal), urlDanfe: abs(json?.caminho_danfe), qrcodeUrl: json?.qrcode_url ?? null, urlConsulta: json?.url_consulta_nf ?? null,
+    ...(json?.contingencia_offline === true ? { contingenciaOffline: true, contingenciaEfetivada: json?.contingencia_offline_efetivada === true } : {}),
   };
   if (s === 'autorizado') return { situacao: 'autorizado', ...comum, mensagem: json?.mensagem_sefaz ?? null };
   if (s === 'cancelado') return { situacao: 'cancelado', ...comum, mensagem: json?.mensagem_sefaz ?? null };
@@ -106,7 +126,44 @@ function provedorFocus(token: string, ambiente: 'HOMOLOGACAO' | 'PRODUCAO', emit
     emitir: (ref, nota, modelo = 'NFCE') => chamar(`/v2/${caminhoModelo(modelo)}?ref=${encodeURIComponent(ref)}`, { method: 'POST', body: nota }),
     consultar: (ref, modelo = 'NFCE') => chamar(`/v2/${caminhoModelo(modelo)}/${encodeURIComponent(ref)}`),
     cancelar: (ref, justificativa, modelo = 'NFCE') => chamar(`/v2/${caminhoModelo(modelo)}/${encodeURIComponent(ref)}`, { method: 'DELETE', body: { justificativa } }),
+    inutilizar: async (modelo, d) => {
+      const corpo = { cnpj: d.cnpj, serie: d.serie, numero_inicial: d.numeroInicial, numero_final: d.numeroFinal, justificativa: d.justificativa };
+      return chamarEvento(`/v2/${caminhoModelo(modelo)}/inutilizacao`, corpo, (j) => ({ protocolo: j?.protocolo_sefaz ? String(j.protocolo_sefaz) : null, urlXml: abs(j?.caminho_xml) }));
+    },
+    cartaCorrecao: (ref, correcao) => chamarEvento(`/v2/nfe/${encodeURIComponent(ref)}/carta_correcao`, { correcao }, (j) => ({
+      sequencia: j?.numero_carta_correcao != null ? Number(j.numero_carta_correcao) : null,
+      urlXml: abs(j?.caminho_xml_carta_correcao), urlPdf: abs(j?.caminho_pdf_carta_correcao),
+    })),
+    baixarArquivo: async (url) => {
+      // O token só vai para o próprio endereço da Focus.
+      if (!url.startsWith(`${base}/`)) return null;
+      try {
+        const r = await fetch(url, { headers: h, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT) });
+        if (!r.ok) return null;
+        return Buffer.from(await r.arrayBuffer());
+      } catch { return null; }
+    },
   };
+  function abs(c?: string | null) { return c ? (/^https?:\/\//.test(c) ? c : `${base}${c}`) : null; }
+  async function chamarEvento(caminho: string, corpo: unknown, extrair: (j: any) => Partial<RespostaEvento>): Promise<RespostaEvento> {
+    try {
+      const r = await fetch(`${base}${caminho}`, {
+        method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT),
+        headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+      });
+      const j: any = await r.json().catch(() => ({}));
+      if (j?.status === 'autorizado') return { situacao: 'autorizado', mensagem: j?.mensagem_sefaz ?? null, ...extrair(j) };
+      if (j?.status === 'erro_autorizacao') return { situacao: 'rejeitado', mensagem: j?.mensagem_sefaz ?? j?.mensagem ?? 'Recusado pela SEFAZ.' };
+      if (r.status === 401 || r.status === 403) return { situacao: 'rejeitado', mensagem: 'Token recusado pela Focus NFe. Reconecte em Central de Integrações.' };
+      if (r.status >= 400 && r.status < 500) {
+        const erros = Array.isArray(j?.erros) ? j.erros.map((e: any) => e?.mensagem).filter(Boolean).join('; ') : '';
+        return { situacao: 'rejeitado', mensagem: erros || j?.mensagem || `Focus NFe recusou os dados (HTTP ${r.status}).` };
+      }
+      return { situacao: 'desconhecido', mensagem: `Focus NFe respondeu HTTP ${r.status}.` };
+    } catch {
+      return { situacao: 'desconhecido', mensagem: 'Sem resposta da Focus NFe (timeout ou rede).' };
+    }
+  }
 }
 
 export async function provedorFiscalDaEmpresa(empresaId: string): Promise<ProvedorFiscal | null> {
@@ -332,11 +389,16 @@ async function aplicarResposta(doc: { id: string; empresaId: string }, r: Respos
   else if (r.situacao === 'rejeitado') status = 'REJEITADO';
   else if (r.situacao === 'nao_encontrado') status = 'PENDENTE';
   else status = 'DESCONHECIDO'; // processando ou sem resposta: consultar depois
+  // Consultar de novo uma nota já autorizada não muda a data da autorização (ela define o mês fiscal).
+  const jaAutorizada = status === 'AUTORIZADO'
+    ? (await prisma.fiscalDocumento.findUnique({ where: { id: doc.id }, select: { autorizadaEm: true } }))?.autorizadaEm ?? null
+    : null;
   await prisma.fiscalDocumento.updateMany({
     where: { id: doc.id, status: 'ENVIANDO' },
     data: {
       status, mensagem: r.mensagem ? String(r.mensagem).slice(0, 1000) : null,
-      ...(status === 'AUTORIZADO' ? { ...dadosAutorizados(r), autorizadaEm: new Date() } : {}),
+      ...(status === 'AUTORIZADO' ? { ...dadosAutorizados(r), autorizadaEm: jaAutorizada ?? new Date() } : {}),
+      ...(r.contingenciaOffline ? { contingenciaOffline: true, contingenciaEfetivada: r.contingenciaEfetivada ?? false } : {}),
       ...(status === 'CANCELADO' ? { ...dadosAutorizados(r), canceladaEm: new Date() } : {}),
     },
   });

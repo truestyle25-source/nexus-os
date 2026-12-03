@@ -214,6 +214,8 @@ model Empresa {
   consentimentosAtual      ConsentimentoAtual[]
   promocoesClube           Promocao[]
   promocoesClubeFiliais    PromocaoFilial[]
+  fiscalInutilizacoes FiscalInutilizacao[]
+  fiscalCartasCorrecao FiscalCartaCorrecao[]
 }
 
 // --- Importação de dados (CSV/API) --------------------------------------------
@@ -3716,9 +3718,13 @@ model FiscalDocumento {
   tentativas   Int            @default(0)
   autorizadaEm DateTime?
   canceladaEm  DateTime?
+  /// Plano 1.1 — nota emitida em contingência offline (SEFAZ fora do ar) e se já foi transmitida.
+  contingenciaOffline   Boolean  @default(false)
+  contingenciaEfetivada Boolean?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
   eventos      FiscalEvento[]
+  cartasCorrecao FiscalCartaCorrecao[]
 
   @@unique([empresaId, vendaId, modelo])
   @@index([empresaId, status])
@@ -3734,6 +3740,47 @@ model FiscalEvento {
   tipo        String // EMITIR | CONSULTAR | CANCELAR
   resultado   String
   mensagem    String?
+  usuarioId   String?
+  createdAt   DateTime        @default(now())
+
+  @@index([documentoId])
+  @@index([empresaId, createdAt])
+}
+
+/// Plano 1.3 — inutilização de numeração (número de nota pulado, avisado à SEFAZ).
+model FiscalInutilizacao {
+  id            String   @id @default(cuid())
+  empresaId     String
+  empresa       Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId      String?
+  modelo        String // NFCE | NFE
+  serie         String
+  numeroInicial Int
+  numeroFinal   Int
+  justificativa String
+  status        String // AUTORIZADO | REJEITADO | DESCONHECIDO
+  protocolo     String?
+  mensagem      String?
+  urlXml        String?
+  usuarioId     String?
+  createdAt     DateTime @default(now())
+
+  @@index([empresaId, modelo, serie])
+}
+
+/// Plano 1.4 — carta de correção (CC-e) de NF-e autorizada. A última autorizada é a que vale.
+model FiscalCartaCorrecao {
+  id          String          @id @default(cuid())
+  empresaId   String
+  empresa     Empresa         @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  documentoId String
+  documento   FiscalDocumento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+  sequencia   Int?
+  correcao    String
+  status      String // AUTORIZADO | REJEITADO | DESCONHECIDO
+  mensagem    String?
+  urlXml      String?
+  urlPdf      String?
   usuarioId   String?
   createdAt   DateTime        @default(now())
 
