@@ -206,3 +206,13 @@ test('SaaS: cadastro por ramo, contratar, aviso do Asaas, bloqueio e painel da p
     await app.close();
   }
 });
+
+test('módulos por ramo: mesas só para alimentação, gôndola fora de roupas, empresa antiga vê tudo', () => {
+  assert.equal(modulosDoPlano(null, null), null);
+  const roupas = modulosDoPlano(null, 'ROUPAS')!;
+  assert.ok(!roupas.includes('mesas') && !roupas.includes('gondola') && roupas.includes('ia'));
+  const food = modulosDoPlano('ESSENCIAL', 'ALIMENTACAO')!;
+  assert.ok(food.includes('mesas') && food.includes('cozinha') && food.includes('gondola') && !food.includes('ia'));
+  const mercado = modulosDoPlano('COMPLETO', 'MERCADO')!;
+  assert.ok(mercado.includes('gondola') && !mercado.includes('mesas'));
+});

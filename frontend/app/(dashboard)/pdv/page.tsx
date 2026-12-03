@@ -265,6 +265,32 @@ export default function PDV() {
   }, [filialId, clienteId, idsNoCarrinho]);
   const carrinhoTela = useMemo(() => aplicarPrecosClube(carrinho, precosClube), [carrinho, precosClube]);
 
+  // Etapa D — conta de mesa/comanda enviada pelo salão: os itens entram no carrinho.
+  const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string } | null>(null);
+  useEffect(() => {
+    if (!contextoPdv || !filialId) return;
+    let dados: { comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }> } | null = null;
+    try { dados = JSON.parse(sessionStorage.getItem('nexus_comanda_caixa') || 'null'); } catch { dados = null; }
+    if (!dados?.comandaId || dados.filialId !== filialId) return;
+    sessionStorage.removeItem('nexus_comanda_caixa');
+    (async () => {
+      let itens = carrinho;
+      const faltando: string[] = [];
+      for (const linha of dados!.itens) {
+        const p = await db().catalogoProdutos.where('[empresaId+filialId]').equals([contextoPdv.empresaId, filialId]).filter((x) => x.id === linha.produtoId).first();
+        if (!p) { faltando.push(linha.produtoId); continue; }
+        const base = itens.some((i) => i.produtoId === p.id) ? { itens, erro: null } : adicionarProduto(itens, p as any);
+        if (base.erro) { faltando.push(p.nome); continue; }
+        const r = alterarQuantidade(base.itens, p.id, linha.quantidade);
+        if (!r.erro) itens = r.itens; else faltando.push(p.nome);
+      }
+      setCarrinho(itens);
+      setComandaNoCaixa({ comandaId: dados!.comandaId, identificacao: dados!.identificacao });
+      setNotice(`Conta ${dados!.identificacao} no caixa.${faltando.length ? ` Atenção: ${faltando.length} item(ns) não entraram; confira.` : ''}`);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contextoPdv, filialId]);
+
   // Fase 4 · 5b — desconto geral do membro do Clube (por compra, até o limite do clube).
   const beneficioMembro = useMemo(() => beneficioDoMembro(carrinhoTela, regraMembro), [carrinhoTela, regraMembro]);
   const { descontoAplicado: descontoNum, total, descontoInvalido } = totalComDesconto(carrinhoTela, Number(descontoGeral) || 0, beneficioMembro);
@@ -1072,6 +1098,11 @@ export default function PDV() {
       setOperacaoCarrinhoPendente(null);
       setBusca('');
       setNotice(`Venda confirmada no servidor: ${brl(Number(data.venda.total))}.`);
+      if (comandaNoCaixa) {
+        const c = comandaNoCaixa;
+        setComandaNoCaixa(null);
+        api.post(`/comandas/${c.comandaId}/concluir`, { vendaId: data.venda.id }).catch(() => { /* a conta pode ser marcada como paga na tela de Mesas */ });
+      }
       const fila = await contarPorStatus(contexto);
       setPendentesSync(fila.PENDENTE + fila.SINCRONIZANDO + fila.ERRO + fila.DIVERGENCIA);
       await Promise.all([carregarCaixa(), carregarProdutos(busca)]);

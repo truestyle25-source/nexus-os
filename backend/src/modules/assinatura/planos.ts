@@ -28,7 +28,7 @@ const MODULOS_ESSENCIAL = [
   'financeiro', 'fluxo', 'dre', 'fiscal', 'relatorios', 'importacao', 'alertas',
 ] as const;
 const MODULOS_COMPLETO = [
-  ...MODULOS_ESSENCIAL, 'ia', 'metas', 'indicadores', 'central-integracoes', 'rh', 'ponto', 'radar-organizacional',
+  ...MODULOS_ESSENCIAL, 'mesas', 'cozinha', 'ia', 'metas', 'indicadores', 'central-integracoes', 'rh', 'ponto', 'radar-organizacional',
 ] as const;
 
 export interface DefinicaoPlano {
@@ -76,13 +76,24 @@ export function ehRamo(v: unknown): v is Ramo {
   return typeof v === 'string' && (RAMOS as readonly string[]).includes(v);
 }
 
+/** Telas próprias de um ramo: só aparecem para empresas desse ramo (ou sem ramo escolhido). */
+export const MODULOS_DO_RAMO: Record<string, Ramo[]> = {
+  gondola: ['MERCADO', 'ALIMENTACAO', 'OUTRO'],
+  mesas: ['ALIMENTACAO'],
+  cozinha: ['ALIMENTACAO'],
+};
+
 /**
- * Módulos visíveis. Empresa sem plano (as que já existiam antes dos planos) vê tudo:
- * nenhuma empresa antiga perde tela por causa desta mudança. `null` = sem restrição.
+ * Módulos visíveis. Empresa sem plano e sem ramo (as que já existiam) vê tudo: nenhuma
+ * empresa antiga perde tela por causa desta mudança. `null` = sem restrição.
+ * Mesas e cozinha entram no Essencial para quem é do ramo alimentação (é o básico dele).
  */
-export function modulosDoPlano(plano: string | null | undefined): string[] | null {
-  if (!ehPlano(plano)) return null;
-  return [...CATALOGO_PLANOS[plano].modulos];
+export function modulosDoPlano(plano: string | null | undefined, ramo?: string | null): string[] | null {
+  if (!ehPlano(plano) && !ehRamo(ramo)) return null;
+  const base = ehPlano(plano)
+    ? [...CATALOGO_PLANOS[plano].modulos, ...(ramo === 'ALIMENTACAO' ? ['mesas', 'cozinha'] : [])]
+    : [...MODULOS_COMPLETO];
+  return [...new Set(base)].filter((m) => !MODULOS_DO_RAMO[m] || !ehRamo(ramo) || MODULOS_DO_RAMO[m].includes(ramo));
 }
 
 // ---------------------------------------------------------------------------

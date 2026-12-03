@@ -101,6 +101,7 @@ model Empresa {
   filiais                    Filial[]
   usuarios                   Usuario[]
   estoqueLotes               EstoqueLote[]
+  comandas                   Comanda[]
   setores                    Setor[]
   produtos                   Produto[]
   fornecedores               Fornecedor[]
@@ -494,6 +495,9 @@ model Produto {
   vendaFracionada              Boolean                    @default(false)
   controlaBalanca              Boolean                    @default(false)
   enviaCozinha                 Boolean                    @default(false)
+  /// Etapa D (alimentação): escolhas do preparo. [{ grupo, obrigatorio, maximo, opcoes: [{ nome, produtoId? }] }].
+  /// Opção com produtoId (ex.: "+ bacon") vira uma linha cobrada na conta; sem produtoId é só instrução (ex.: "ao ponto").
+  opcoesPreparo                Json?
   produtoGlp                   Boolean                    @default(false)
   imprimeFichaExpedicao        Boolean                    @default(false)
   // Estoque
@@ -4805,4 +4809,59 @@ model EstoqueLote {
 
   @@index([empresaId, filialId, produtoId, validade])
   @@index([empresaId, validade])
+}
+
+// =============================================================================
+// Etapa D (alimentação) — mesas, comandas e cozinha.
+// A comanda junta os pedidos ao longo do tempo; os itens marcados "envia para a
+// cozinha" aparecem na tela da cozinha. Ao fechar, os itens vão para o caixa (PDV),
+// que faz a venda, o pagamento e a nota como qualquer outra venda.
+// =============================================================================
+model Comanda {
+  id             String        @id @default(cuid())
+  empresaId      String
+  empresa        Empresa       @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId       String
+  // MESA | COMANDA | BALCAO | ENTREGA
+  tipo           String        @default("MESA")
+  identificacao  String
+  // ABERTA | FECHANDO | PAGA | CANCELADA
+  status         String        @default("ABERTA")
+  pessoas        Int?
+  clienteNome    String?
+  observacao     String?
+  taxaServicoPct Decimal       @default(0) @db.Decimal(5, 2)
+  abertaPorId    String
+  abertaEm       DateTime      @default(now())
+  fechadaEm      DateTime?
+  vendaId        String?
+  updatedAt      DateTime      @updatedAt
+  itens          ComandaItem[]
+
+  @@index([empresaId, filialId, status])
+}
+
+model ComandaItem {
+  id            String    @id @default(cuid())
+  empresaId     String
+  comandaId     String
+  comanda       Comanda   @relation(fields: [comandaId], references: [id], onDelete: Cascade)
+  produtoId     String
+  nome          String
+  quantidade    Decimal   @db.Decimal(14, 3)
+  precoUnit     Decimal   @db.Decimal(10, 2)
+  // [{ grupo, nome, produtoId?, preco }]
+  escolhas      Json?
+  observacao    String?
+  // null = não vai para a cozinha. PENDENTE | PREPARANDO | PRONTO | ENTREGUE
+  statusCozinha String?
+  lancadoPorId  String
+  lancadoEm     DateTime  @default(now())
+  prontoEm      DateTime?
+  canceladoEm   DateTime?
+  canceladoPor  String?
+  motivoCancel  String?
+
+  @@index([empresaId, statusCozinha])
+  @@index([comandaId])
 }

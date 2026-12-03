@@ -34,15 +34,18 @@ export async function assinaturaRoutes(app: FastifyInstance) {
       bloqueioLigado: bloqueioLigado(),
       acesso, pagamentos,
       planos: catalogoPublico(),
-      modulos: modulosDoPlano(assinatura.plano),
+      modulos: modulosDoPlano(assinatura.plano, (await prisma.empresa.findUnique({ where: { id: req.user.empresaId }, select: { ramo: true } }))?.ramo),
     };
   });
 
   /** Resumo leve para o menu (faixa de aviso e módulos do plano). */
   app.get('/assinatura/acesso', autenticado, async (req: any) => {
-    const a = await prisma.assinatura.findUnique({ where: { empresaId: req.user.empresaId }, select: { plano: true } });
+    const [a, e] = await Promise.all([
+      prisma.assinatura.findUnique({ where: { empresaId: req.user.empresaId }, select: { plano: true } }),
+      prisma.empresa.findUnique({ where: { id: req.user.empresaId }, select: { ramo: true } }),
+    ]);
     const acesso = await acessoDaEmpresa(req.user.empresaId);
-    return { acesso, bloqueioLigado: bloqueioLigado(), modulos: modulosDoPlano(a?.plano) };
+    return { acesso, bloqueioLigado: bloqueioLigado(), ramo: e?.ramo ?? null, modulos: modulosDoPlano(a?.plano, e?.ramo) };
   });
 
   // Mantido para quem ainda usa o link fixo da InfinitePay (não libera acesso por clique).

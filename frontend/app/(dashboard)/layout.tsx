@@ -7,7 +7,7 @@ import { LayoutDashboard, Sparkles, ShoppingCart, TrendingUp, Package, Boxes,
   ShoppingBag, Truck, Users, DollarSign, FileBarChart, UserCog, Clock,
   Target, Upload, Search, GitBranch, Bell, Plug,
   Settings, LogOut, Menu, X, FileText, Gauge, Receipt, CreditCard, Building2,
-  ChevronLeft, ChevronRight, BadgeCheck, User, Radar, Tag,
+  ChevronLeft, ChevronRight, BadgeCheck, User, Radar, Tag, UtensilsCrossed, ChefHat,
 } from 'lucide-react';
 import api, { getToken } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
@@ -27,6 +27,8 @@ const menuPrincipal = [
   { name: 'Dashboard', href: '/', icon: LayoutDashboard },
   { name: 'IA NEXUS', href: '/ia', icon: Sparkles },
   { name: 'PDV', href: '/pdv', icon: ShoppingCart },
+  { name: 'Mesas', href: '/mesas', icon: UtensilsCrossed },
+  { name: 'Cozinha', href: '/cozinha', icon: ChefHat },
   { name: 'Vendas', href: '/vendas', icon: TrendingUp },
   { name: 'Produtos', href: '/produtos', icon: Package },
   { name: 'Estoque', href: '/estoque', icon: Boxes },
