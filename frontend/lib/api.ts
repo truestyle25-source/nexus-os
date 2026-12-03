@@ -115,6 +115,10 @@ async function requestFull<T>(
         window.location.assign('/login');
       }
     }
+    // Gerente sem login em duas etapas: o servidor só libera a tela de ligar.
+    if (res.status === 403 && data?.codigo === 'EXIGE_DOIS_FATORES' && typeof window !== 'undefined' && window.location.pathname !== '/duas-etapas') {
+      window.location.assign('/duas-etapas');
+    }
     throw new ApiHttpError(
       res.status,
       data?.error ||

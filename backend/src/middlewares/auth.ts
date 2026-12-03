@@ -14,7 +14,7 @@ import { requisicaoPermitida } from '../modules/assinatura/planos.js'
  - O usuário está ativo (status = 'ATIVO')
  - Retorna também a empresaId para validação de contexto (empresa diferente)
  */
-async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs?: unknown } | null | undefined): Promise<{ id: string; empresaId: string } | null> {
+async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs?: unknown } | null | undefined): Promise<{ id: string; empresaId: string; cargo: string | null; doisFatores: boolean } | null> {
   const rawId = user?.id
 
   // 1. Verificar se o ID existe e é do tipo string
@@ -35,7 +35,7 @@ async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs
   const usuarioExistente = await comoSistema('auth:validar-usuario', () =>
     prisma.usuario.findFirst({
       where: { id },
-      select: { id: true, status: true, empresaId: true, sessoesValidasDesde: true },
+      select: { id: true, status: true, empresaId: true, sessoesValidasDesde: true, cargo: true, doisFatoresAtivoEm: true },
     }),
   )
 
@@ -66,7 +66,23 @@ async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs
   return {
     id: usuarioExistente.id,
     empresaId: usuarioExistente.empresaId,
+    cargo: usuarioExistente.cargo ?? null,
+    doisFatores: Boolean(usuarioExistente.doisFatoresAtivoEm),
   }
+}
+
+/** Cargos que precisam do login em duas etapas (o dono da conta é cadastrado como GESTOR). */
+const CARGOS_COM_DOIS_FATORES = /^(GESTOR|GERENTE|ADMIN|ADMINISTRADOR|DONO|PROPRIETARIO|SUPERVISOR)$/i
+/** Liga em produção; EXIGIR_2FA_GESTORES=0 desliga, =1 liga em qualquer ambiente. */
+export function exigenciaDoisFatoresLigada(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.EXIGIR_2FA_GESTORES === '0') return false
+  return env.EXIGIR_2FA_GESTORES === '1' || env.NODE_ENV === 'production'
+}
+const LIBERADOS_SEM_DOIS_FATORES = [/^\/auth(\/|$|\?)/, /^\/health/, /^\/suporte(\/|$|\?)/]
+export function precisaLigarDoisFatores(u: { cargo: string | null; doisFatores: boolean }, url: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (u.doisFatores || !exigenciaDoisFatoresLigada(env) || !CARGOS_COM_DOIS_FATORES.test((u.cargo ?? '').trim())) return false
+  const caminho = url.split('?')[0]
+  return !LIBERADOS_SEM_DOIS_FATORES.some((r) => r.test(caminho))
 }
 
 export const registerAuthentication = fp(async (app: any) => {
@@ -146,6 +162,11 @@ export const registerAuthentication = fp(async (app: any) => {
       if (revogado) {
         return reply.status(401).send({ message: 'Sessão encerrada. Entre novamente.' })
       }
+    }
+
+    // Decisão do dono (03/12/2026): gerente sem login em duas etapas só acessa a ligação dele.
+    if (precisaLigarDoisFatores(usuarioValidado, request.url)) {
+      return reply.status(403).send({ error: 'Gerentes precisam ligar o login em duas etapas antes de continuar.', codigo: 'EXIGE_DOIS_FATORES' })
     }
 
     // Etapa B (SaaS): bloqueio gradual por falta de pagamento. Só com ASSINATURA_BLOQUEIO=1.

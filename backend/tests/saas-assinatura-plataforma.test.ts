@@ -29,11 +29,10 @@ test('planos: bloqueio gradual e módulos', () => {
   assert.equal(nivelDeAcesso({ status: 'TRIAL', trialFim: new Date(agora.getTime() + 2 * DIA) }, agora).nivel, 'AVISO');
   assert.equal(nivelDeAcesso({ status: 'TRIAL', trialFim: new Date(agora.getTime() - DIA) }, agora).nivel, 'SOMENTE_LEITURA');
   const atraso = (d: number) => nivelDeAcesso({ status: 'ATRASADA', trialFim: agora, atrasadaDesde: new Date(agora.getTime() - d * DIA) }, agora).nivel;
+  assert.equal(atraso(1), 'AVISO');
   assert.equal(atraso(3), 'AVISO');
-  assert.equal(atraso(5), 'AVISO');
-  assert.equal(atraso(6), 'SOMENTE_LEITURA');
-  assert.equal(atraso(15), 'SOMENTE_LEITURA');
-  assert.equal(atraso(16), 'BLOQUEADO');
+  assert.equal(atraso(4), 'BLOQUEADO');
+  assert.match(nivelDeAcesso({ status: 'ATRASADA', trialFim: agora, atrasadaDesde: new Date(agora.getTime() - 2 * DIA) }, agora).motivo, /para não ter o acesso bloqueado \(faltam 2 dia/);
   assert.equal(nivelDeAcesso({ status: 'ATRASADA', trialFim: agora, atrasadaDesde: new Date(agora.getTime() - 40 * DIA), isenta: true }, agora).nivel, 'LIVRE');
 
   assert.equal(requisicaoPermitida('SOMENTE_LEITURA', 'GET', '/produtos'), true);
@@ -145,15 +144,15 @@ test('SaaS: cadastro por ramo, contratar, aviso do Asaas, bloqueio e painel da p
     const atrasada = (await prisma.assinatura.findUnique({ where: { empresaId } }))!;
     assert.equal(atrasada.status, 'ATRASADA');
 
-    // 5. Bloqueio (8 dias de atraso = só leitura), apenas com ASSINATURA_BLOQUEIO=1.
+    // 5. Bloqueio (8 dias de atraso = bloqueado; regra: mais de 3 dias), apenas com ASSINATURA_BLOQUEIO=1.
     esquecerAcesso(empresaId);
     assert.equal((await app.inject({ method: 'POST', url: '/teste-escrita', headers: H })).statusCode, 200, 'sem a chave ligada, nada é bloqueado');
     process.env.ASSINATURA_BLOQUEIO = '1';
     esquecerAcesso(empresaId);
-    assert.equal((await app.inject({ method: 'GET', url: '/teste-leitura', headers: H })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'GET', url: '/teste-leitura', headers: H })).statusCode, 402, 'bloqueado não consulta');
     const recusa = await app.inject({ method: 'POST', url: '/teste-escrita', headers: H });
     assert.equal(recusa.statusCode, 402);
-    assert.equal(recusa.json().codigo, 'ASSINATURA_SOMENTE_LEITURA');
+    assert.equal(recusa.json().codigo, 'ASSINATURA_BLOQUEADO');
     assert.equal((await app.inject({ method: 'GET', url: '/assinatura', headers: H })).statusCode, 200, 'a tela de assinatura continua aberta');
 
     // 6. Pago no Asaas → ATIVA e libera na hora.

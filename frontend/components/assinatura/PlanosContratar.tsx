@@ -168,9 +168,8 @@ export default function PlanosContratar({
         <Panel>
           <SectionTitle kicker="Regras">Se o pagamento atrasar</SectionTitle>
           <ul className="mt-4 space-y-2 text-[12.5px] text-white/60 leading-relaxed">
-            <li>• Até 5 dias de atraso: tudo funciona normalmente, com um aviso no topo.</li>
-            <li>• De 6 a 15 dias: o sistema fica só para consulta (dá para ver e exportar, mas não vender).</li>
-            <li>• Depois de 15 dias: só esta tela fica aberta, até o pagamento.</li>
+            <li>• Até 3 dias de atraso: tudo funciona normalmente, com um aviso no topo dizendo o dia do bloqueio.</li>
+            <li>• A partir do 4º dia: o sistema fica bloqueado (abrem só esta tela, a Ajuda e a exportação dos seus dados) até o pagamento.</li>
             <li>• Pagou: libera na hora, sem precisar falar com ninguém.</li>
             <li>• Seus dados nunca são apagados por atraso.</li>
           </ul>

@@ -17,6 +17,8 @@
  */
 import { timingSafeEqual } from 'node:crypto';
 import { prisma } from '../../lib/prisma.js';
+import { enviarEmail } from '../../lib/email.js';
+import { CARENCIA_DIAS } from './planos.js';
 import { comoSistema } from '../../lib/tenant-context.js';
 import { ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../../lib/erros.js';
 import { esquecerAcesso } from './acesso.service.js';
@@ -176,10 +178,22 @@ export async function aplicarPagamentoConfirmado(pagamentoAsaasId: string) {
     });
   } else if (p.status === 'OVERDUE' && assinatura.status !== 'CANCELADA') {
     const venc = p.dueDate ? new Date(`${p.dueDate}T12:00:00Z`) : new Date();
-    await prisma.assinatura.update({ where: { id: assinatura.id }, data: { status: 'ATRASADA', atrasadaDesde: assinatura.atrasadaDesde && assinatura.atrasadaDesde < venc ? assinatura.atrasadaDesde : venc } });
+    const desde = assinatura.atrasadaDesde && assinatura.atrasadaDesde < venc ? assinatura.atrasadaDesde : venc;
+    await prisma.assinatura.update({ where: { id: assinatura.id }, data: { status: 'ATRASADA', atrasadaDesde: desde } });
+    if (assinatura.status !== 'ATRASADA') void avisarAtraso(assinatura.empresaId, desde, p.invoiceUrl ?? null).catch(() => undefined);
   }
   esquecerAcesso(assinatura.empresaId);
   return { aplicado: true };
+}
+
+/** E-mail ao dono e aos gestores quando a mensalidade vence sem pagamento: diz o dia do bloqueio. */
+async function avisarAtraso(empresaId: string, desde: Date, link: string | null) {
+  const usuarios = await prisma.usuario.findMany({ where: { empresaId, status: 'ATIVO' }, orderBy: { createdAt: 'asc' }, select: { email: true, cargo: true } });
+  const destinos = [...new Set([usuarios[0]?.email, ...usuarios.filter((u) => /ADMIN|GESTOR|DONO|GERENTE/i.test(u.cargo ?? '')).map((u) => u.email)].filter((e): e is string => Boolean(e)))].slice(0, 5);
+  const quando = new Date(desde.getTime() + (CARENCIA_DIAS + 1) * 86_400_000).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const texto = `A mensalidade do NEXUS está em atraso. Pague até ${quando} para o acesso não ser bloqueado.${link ? `\nPagar: ${link}` : ''}\nDepois do pagamento, o acesso volta na hora.`;
+  const html = `<p>A mensalidade do NEXUS está em atraso.</p><p><b>Pague até ${quando}</b> para o acesso não ser bloqueado.</p>${link ? `<p><a href="${link.replace(/"/g, '')}">Pagar agora</a></p>` : ''}<p>Depois do pagamento, o acesso volta na hora.</p>`;
+  await Promise.all(destinos.map((para) => enviarEmail({ para, assunto: 'NEXUS: mensalidade em atraso', texto, html })));
 }
 
 export function tokenWebhookConfere(recebido: unknown, env: NodeJS.ProcessEnv = process.env): boolean {

@@ -111,8 +111,8 @@ export interface EstadoAssinatura {
 }
 
 const DIA = 86_400_000;
-export const CARENCIA_DIAS = 5;
-export const SOMENTE_LEITURA_ATE_DIAS = 15;
+/** Decisão do dono (03/12/2026): bloqueia depois de 3 dias de atraso, avisando antes. */
+export const CARENCIA_DIAS = 3;
 
 export interface Acesso {
   nivel: NivelAcesso;
@@ -124,10 +124,10 @@ export interface Acesso {
 /**
  * Regra (explicada ao cliente na tela Assinatura):
  *  - teste grátis no prazo ou assinatura em dia → LIVRE (AVISO nos 3 últimos dias do teste);
- *  - pagamento atrasado até 5 dias → AVISO (tudo funciona, com faixa de aviso);
- *  - atrasado de 6 a 15 dias, teste vencido ou assinatura cancelada → SOMENTE_LEITURA
- *    (consulta e exporta os dados, mas não vende nem altera nada);
- *  - atrasado há mais de 15 dias → BLOQUEADO (só a tela de assinatura).
+ *  - pagamento atrasado até 3 dias → AVISO (tudo funciona, com faixa dizendo que está
+ *    atrasado e em que dia será bloqueado);
+ *  - atrasado há mais de 3 dias → BLOQUEADO (só assinatura, suporte e exportação LGPD);
+ *  - teste vencido ou assinatura cancelada → SOMENTE_LEITURA (consulta e exporta, não vende).
  */
 export function nivelDeAcesso(a: EstadoAssinatura, agora: Date = new Date()): Acesso {
   const base = { diasAtraso: 0, diasRestantesTeste: null as number | null };
@@ -145,8 +145,11 @@ export function nivelDeAcesso(a: EstadoAssinatura, agora: Date = new Date()): Ac
     case 'ATRASADA': {
       const desde = a.atrasadaDesde ? new Date(a.atrasadaDesde) : agora;
       const dias = Math.max(0, Math.floor((agora.getTime() - desde.getTime()) / DIA));
-      if (dias <= CARENCIA_DIAS) return { ...base, diasAtraso: dias, nivel: 'AVISO', motivo: `Pagamento em atraso há ${dias} dia(s). O sistema continua funcionando até ${CARENCIA_DIAS} dias de atraso.` };
-      if (dias <= SOMENTE_LEITURA_ATE_DIAS) return { ...base, diasAtraso: dias, nivel: 'SOMENTE_LEITURA', motivo: `Pagamento em atraso há ${dias} dia(s). O sistema está só para consulta até o pagamento.` };
+      if (dias <= CARENCIA_DIAS) {
+        const falta = CARENCIA_DIAS - dias + 1;
+        const quando = new Date(desde.getTime() + (CARENCIA_DIAS + 1) * DIA).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+        return { ...base, diasAtraso: dias, nivel: 'AVISO', motivo: `Pagamento em atraso${dias ? ` há ${dias} dia(s)` : ''}. Pague até ${quando} para não ter o acesso bloqueado (faltam ${falta} dia(s)).` };
+      }
       return { ...base, diasAtraso: dias, nivel: 'BLOQUEADO', motivo: `Pagamento em atraso há ${dias} dia(s). Acesso bloqueado até o pagamento.` };
     }
     case 'EXPIRADA':
