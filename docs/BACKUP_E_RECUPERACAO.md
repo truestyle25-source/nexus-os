@@ -81,7 +81,8 @@ Travas do script (`backend/src/scripts/restaurar-backup.ts`, coberto em `tests/p
 | Item | Definição |
 |---|---|
 | Automático | **Diário**, dentro do próprio backup (passo 3 do script). Falha = workflow vermelho |
-| Manual (ensaio completo) | **Mensal**, na 1ª segunda-feira |
+| Automático do arquivo GUARDADO | **Mensal**, dia 3: `.github/workflows/teste-restauracao-backup.yml` baixa o backup cifrado mais recente (S3 ou artefato), decifra com a senha do cofre, confere o SHA-256, restaura num Postgres descartável e compara tabelas, chaves, migrações e total de linhas com o relatório do dia. Também reprova backup com mais de 50 h. Nunca conecta na produção. Rodar à mão: Actions → Teste de restauração do backup → Run workflow |
+| Manual (ensaio completo) | **Semestral** (o mensal virou automático): subir o backend apontando para o banco restaurado, fazer login e abrir 3 telas |
 | Responsável | Dono da conta (hoje: o fundador) |
 | Procedimento | Baixar o backup do dia → decifrar → `npm run backup:restaurar -- ... --destino <banco local>` → subir o backend apontando para ele → login e abrir 3 telas |
 | Aprovação | `aprovado: true` no relatório, 0 FKs inválidas, migrações iguais às da produção e login funcionando |
