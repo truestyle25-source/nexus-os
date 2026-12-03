@@ -57,6 +57,7 @@ import { relatoriosRoutes } from './modules/relatorios/relatorios.routes.js';
 import { fornecedoresRoutes } from './modules/fornecedores/fornecedores.routes.js';
 import { fornecedorFichaRoutes } from './modules/fornecedores/fornecedor-ficha.routes.js';
 import { compraFichaRoutes } from './modules/compras/compra-ficha.routes.js';
+import { compraXmlRoutes } from './modules/compras/compra-xml.routes.js';
 import { produtoFichaRoutes } from './modules/produtos/produto-ficha.routes.js';
 import { produtoFotoRoutes } from './modules/produtos/produto-foto.routes.js';
 import { consumidorAuthRoutes } from './modules/clube/consumidor-auth.routes.js';
@@ -279,6 +280,7 @@ await app.register(relatoriosRoutes);
 await app.register(fornecedoresRoutes);
 await app.register(fornecedorFichaRoutes);
 await app.register(compraFichaRoutes);
+await app.register(compraXmlRoutes);
 // Ficha completa do produto (cadastro ERP por abas).
 await app.register(produtoFichaRoutes);
 // Foto do produto (NEXUS CLUB, F-Foto): envio para o armazenamento privado.
