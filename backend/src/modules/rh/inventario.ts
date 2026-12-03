@@ -114,23 +114,98 @@ export function validarContagem(bruto: unknown): { valor: number | null } | { er
 /**
  * Motivo para recusar a criação de uma sessão.
  *
- * A regra que não é óbvia: uma sessão aberta congela o saldo, e duas folhas
- * abertas na mesma filial significam duas medições incompatíveis do mesmo
- * estoque. Retomar é o certo; começar outra por cima é a fonte de dois
- * números diferentes para o mesmo depósito.
+ * A regra que não é óbvia: uma sessão aberta congela o saldo, e o MESMO item
+ * em duas folhas abertas significa duas medições incompatíveis dele. Por isso
+ * a trava é por item, não por filial: duas pessoas podem contar grupos
+ * diferentes da mesma filial ao mesmo tempo (Bebidas e Limpeza), mas não
+ * dá para abrir uma folha que repete um item que já está sendo contado.
  */
 export function validarAbertura(input: {
   nome: string;
   filialId: string;
   itensNaFilial: number;
-  sessoesAbertasNaFilial: number;
+  /** Itens desta folha que já estão em outra contagem ABERTA da filial. */
+  itensEmOutraContagem: number;
+  /** `true` quando a folha foi pedida só para alguns grupos. */
+  porGrupo?: boolean;
 }): string[] {
   const erros: string[] = [];
   if (!input.nome || input.nome.trim().length < 2) erros.push('Dê um nome à contagem.');
   if (!input.filialId) erros.push('Escolha a filial que será contada.');
-  if (input.itensNaFilial === 0) erros.push('Esta filial não tem nenhum item em estoque para contar.');
-  if (input.sessoesAbertasNaFilial > 0) {
-    erros.push('Já existe uma contagem aberta nesta filial. Retome a que está em andamento.');
+  if (input.itensNaFilial === 0) {
+    erros.push(input.porGrupo
+      ? 'Os grupos e tipos escolhidos não têm nenhum item em estoque nesta filial.'
+      : 'Esta filial não tem nenhum item em estoque para contar.');
+  }
+  if (input.itensEmOutraContagem > 0) {
+    erros.push(input.porGrupo
+      ? `${input.itensEmOutraContagem} item(ns) desta seleção já estão em outra contagem aberta nesta filial. Retome a que está em andamento ou escolha outros grupos ou tipos.`
+      : 'Já existe uma contagem aberta nesta filial. Retome a que está em andamento.');
   }
   return erros;
+}
+
+/** Categoria como a hierarquia precisa: grupo (nível 0) e subgrupos. */
+export type CategoriaArvore = { id: string; nome: string; categoriaPaiId: string | null };
+
+/**
+ * Os ids escolhidos MAIS todos os subgrupos deles.
+ *
+ * O produto aponta para a categoria mais específica ("Refrigerantes"), e quem
+ * conta escolhe o grupo ("Bebidas"). Sem descer a árvore, contar "Bebidas"
+ * traria só os produtos cadastrados direto no grupo e deixaria os do
+ * subgrupo de fora, sem aviso.
+ */
+export function expandirGrupos(categorias: CategoriaArvore[], escolhidos: string[]): Set<string> {
+  const filhos = new Map<string, string[]>();
+  for (const c of categorias) {
+    if (!c.categoriaPaiId) continue;
+    const l = filhos.get(c.categoriaPaiId) ?? [];
+    l.push(c.id);
+    filhos.set(c.categoriaPaiId, l);
+  }
+  const existe = new Set(categorias.map((c) => c.id));
+  const saida = new Set<string>();
+  const fila = escolhidos.filter((id) => existe.has(id));
+  while (fila.length) {
+    const id = fila.pop()!;
+    if (saida.has(id)) continue; // protege de ciclo no cadastro
+    saida.add(id);
+    for (const f of filhos.get(id) ?? []) fila.push(f);
+  }
+  return saida;
+}
+
+/** O grupo (raiz da árvore) de uma categoria. `null` sem categoria. */
+export function grupoRaiz(categorias: CategoriaArvore[], categoriaId: string | null | undefined): CategoriaArvore | null {
+  if (!categoriaId) return null;
+  const porId = new Map(categorias.map((c) => [c.id, c]));
+  let atual = porId.get(categoriaId) ?? null;
+  const vistos = new Set<string>();
+  while (atual?.categoriaPaiId && !vistos.has(atual.id)) {
+    vistos.add(atual.id);
+    const pai = porId.get(atual.categoriaPaiId);
+    if (!pai) break;
+    atual = pai;
+  }
+  return atual;
+}
+
+/** Id usado na tela para "produtos sem grupo". Não é id de categoria. */
+export const SEM_GRUPO = 'SEM_GRUPO';
+
+/** Id usado na tela para "produtos sem tipo". Não é id de TipoProduto. */
+export const SEM_TIPO = 'SEM_TIPO';
+
+/**
+ * Saldo final do ajuste automático de um item, ao concluir a contagem.
+ *
+ * A diferença é medida contra o saldo CONGELADO na abertura e aplicada sobre
+ * o saldo de AGORA. Se a contagem começou às 8h com 50 no sistema, contou 47,
+ * e às 10h vendeu 5 (saldo agora 45), o certo é 45 + (47 − 50) = 42 — e não
+ * 47, que apagaria as 5 vendas feitas depois da abertura.
+ */
+export function saldoAposAjuste(atual: number, congelado: number, contada: number): number {
+  const alvo = atual + (contada - congelado);
+  return Math.max(0, Math.round(alvo * 1000) / 1000);
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -18,6 +18,10 @@ import {
 } from 'lucide-react';
 import api from '@/lib/api';
 import TransferenciasEmTransito from '@/components/estoque/TransferenciasEmTransito';
+import HistoricoTransferencias from '@/components/estoque/HistoricoTransferencias';
+import MovimentacoesView from '@/components/estoque/MovimentacoesView';
+import CurvaAbcView from '@/components/estoque/CurvaAbcView';
+import FiltrosEstoque, { useOpcoesFiltro, filtroInicial, type FiltroValor } from '@/components/estoque/FiltrosEstoque';
 import { formatBRL, formatDate } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 
@@ -41,10 +45,20 @@ type EstoqueItem = {
     custo?: number | string;
     estoqueMinimo?: number;
     validade?: string | null;
-    categoria?: { id: string; nome: string } | null;
+    categoria?: CategoriaComPai | null;
+    tipoProduto?: { id: string; nome: string } | null;
     fornecedor?: { id: string; nome: string } | null;
   };
 };
+type CategoriaComPai = { id: string; nome: string; categoriaPai?: CategoriaComPai | null };
+
+/** O grupo (categoria de nível 0) do produto. O produto aponta para o subgrupo. */
+function grupoDe(item: EstoqueItem): { id: string; nome: string } {
+  let c = item.produto?.categoria ?? null;
+  if (!c) return { id: 'SEM_GRUPO', nome: 'Sem grupo' };
+  while (c.categoriaPai) c = c.categoriaPai;
+  return { id: c.id, nome: c.nome };
+}
 
 type Movimento = {
   id: string;
@@ -66,6 +80,10 @@ type ContagemSessao = {
   quantidadeSistema: number; quantidadeContada: number | null;
   contadoPor: string | null; contadoEm: string | null;
   observacoes: string | null;
+  grupo?: string | null;
+  tipo?: string | null;
+  codigoBarras?: string | null;
+  sku?: string | null;
   divergencia: 'BATEU' | 'SOBROU' | 'FALTOU' | null;
 };
 type SessaoInventario = {
@@ -74,6 +92,9 @@ type SessaoInventario = {
   criadoPor: string | null; criadoEm: string;
   concluidoPor: string | null; concluidoEm: string | null;
   observacoes: string | null;
+  grupoIds: string[]; grupoNomes: string[];
+  tipoIds?: string[]; tipoNomes?: string[];
+  estoqueAjustado?: boolean;
   contagens: ContagemSessao[];
   resumo: { total: number; contados: number; pendentes: number; bateram: number; sobraram: number; faltaram: number; fechavel: boolean };
 };
@@ -81,6 +102,9 @@ type ResumoSessao = {
   id: string; nome: string; status: string; cegas: boolean;
   filial: { id: string; nome: string } | null;
   criadoPor: string | null; criadoEm: string; concluidoPor: string | null; concluidoEm: string | null;
+  grupoNomes?: string[];
+  tipoNomes?: string[];
+  estoqueAjustado?: boolean;
   resumo: SessaoInventario['resumo'];
 };
 type EstoqueResponse = {
@@ -196,15 +220,6 @@ const ESTOQUE_PRINT = `
 
 const date = (value?: string | null) => formatDate(value);
 
-const relativeTime = (value: string) => {
-  const diff = Date.now() - new Date(value).getTime();
-  const mins = Math.max(1, Math.floor(diff / 60000));
-  if (mins < 60) return `h ${mins} min`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `h ${hours}h`;
-  return `h ${Math.floor(hours / 24)}d`;
-};
-
 function statusOf(item: EstoqueItem) {
   const qtd = Number(item.quantidade || 0);
   const min = Number(item.produto?.estoqueMinimo || 0);
@@ -256,19 +271,6 @@ function PreviaSaldo({ tipo, atual, quantidade, unidade }: { tipo: string; atual
 }
 
 /**
- * Folha de inventário — contagem com ou sem ver o saldo do sistema.
- *
- * PARA QUE SERVE A VISÃO CEGA
- * ---------------------------
- * Quem conta precisa dizer a verdade. Se a pessoa vê "120" no papel antes de
- * abrir a caixa, ela conta o que o sistema espera e o inventário não descobre
- * desvio nenhum — vira conferência, não contagem. Esconder o saldo obriga a
- * contagem física a vir primeiro, e só depois a comparação aparece.
- *
- * A folha é por PRODUTO E FILIAL, que é a unidade que se caminha no depósito:
- * o mesmo SKU em duas filiais são dois lugares físicos distintos.
- */
-/**
  * Folha de inventário — a contagem de uma sessão salva.
  *
  * A folha NÃO guarda a contagem no navegador: quem conta fecha a loja às 18h
@@ -276,20 +278,34 @@ function PreviaSaldo({ tipo, atual, quantidade, unidade }: { tipo: string; atual
  * veio do servidor, e o saldo do sistema é o que estava gravado quando a
  * sessão foi aberta — não o de agora.
  *
+ * POR GRUPO
+ * ---------
+ * A folha pode ser aberta só para alguns grupos de produto (Bebidas, Limpeza…):
+ * quem conta recebe só o que vai contar, e duas pessoas podem contar grupos
+ * diferentes da mesma filial ao mesmo tempo. Uma folha da filial inteira
+ * também pode ser filtrada por grupo na tela e na impressão.
+ *
  * A VISÃO CEGA
  * -------------
  * Com a sessão em modo cego, a coluna de saldo e a de divergência saem. Quem
  * conta precisa escrever a contagem antes de saber o número esperado, senão
  * conta o que o sistema quer e o inventário não descobre desvio nenhum.
  */
+type NovaContagem = { nome: string; filialId: string; cegas: boolean; porGrupo: boolean; grupoIds: string[]; tipoIds: string[] };
+type GrupoInventario = { id: string; nome: string; itens: number; emContagem: number };
+
+const SEM_GRUPO_NOME = 'Sem grupo';
+const SEM_TIPO_NOME = 'Sem tipo';
+
 function FolhaInventario({
-  sessao, filiais, nova, setNova, abrir, setAbrir, salvando, erro, aviso,
-  onAbrir, onContar, onFechar,
+  sessao, abertas, filiais, nova, setNova, abrir, setAbrir, salvando, erro, aviso,
+  onAbrir, onContar, onFechar, onRetomar, onNova,
 }: {
   sessao: SessaoInventario | null;
+  abertas: ResumoSessao[];
   filiais: Array<[string, string]>;
-  nova: { nome: string; filialId: string; cegas: boolean };
-  setNova: (v: { nome: string; filialId: string; cegas: boolean }) => void;
+  nova: NovaContagem;
+  setNova: (v: NovaContagem) => void;
   abrir: boolean;
   setAbrir: (v: boolean) => void;
   salvando: boolean;
@@ -298,53 +314,222 @@ function FolhaInventario({
   onAbrir: () => void;
   onContar: (alterados: Array<{ estoqueId: string; quantidade: number | null }>) => void;
   onFechar: (status: 'CONCLUIDA' | 'CANCELADA') => void;
+  onRetomar: (id: string) => void;
+  onNova: () => void;
 }) {
   const cegas = sessao?.cegas ?? true;
   const r = sessao?.resumo;
 
-  //  Sem sessão: a porta de entrada 
+  // Grupos da filial escolhida no formulário de abertura, com quantos itens
+  // cada um tem e quantos já estão em outra contagem aberta.
+  const [grupos, setGrupos] = useState<GrupoInventario[]>([]);
+  const [tiposInv, setTiposInv] = useState<GrupoInventario[]>([]);
+  const [carregandoGrupos, setCarregandoGrupos] = useState(false);
+  useEffect(() => {
+    if (!abrir || !nova.filialId) { setGrupos([]); setTiposInv([]); return; }
+    let vivo = true;
+    setCarregandoGrupos(true);
+    api.get<any>('/estoque/inventarios/grupos', { params: { filialId: nova.filialId } })
+      .then((resp) => { if (vivo) { const d = (resp as any).data ?? resp; setGrupos(d?.grupos ?? []); setTiposInv(d?.tipos ?? []); } })
+      .catch(() => { if (vivo) { setGrupos([]); setTiposInv([]); } })
+      .finally(() => { if (vivo) setCarregandoGrupos(false); });
+    return () => { vivo = false; };
+  }, [abrir, nova.filialId]);
+
+  // Filtro de grupo DENTRO da folha (tela e impressão). Não muda a folha no
+  // servidor: só mostra a parte que a pessoa vai contar agora.
+  const [filtroGrupo, setFiltroGrupo] = useState<string>('TODOS');
+  const [busca, setBusca] = useState('');
+  // Separar a folha por grupo ou por tipo de produto.
+  const [separarPor, setSepararPor] = useState<'grupo' | 'tipo'>('grupo');
+  useEffect(() => { setFiltroGrupo('TODOS'); setBusca(''); }, [sessao?.id, separarPor]);
+  const chaveDe = useCallback((c: ContagemSessao) => separarPor === 'tipo' ? (c.tipo || SEM_TIPO_NOME) : (c.grupo || SEM_GRUPO_NOME), [separarPor]);
+  const SEM_NOME = separarPor === 'tipo' ? SEM_TIPO_NOME : SEM_GRUPO_NOME;
+
+  // REVELAÇÃO DO SALDO DO SISTEMA
+  // ------------------------------
+  //   1. folha COM saldo — sempre mostra;
+  //   2. folha CONCLUÍDA — mostra (o contador já saiu do depósito);
+  //   3. folha ABERTA às cegas — esconde, SALVO se o gestor marcar o
+  //      checkbox "mostrar saldo" (papel de conciliação).
+  const [verSaldo, setVerSaldo] = useState(false);
+  const concluida = sessao?.status === 'CONCLUIDA';
+  const cegaAberta = cegas && !concluida;
+  const revelarSaldo = !cegas || concluida || verSaldo;
+  const mostrarDivergencia = !!r && r.contados > 0 && revelarSaldo;
+
+  const gruposDaFolha = useMemo(() => {
+    const mapa = new Map<string, { total: number; contados: number }>();
+    for (const c of sessao?.contagens ?? []) {
+      const g = chaveDe(c);
+      const atual = mapa.get(g) ?? { total: 0, contados: 0 };
+      atual.total++;
+      if (c.quantidadeContada !== null) atual.contados++;
+      mapa.set(g, atual);
+    }
+    return Array.from(mapa.entries()).sort(([a], [b]) =>
+      a === SEM_NOME ? 1 : b === SEM_NOME ? -1 : a.localeCompare(b, 'pt-BR'));
+  }, [sessao?.contagens, chaveDe, SEM_NOME]);
+
+  const linhas = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return (sessao?.contagens ?? [])
+      .filter((c) => filtroGrupo === 'TODOS' || chaveDe(c) === filtroGrupo)
+      .filter((c) => !termo || [c.produtoNome, c.local, c.codigoBarras, c.sku].some((v) => (v || '').toLowerCase().includes(termo)));
+  }, [sessao?.contagens, filtroGrupo, busca, chaveDe]);
+
+  // Seções por grupo, na ordem dos chips.
+  const secoes = useMemo(() => {
+    const ordem = gruposDaFolha.map(([g]) => g);
+    const porGrupo = new Map<string, ContagemSessao[]>();
+    for (const c of linhas) {
+      const g = chaveDe(c);
+      const l = porGrupo.get(g) ?? [];
+      l.push(c);
+      porGrupo.set(g, l);
+    }
+    return ordem.filter((g) => porGrupo.has(g)).map((g) => [g, porGrupo.get(g)!] as const);
+  }, [linhas, gruposDaFolha, chaveDe]);
+
+  const outrasAbertas = abertas.filter((a) => a.id !== sessao?.id);
+  const pillsAbertas = outrasAbertas.length > 0 && (
+    <div className="estoque-print-hide mb-4 flex flex-wrap items-center gap-2">
+      <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)] mr-1">Contagens em andamento</span>
+      {abertas.map((a) => (
+        <button key={a.id} type="button" onClick={() => onRetomar(a.id)}
+          className={`h-8 px-3 rounded-full border text-[11.5px] ${a.id === sessao?.id ? 'border-violet-500/50 bg-violet-500/15 text-violet-100' : 'border-[var(--nexus-border)] bg-[var(--nexus-panel-2)] text-[var(--nexus-text)] hover:border-violet-500/40'}`}>
+          {a.nome} · {a.filial?.nome ?? '—'} · {a.resumo.contados}/{a.resumo.total}
+        </button>
+      ))}
+    </div>
+  );
+
+  //  Sem sessão: a porta de entrada
   if (!sessao) {
+    const selecionaveis = grupos.filter((g) => g.itens - g.emContagem > 0);
+    // Estimativa só quando um dos dois filtros está em uso: com grupo E tipo
+    // a folha é a interseção, e o servidor é quem sabe o número.
+    const soma = (lista: GrupoInventario[], ids: string[]) => lista.filter((g) => ids.includes(g.id)).reduce((s, g) => s + g.itens, 0);
+    const itensEscolhidos: number | null = !nova.porGrupo
+      ? grupos.reduce((s, g) => s + g.itens, 0)
+      : nova.grupoIds.length && nova.tipoIds.length ? null
+        : nova.grupoIds.length ? soma(grupos, nova.grupoIds) : soma(tiposInv, nova.tipoIds);
+    const algoEscolhido = nova.grupoIds.length > 0 || nova.tipoIds.length > 0;
+    const podeAbrir = !!nova.nome.trim() && !!nova.filialId && (!nova.porGrupo || algoEscolhido);
+    const alternarGrupo = (id: string) => setNova({
+      ...nova,
+      grupoIds: nova.grupoIds.includes(id) ? nova.grupoIds.filter((g) => g !== id) : [...nova.grupoIds, id],
+    });
+    const alternarTipo = (id: string) => setNova({
+      ...nova,
+      tipoIds: nova.tipoIds.includes(id) ? nova.tipoIds.filter((g) => g !== id) : [...nova.tipoIds, id],
+    });
+    const chip = (g: GrupoInventario, marcado: boolean, alternar: (id: string) => void) => {
+      const livre = g.itens - g.emContagem > 0;
+      return (
+        <button key={g.id} type="button" disabled={!livre} onClick={() => alternar(g.id)}
+          aria-pressed={marcado}
+          title={livre ? '' : 'Já está em uma contagem aberta'}
+          className={`h-10 pl-3 pr-4 rounded-full border text-[12.5px] inline-flex items-center gap-2 transition disabled:opacity-40 disabled:cursor-not-allowed ${marcado ? 'border-violet-500/60 bg-violet-500/15 text-white' : 'border-[var(--nexus-border)] bg-[var(--nexus-panel-2)] text-[var(--nexus-text)] hover:border-violet-500/40'}`}>
+          <span className={`w-4 h-4 rounded-[5px] border grid place-items-center text-[10px] ${marcado ? 'bg-violet-500 border-violet-500 text-white' : 'border-[var(--nexus-border)]'}`}>{marcado ? '✓' : ''}</span>
+          {g.nome}
+          <span className="text-[10.5px] text-[var(--nexus-muted)]">{livre ? `${g.itens} ${g.itens === 1 ? 'item' : 'itens'}` : 'em contagem'}</span>
+        </button>
+      );
+    };
     return (
-      <div className="estoque-print-area rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-5">
-        <h2 className="text-[15px] font-medium">Inventário</h2>
-        <p className="text-[11px] text-[var(--nexus-muted)] mt-1 mb-4">
-          Abra uma contagem para começar. O saldo do sistema é congelado no instante da abertura,
-          então a divergência compara o que estava lá com o que realmente existe.
+      <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-5">
+        {pillsAbertas}
+        <h2 className="text-[15px] font-medium">Nova contagem</h2>
+        <p className="text-[11.5px] text-[var(--nexus-muted)] mt-1 mb-4">
+          Conte a filial inteira ou só os grupos e tipos de produto que você quer. O saldo do sistema é congelado
+          no instante da abertura, então a divergência compara o que estava lá com o que realmente existe.
         </p>
         {erro && <p className="mb-3 rounded-[12px] bg-red-500/10 border border-red-500/20 p-3 text-[11px] text-red-200">{erro}</p>}
-      {aviso && <p className="mb-3 rounded-[12px] bg-emerald-500/10 border border-emerald-500/20 p-3 text-[11px] text-emerald-200">{aviso}</p>}
+        {aviso && <p className="mb-3 rounded-[12px] bg-emerald-500/10 border border-emerald-500/20 p-3 text-[11px] text-emerald-200">{aviso}</p>}
         {!abrir ? (
           <button type="button" onClick={() => setAbrir(true)}
             className="h-11 px-5 rounded-full bg-[#8b5cf6] hover:bg-[#7c4ff0] text-[13px] font-medium text-white">
             Abrir contagem
           </button>
         ) : (
-          <div className="space-y-3 max-w-xl">
-            <div>
-              <label className="block text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)] mb-1">Nome da contagem</label>
-              <input value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })}
-                placeholder="Inventário 3T — Centro" className="w-full h-11 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-4 text-[13px] outline-none focus:border-violet-500/40" />
+          <div className="space-y-4 max-w-3xl">
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)] mb-1">Nome da contagem</label>
+                <input value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })}
+                  placeholder="Inventário Bebidas — dezembro" className="w-full h-11 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-4 text-[13px] outline-none focus:border-violet-500/40" />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)] mb-1">Filial</label>
+                <select value={nova.filialId} onChange={(e) => setNova({ ...nova, filialId: e.target.value, grupoIds: [] })}
+                  className="w-full h-11 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-4 text-[13px] outline-none focus:border-violet-500/40">
+                  <option value="">Escolha a filial…</option>
+                  {filiais.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+                </select>
+              </div>
             </div>
+
             <div>
-              <label className="block text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)] mb-1">Filial</label>
-              <select value={nova.filialId} onChange={(e) => setNova({ ...nova, filialId: e.target.value })}
-                className="w-full h-11 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-4 text-[13px] outline-none focus:border-violet-500/40">
-                <option value="">Escolha a filial…</option>
-                {filiais.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
-              </select>
+              <label className="block text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)] mb-2">O que contar</label>
+              <div className="inline-flex p-1 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)]">
+                {([[false, 'Estoque inteiro'], [true, 'Escolher grupos e tipos']] as const).map(([v, rot]) => (
+                  <button key={rot} type="button" onClick={() => setNova({ ...nova, porGrupo: v, grupoIds: v ? nova.grupoIds : [], tipoIds: v ? nova.tipoIds : [] })}
+                    className={`h-9 px-4 rounded-full text-[12.5px] ${nova.porGrupo === v ? 'bg-[var(--nexus-accent)] text-white font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>
+                    {rot}
+                  </button>
+                ))}
+              </div>
+              {nova.porGrupo && (
+                <div className="mt-3">
+                  {!nova.filialId ? (
+                    <p className="text-[11.5px] text-[var(--nexus-muted)]">Escolha a filial para ver os grupos.</p>
+                  ) : carregandoGrupos ? (
+                    <p className="text-[11.5px] text-[var(--nexus-muted)]">Carregando grupos…</p>
+                  ) : !grupos.length ? (
+                    <p className="text-[11.5px] text-[var(--nexus-muted)]">Esta filial não tem itens em estoque.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      <div>
+                        <div className="flex items-center gap-3 mb-1.5">
+                          <span className="text-[11px] font-medium text-[var(--nexus-text)]">Grupos</span>
+                          {selecionaveis.length > 1 && (
+                            <button type="button" onClick={() => setNova({ ...nova, grupoIds: nova.grupoIds.length === selecionaveis.length ? [] : selecionaveis.map((g) => g.id) })}
+                              className="text-[11px] text-violet-300 hover:text-violet-200">
+                              {nova.grupoIds.length === selecionaveis.length ? 'Desmarcar todos' : 'Marcar todos'}
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">{grupos.map((g) => chip(g, nova.grupoIds.includes(g.id), alternarGrupo))}</div>
+                      </div>
+                      {tiposInv.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-medium text-[var(--nexus-text)] mb-1.5">Tipos de produto</div>
+                          <div className="flex flex-wrap gap-2">{tiposInv.map((t) => chip(t, nova.tipoIds.includes(t.id), alternarTipo))}</div>
+                        </div>
+                      )}
+                      <p className="text-[11px] text-[var(--nexus-muted)]">Marcando grupo e tipo juntos, entram só os produtos que são dos dois (ex.: Bebidas que são Mercadoria).</p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+
             <label className="flex items-center gap-2 text-[12px] text-[var(--nexus-text)]">
               <input type="checkbox" checked={nova.cegas} onChange={(e) => setNova({ ...nova, cegas: e.target.checked })}
                 className="w-4 h-4 accent-amber-400" />
               Contagem às cegas (esconder o saldo do sistema)
             </label>
-            <div className="flex gap-2">
-              <button type="button" onClick={onAbrir} disabled={salvando || !nova.nome.trim() || !nova.filialId}
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={onAbrir} disabled={salvando || !podeAbrir}
                 className="h-11 px-5 rounded-full bg-[#8b5cf6] hover:bg-[#7c4ff0] text-[13px] font-medium text-white disabled:opacity-40">
                 {salvando ? 'Abrindo…' : 'Abrir contagem'}
               </button>
               <button type="button" onClick={() => setAbrir(false)}
                 className="h-11 px-5 rounded-full border border-[var(--nexus-border)] text-[13px] text-[var(--nexus-text)]">Cancelar</button>
+              {nova.filialId && grupos.length > 0 && (!nova.porGrupo || algoEscolhido) && itensEscolhidos !== null && (
+                <span className="text-[11.5px] text-[var(--nexus-muted)]">{itensEscolhidos} {itensEscolhidos === 1 ? 'item' : 'itens'} na folha</span>
+              )}
             </div>
           </div>
         )}
@@ -352,59 +537,43 @@ function FolhaInventario({
     );
   }
 
-  // REVELAÇÃO DA CONTAGEM ÀS CEGAS
-  // --------------------------------
-  // REVELAÇÃO DO SALDO DO SISTEMA
-  // ------------------------------
-  // A folha às cegas esconde o saldo do sistema ENQUANTO se conta: ver "120"
-  // antes de abrir a caixa faz a pessoa contar o que o sistema espera, e o
-  // inventário não descobre desvio nenhum.
-  //
-  // Mas a folha cega nunca revelava a divergência, NEM depois de concluída.
-  // O gestor fechava a contagem e ficava com um histórico que só guardava
-  // "12 de 40 contados": impossível saber o que sobrou ou faltou. O backend
-  // calcula `classificarDivergencia` corretamente nos dois casos — o dado
-  // chegava ao cliente e a tela é que não mostrava.
-  //
-  // Três caminhos, em ordem de precedência:
-  //
-  //   1. folha COM saldo — sempre mostra;
-  //   2. folha CONCLUÍDA — mostra (o contador já saiu do depósito);
-  //   3. folha ABERTA às cegas — esconde, SALVO se o gestor marcar o
-  //      checkbox "mostrar saldo".
-  //
-  // O item 3 é o que resolve "na impressão não aparece o que consta no
-  // estoque real". Quem imprime uma folha já terminou a contagem — o papel é
-  // o registro da conciliação, e uma folha sem o saldo do sistema não serve
-  // para conferir nada. Mas o padrão continua cego: a folha que vai PARA O
-  // DEPÓSITO não pode mostrar o número esperado. Quem imprime a folha cega
-  // para conciliação marca o checkbox — e a decisão fica explícita.
-  const [verSaldo, setVerSaldo] = useState(false);
-  const concluida = sessao?.status === 'CONCLUIDA';
-  const cegaAberta = cegas && !concluida;
-  const revelarSaldo = !cegas || concluida || verSaldo;
-  const mostrarDivergencia = !!r && r.contados > 0 && revelarSaldo;
+  const fmtData = (iso: string) => new Date(iso).toLocaleString('pt-BR');
+  let numero = 0;
   return (
     <div className="estoque-print-area rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-5">
+      {pillsAbertas}
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div>
-          <h2 className="text-[15px] font-medium flex items-center gap-2">
+          <h2 className="text-[15px] font-medium flex flex-wrap items-center gap-2">
             {sessao.nome}
-            {sessao.status === 'CONCLUIDA' && <span className="text-[10px] font-bold text-emerald-300">CONCLUDA</span>}
+            {sessao.status === 'CONCLUIDA' && <span className="text-[10px] font-bold text-emerald-300">CONCLUÍDA</span>}
             {sessao.status === 'CANCELADA' && <span className="text-[10px] font-bold text-[var(--nexus-muted)]">CANCELADA</span>}
+            {(sessao.grupoNomes ?? []).length > 0 && (
+              <span className="inline-flex items-center rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-0.5 text-[10.5px] text-violet-200">
+                {sessao.grupoNomes.length === 1 ? 'Grupo' : 'Grupos'}: {sessao.grupoNomes.join(', ')}
+              </span>
+            )}
+            {(sessao.tipoNomes ?? []).length > 0 && (
+              <span className="inline-flex items-center rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[10.5px] text-sky-200">
+                {sessao.tipoNomes!.length === 1 ? 'Tipo' : 'Tipos'}: {sessao.tipoNomes!.join(', ')}
+              </span>
+            )}
+            {sessao.estoqueAjustado && (
+              <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10.5px] text-emerald-200">Estoque ajustado</span>
+            )}
           </h2>
           <p className="text-[11px] text-[var(--nexus-muted)] mt-1">
-            {sessao.filial?.nome} " aberta por {sessao.criadoPor ?? ''} em {new Date(sessao.criadoEm).toLocaleString('pt-BR')}
-            {sessao.concluidoEm ? <> " fechada por {sessao.concluidoPor ?? ''} em {new Date(sessao.concluidoEm).toLocaleString('pt-BR')}</> : null}
+            {sessao.filial?.nome} · aberta por {sessao.criadoPor ?? '—'} em {fmtData(sessao.criadoEm)}
+            {sessao.concluidoEm ? <> · fechada por {sessao.concluidoPor ?? '—'} em {fmtData(sessao.concluidoEm)}</> : null}
           </p>
           <p className="text-[11.5px] text-[var(--nexus-muted)] mt-1">
             {r?.contados} de {r?.total} contados
-            {r && r.pendentes > 0 && <span className="text-amber-300"> " {r.pendentes} pendente(s)</span>}
-            {mostrarDivergencia && r ? <> " <span className="text-emerald-300">{r.bateram} bateram</span>, <span className="text-amber-300">{r.sobraram} sobraram</span>, <span className="text-red-300">{r.faltaram} faltaram</span></> : null}
+            {r && r.pendentes > 0 && <span className="text-amber-300"> · {r.pendentes} pendente(s)</span>}
+            {mostrarDivergencia && r ? <> · <span className="text-emerald-300">{r.bateram} bateram</span>, <span className="text-amber-300">{r.sobraram} sobraram</span>, <span className="text-red-300">{r.faltaram} faltaram</span></> : null}
           </p>
         </div>
-        {/* Imprimir/Cancelar/Concluir e o checkbox so controles de tela: no
-            papel viram um campo com linha embaixo e botes inteis. */}
+        {/* Imprimir/Cancelar/Concluir e o checkbox são controles de tela: no
+            papel viram um campo com linha embaixo e botões inúteis. */}
         <div className="estoque-print-hide flex flex-wrap items-center gap-2">
           {cegaAberta && (
             <label className="flex items-center gap-2 text-[11.5px] text-amber-200/90 cursor-pointer select-none">
@@ -415,33 +584,72 @@ function FolhaInventario({
           )}
           <button type="button" onClick={() => typeof window !== 'undefined' && window.print()}
             className="h-11 px-4 rounded-full bg-[#8b5cf6] hover:bg-[#7c4ff0] text-[13px] font-medium text-white inline-flex items-center gap-2">
-            <Printer className="w-4 h-4" />Imprimir
+            <Printer className="w-4 h-4" />Imprimir{filtroGrupo !== 'TODOS' ? ' este grupo' : ''}
           </button>
           {sessao.status === 'ABERTA' && (
             <>
               <button type="button" disabled={salvando} onClick={() => onFechar('CANCELADA')}
                 className="h-11 px-4 rounded-full border border-[var(--nexus-border)] text-[13px] text-[var(--nexus-text)] disabled:opacity-40">Cancelar contagem</button>
               <button type="button" disabled={salvando || !r?.fechavel} onClick={() => onFechar('CONCLUIDA')}
-                title={r?.fechavel ? '' : 'Faltam itens sem contar'}
+                title={r?.fechavel ? 'Fecha a folha e ajusta o estoque dos itens que não bateram' : 'Faltam itens sem contar'}
                 className="h-11 px-4 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-[13px] text-emerald-200 disabled:opacity-40 disabled:border-[var(--nexus-border)] disabled:bg-[var(--nexus-panel-2)] disabled:text-[var(--nexus-muted)]">
-                Concluir contagem
+                Concluir e ajustar estoque
               </button>
             </>
           )}
+          <button type="button" onClick={onNova}
+            className="h-11 px-4 rounded-full border border-[var(--nexus-border)] text-[13px] text-[var(--nexus-text)] hover:border-violet-500/40">
+            Nova contagem
+          </button>
         </div>
       </div>
 
       {cegas && (
         <p className="mb-4 rounded-[12px] border border-amber-500/20 bg-amber-500/10 p-3 text-[11px] text-amber-200">
           {concluida
-            ? 'Contagem s cegas concluda: o saldo do sistema foi revelado para conferncia. Ningum pode mais lanar itens nesta folha.'
+            ? 'Contagem às cegas concluída: o saldo do sistema foi revelado para conferência. Ninguém pode mais lançar itens nesta folha.'
             : revelarSaldo
-              ? 'O saldo do sistema est sendo exibido nesta folha. A contagem s cegas serve para o papel que vai ao depsito  imprima sem o saldo para manter a contagem independente.'
-              : 'Contagem s cegas: o saldo do sistema est escondido. Conte o que est no depsito  a comparao aparece quando a folha for concluda, ou antes disso marcando "Mostrar o saldo do sistema na folha".'}
+              ? 'O saldo do sistema está sendo exibido nesta folha. A contagem às cegas serve para o papel que vai ao depósito — imprima sem o saldo para manter a contagem independente.'
+              : 'Contagem às cegas: o saldo do sistema está escondido. Conte o que está no depósito — a comparação aparece quando a folha for concluída, ou antes disso marcando "Mostrar o saldo do sistema na folha".'}
         </p>
       )}
       {erro && <p className="mb-3 rounded-[12px] bg-red-500/10 border border-red-500/20 p-3 text-[11px] text-red-200">{erro}</p>}
       {aviso && <p className="mb-3 rounded-[12px] bg-emerald-500/10 border border-emerald-500/20 p-3 text-[11px] text-emerald-200">{aviso}</p>}
+
+      {/* Filtro por grupo dentro da folha: conta e imprime só um grupo. */}
+      {sessao.contagens.length > 0 && (
+        <div className="estoque-print-hide mb-3 flex flex-col lg:flex-row lg:items-center gap-3">
+          <div className="inline-flex p-1 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] w-fit">
+            {([['grupo', 'Por grupo'], ['tipo', 'Por tipo']] as const).map(([v, rot]) => (
+              <button key={v} type="button" onClick={() => setSepararPor(v)}
+                className={`h-8 px-3 rounded-full text-[11.5px] ${separarPor === v ? 'bg-[var(--nexus-accent)] text-white font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>{rot}</button>
+            ))}
+          </div>
+          {gruposDaFolha.length > 1 && (
+            <div className="flex flex-wrap gap-1.5">
+              {([['TODOS', { total: sessao.contagens.length, contados: r?.contados ?? 0 }] as const, ...gruposDaFolha]).map(([g, info]) => (
+                <button key={g} type="button" onClick={() => setFiltroGrupo(g)}
+                  className={`h-8 px-3 rounded-full border text-[11.5px] ${filtroGrupo === g ? 'border-violet-500/60 bg-violet-500/15 text-white' : 'border-[var(--nexus-border)] bg-[var(--nexus-panel-2)] text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>
+                  {g === 'TODOS' ? (separarPor === 'tipo' ? 'Todos os tipos' : 'Todos os grupos') : g} <span className="font-mono text-[10.5px] opacity-80">{info.contados}/{info.total}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="relative lg:ml-auto lg:w-72">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--nexus-muted)]" />
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Produto, código de barras ou local"
+              onKeyDown={(e) => {
+                // Leitor de código de barras digita o código e manda Enter:
+                // se sobrou um item só, o cursor pula para a contagem dele.
+                if (e.key !== 'Enter' || linhas.length !== 1) return;
+                e.preventDefault();
+                const alvo = document.querySelector<HTMLInputElement>(`input[data-contagem="${linhas[0].id}"]`);
+                alvo?.focus(); alvo?.select();
+              }}
+              className="w-full h-9 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] pl-9 pr-3 text-[12px] outline-none focus:border-violet-500/40" />
+          </div>
+        </div>
+      )}
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] text-left">
@@ -451,62 +659,86 @@ function FolhaInventario({
               <th className="px-4 py-3 font-medium">Produto</th>
               <th className="px-4 py-3 font-medium">Local</th>
               {revelarSaldo && <th className="px-4 py-3 font-medium">Saldo na abertura</th>}
-              <th className="px-4 py-3 font-medium">Contagem fsica</th>
-              {mostrarDivergencia && <th className="px-4 py-3 font-medium">Divergncia</th>}
+              <th className="px-4 py-3 font-medium">Contagem física</th>
+              {mostrarDivergencia && <th className="px-4 py-3 font-medium">Divergência</th>}
               {mostrarDivergencia && <th className="px-4 py-3 font-medium">Contado por</th>}
             </tr>
           </thead>
           <tbody>
-            {sessao.contagens.map((c, idx) => {
-              const editavel = sessao.status === 'ABERTA' && !salvando;
-              return (
-                <tr key={c.id} className="border-b border-[var(--nexus-border)]">
-                  <td className="px-4 py-2.5 text-[11px] text-[var(--nexus-muted)] font-mono">{idx + 1}</td>
-                  <td className="px-4 py-2.5 text-[12px] font-medium">{c.produtoNome}</td>
-                  <td className="px-4 py-2.5 text-[11px] text-[var(--nexus-muted)]">{c.local || ''}</td>
-                  {revelarSaldo && <td className="px-4 py-2.5 font-mono text-[12px]">{c.quantidadeSistema}</td>}
-                  <td className="px-4 py-2.5">
-                    <input
-                      type="number" min="0" step="0.001"
-                      defaultValue={c.quantidadeContada === null ? '' : String(c.quantidadeContada)}
-                      disabled={!editavel}
-                      onBlur={(e) => {
-                        const bruto = e.target.value;
-                        const n = bruto === '' ? null : Number(bruto);
-                        if (n === c.quantidadeContada) return;
-                        if (c.estoqueId) onContar([{ estoqueId: c.estoqueId, quantidade: n }]);
-                      }}
-                      className="w-24 h-9 rounded-[8px] bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-2 text-[12px] font-mono outline-none focus:border-violet-500/40 disabled:opacity-50"
-                      aria-label={'Contagem fsica de ' + c.produtoNome}
-                    />
-                    <span className="ml-2 text-[10px] text-[var(--nexus-muted)]">{c.unidade || 'UN'}</span>
-                  </td>
-                  {mostrarDivergencia && (
-                    <td className="px-4 py-2.5 font-mono text-[12px]">
-                      {c.divergencia === null ? <span className="text-[var(--nexus-muted)]"></span>
-                        : c.divergencia === 'BATEU' ? <span className="text-emerald-300">0</span>
-                        : c.divergencia === 'SOBROU' ? <span className="text-amber-300">+{c.quantidadeContada! - c.quantidadeSistema}</span>
-                        : <span className="text-red-300">{c.quantidadeContada! - c.quantidadeSistema}</span>}
+            {secoes.map(([grupo, itens]) => (
+              <Fragment key={grupo}>
+                {gruposDaFolha.length > 1 && (
+                  <tr className="bg-[var(--nexus-panel-2)]">
+                    <td colSpan={7} className="px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-violet-200">
+                      {grupo} <span className="ml-2 font-normal normal-case tracking-normal text-[var(--nexus-muted)]">{itens.filter((c) => c.quantidadeContada !== null).length} de {itens.length} contados</span>
                     </td>
-                  )}
-                  {mostrarDivergencia && (
-                    <td className="px-4 py-2.5 text-[10.5px] text-[var(--nexus-muted)]">
-                      {c.contadoPor ?? ''}{c.contadoEm ? ' " ' + new Date(c.contadoEm).toLocaleString('pt-BR') : ''}
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
+                  </tr>
+                )}
+                {itens.map((c) => {
+                  numero++;
+                  const editavel = sessao.status === 'ABERTA' && !salvando;
+                  return (
+                    <tr key={c.id} className="border-b border-[var(--nexus-border)]">
+                      <td className="px-4 py-2.5 text-[11px] text-[var(--nexus-muted)] font-mono">{numero}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="text-[12px] font-medium">{c.produtoNome}</div>
+                        {(c.codigoBarras || c.sku) && (
+                          <div className="text-[10.5px] font-mono text-[var(--nexus-muted)] mt-0.5">
+                            {c.codigoBarras ? <>EAN {c.codigoBarras}</> : null}{c.codigoBarras && c.sku ? ' · ' : ''}{c.sku ? <>SKU {c.sku}</> : null}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-[11px] text-[var(--nexus-muted)]">{c.local || '—'}</td>
+                      {revelarSaldo && <td className="px-4 py-2.5 font-mono text-[12px]">{c.quantidadeSistema}</td>}
+                      <td className="px-4 py-2.5">
+                        <input
+                          type="number" min="0" step="0.001"
+                          defaultValue={c.quantidadeContada === null ? '' : String(c.quantidadeContada)}
+                          disabled={!editavel}
+                          data-contagem={c.id}
+                          onBlur={(e) => {
+                            const bruto = e.target.value;
+                            const n = bruto === '' ? null : Number(bruto);
+                            if (n === c.quantidadeContada) return;
+                            if (c.estoqueId) onContar([{ estoqueId: c.estoqueId, quantidade: n }]);
+                          }}
+                          className="w-24 h-9 rounded-[8px] bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-2 text-[12px] font-mono outline-none focus:border-violet-500/40 disabled:opacity-50"
+                          aria-label={'Contagem física de ' + c.produtoNome}
+                        />
+                        <span className="ml-2 text-[10px] text-[var(--nexus-muted)]">{c.unidade || 'UN'}</span>
+                      </td>
+                      {mostrarDivergencia && (
+                        <td className="px-4 py-2.5 font-mono text-[12px]">
+                          {c.divergencia === null ? <span className="text-[var(--nexus-muted)]">—</span>
+                            : c.divergencia === 'BATEU' ? <span className="text-emerald-300">0</span>
+                            : c.divergencia === 'SOBROU' ? <span className="text-amber-300">+{Number((c.quantidadeContada! - c.quantidadeSistema).toFixed(3))}</span>
+                            : <span className="text-red-300">{Number((c.quantidadeContada! - c.quantidadeSistema).toFixed(3))}</span>}
+                        </td>
+                      )}
+                      {mostrarDivergencia && (
+                        <td className="px-4 py-2.5 text-[10.5px] text-[var(--nexus-muted)]">
+                          {c.contadoPor ?? '—'}{c.contadoEm ? ' · ' + fmtData(c.contadoEm) : ''}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </Fragment>
+            ))}
           </tbody>
         </table>
       </div>
       {!sessao.contagens.length && (
-        <div className="p-10 text-center text-[13px] text-[var(--nexus-muted)]">Esta filial no tinha item em estoque na hora em que a contagem foi aberta.</div>
+        <div className="p-10 text-center text-[13px] text-[var(--nexus-muted)]">Esta filial não tinha item em estoque na hora em que a contagem foi aberta.</div>
+      )}
+      {sessao.contagens.length > 0 && !linhas.length && (
+        <div className="p-8 text-center text-[13px] text-[var(--nexus-muted)]">Nenhum item com esse filtro.</div>
       )}
       <p className="mt-4 text-[10.5px] text-[var(--nexus-muted)]">
-        A contagem  salva: pode fechar o navegador e voltar. O saldo exibido  o que estava
-        gravado quando a folha abriu. Concluir NO ajusta o estoque  registrar a diferena  um
-        movimento de inventrio, feito pelo boto de aes da aba Viso Geral.
+        A contagem é salva: pode fechar o navegador e voltar. O saldo exibido é o que estava
+        gravado quando a folha abriu. Ao concluir, o estoque dos itens que não bateram é ajustado
+        sozinho (movimento de inventário, visível em Movimentações). Vendas feitas durante a
+        contagem são respeitadas: o ajuste aplica só a diferença encontrada.
       </p>
     </div>
   );
@@ -516,7 +748,11 @@ export default function EstoquePage() {
 
   const [tab, setTab] = useState<'overview' | 'mov' | 'inventory' | 'transfer' | 'abc'>('overview');
   const [data, setData] = useState<EstoqueResponse | null>(null);
-  const [movs, setMovs] = useState<Movimento[]>([]);
+  const opcoesFiltro = useOpcoesFiltro();
+  const [tipoFiltro, setTipoFiltro] = useState('ALL');
+  // Filtro de grupo/tipo da lista de saldos para transferir.
+  const [filtroTransf, setFiltroTransf] = useState<FiltroValor>(() => filtroInicial('tudo'));
+  const [modoTransf, setModoTransf] = useState<'nova' | 'historico'>('nova');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -532,7 +768,7 @@ export default function EstoquePage() {
   const [ajusteError, setAjusteError] = useState<string | null>(null);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [versaoTransito, setVersaoTransito] = useState(0);
-  const [adjust, setAdjust] = useState({ tipo: 'ENTRADA', quantidade: '1', motivo: 'Correo de estoque', documento: '' });
+  const [adjust, setAdjust] = useState({ tipo: 'ENTRADA', quantidade: '1', motivo: 'Correção de estoque', documento: '' });
   const [transfer, setTransfer] = useState({ destino: '', quantidade: '1', motivo: '' });
 
   // FILTROS DA ABA TRANSFER`NCIAS
@@ -595,21 +831,26 @@ export default function EstoquePage() {
   // a sessao foi aberta.
   const [sessao, setSessao] = useState<SessaoInventario | null>(null);
   const [historico, setHistorico] = useState<ResumoSessao[]>([]);
-  const [nova, setNova] = useState({ nome: '', filialId: '', cegas: true });
+  const [nova, setNova] = useState<NovaContagem>({ nome: '', filialId: '', cegas: true, porGrupo: false, grupoIds: [], tipoIds: [] });
+  // Folha escolhida pelo gestor. Com contagem por grupo pode haver várias
+  // abertas ao mesmo tempo; `null` = a primeira aberta, 'NOVA' = formulário.
+  const [sessaoEscolhida, setSessaoEscolhida] = useState<string | null>(null);
   const [abrir, setAbrir] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erroInv, setErroInv] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
   // Carrega a folha aberta (se houver) e o historico.
-  const carregarInventario = useCallback(async () => {
+  const carregarInventario = useCallback(async (escolha: string | null = sessaoEscolhida) => {
     try {
       const r = await api.get<any>("/estoque/inventarios");
       const d = (r as any).data ?? r;
       const lista: ResumoSessao[] = d.sessoes ?? [];
       setHistorico(lista);
-      // Retoma a primeira folha ABERTA: e ela que o gestor deve continuar.
-      const aberta = lista.find((s) => s.status === "ABERTA");
+      // Retoma a folha escolhida ou a primeira ABERTA. 'NOVA' fica no formulário.
+      const abertasAgora = lista.filter((s) => s.status === "ABERTA");
+      const aberta = escolha === 'NOVA' ? undefined
+        : abertasAgora.find((s) => s.id === escolha) ?? lista.find((s) => s.id === escolha) ?? abertasAgora[0];
       if (aberta) {
         const detalhe = await api.get<any>("/estoque/inventarios/" + aberta.id);
         setSessao(((detalhe as any).data ?? detalhe)?.sessao ?? null);
@@ -620,22 +861,35 @@ export default function EstoquePage() {
     } catch (e: any) {
       setErroInv(e?.message ?? "Não foi possível ler as contagens.");
     }
-  }, []);
+  }, [sessaoEscolhida]);
 
   useEffect(() => { void carregarInventario(); }, [carregarInventario]);
 
+  const retomarSessao = useCallback((id: string) => {
+    setAviso(null); setErroInv(null); setAbrir(false);
+    setSessaoEscolhida(id);
+  }, []);
+  const novaSessao = useCallback(() => {
+    setAviso(null); setErroInv(null); setAbrir(true);
+    setSessaoEscolhida('NOVA');
+  }, []);
+
   const abrirSessao = useCallback(async () => {
     if (!nova.nome.trim() || !nova.filialId) return;
-    setSalvando(true); setErroInv(null);
+    if (nova.porGrupo && !nova.grupoIds.length && !nova.tipoIds.length) return;
+    setSalvando(true); setErroInv(null); setAviso(null);
     try {
       const r = await api.post<any>("/estoque/inventarios", {
         nome: nova.nome.trim(), filialId: nova.filialId, cegas: nova.cegas,
+        ...(nova.porGrupo && nova.grupoIds.length ? { grupoIds: nova.grupoIds } : {}),
+        ...(nova.porGrupo && nova.tipoIds.length ? { tipoIds: nova.tipoIds } : {}),
       });
       const s = ((r as any).data ?? r)?.sessao;
       setSessao(s);
       setAbrir(false);
-      setNova({ nome: "", filialId: "", cegas: true });
-      await carregarInventario();
+      setNova({ nome: "", filialId: "", cegas: true, porGrupo: false, grupoIds: [], tipoIds: [] });
+      setSessaoEscolhida(s?.id ?? null);
+      await carregarInventario(s?.id ?? null);
     } catch (e: any) {
       setErroInv(e?.message ?? "Não foi possível abrir a contagem.");
     } finally { setSalvando(false); }
@@ -656,13 +910,23 @@ export default function EstoquePage() {
   const fecharSessao = useCallback(async (status: "CONCLUIDA" | "CANCELADA") => {
     if (!sessao) return;
     if (status === "CANCELADA" && typeof window !== "undefined" && !window.confirm(
-      "Cancelar a contagem?\n\nA folha continua no histórico, mas não aceita mais lançamentos.",
+      "Cancelar a contagem?\n\nA folha continua no histórico, mas não aceita mais lançamentos. O estoque não muda.",
     )) return;
+    if (status === "CONCLUIDA" && typeof window !== "undefined") {
+      const diferentes = sessao.contagens.filter((c) => c.divergencia === 'SOBROU' || c.divergencia === 'FALTOU').length;
+      if (!window.confirm(diferentes
+        ? `Concluir a contagem e ajustar o estoque?\n\n${diferentes} item(ns) não bateram e terão o saldo corrigido para o que foi contado. Depois de concluída, a folha não aceita mais lançamentos.`
+        : "Concluir a contagem?\n\nTodos os itens bateram: o estoque não muda.")) return;
+    }
     setSalvando(true); setErroInv(null);
     try {
       const r = await api.post<any>("/estoque/inventarios/" + sessao.id + "/fechar", { status });
       setSessao(((r as any).data ?? r)?.sessao ?? null);
-      setAviso(status === "CONCLUIDA" ? "Contagem concluída. O resultado fica no histórico; corrigir o saldo é um movimento de inventário." : "Contagem cancelada.");
+      const ajustados = Number(((r as any).data ?? r)?.ajustados ?? 0);
+      setAviso(status === "CONCLUIDA"
+        ? (ajustados ? `Contagem concluída. Estoque ajustado em ${ajustados} item(ns); os movimentos aparecem na aba Movimentações.` : "Contagem concluída. Todos os itens bateram, o estoque não mudou.")
+        : "Contagem cancelada. O estoque não mudou.");
+      await load();
       await carregarInventario();
     } catch (e: any) {
       setErroInv(e?.message ?? "Não foi possível fechar a contagem.");
@@ -676,8 +940,6 @@ export default function EstoquePage() {
     try {
       const response = await api.get<EstoqueResponse>('/estoque', { params: { diasParado: DIAS_PARADO, diasGiro: 30 } });
       setData(response.data);
-      const mov = await api.get<{ movimentacoes: Movimento[] }>('/estoque/movimentacoes', { params: { take: 100 } });
-      setMovs(mov.data.movimentacoes || []);
     } catch (e: any) {
       setError(e?.message || 'Não foi possível carregar o estoque.');
     } finally {
@@ -701,16 +963,30 @@ export default function EstoquePage() {
   /** Nome legvel de uma filial, com queda para o id quando ela no est no cadastro. */
   const nomeFilial = useCallback((id: string): string => filiais.find(([fid]) => fid === id)?.[1] ?? id, [filiais]);
 
-  const categorias = useMemo(() => Array.from(new Set(items.map(i => i.produto?.categoria?.nome).filter(Boolean) as string[])).sort(), [items]);
+  // Grupos (categoria de nível 0) com quantas linhas cada um tem, para os
+  // chips de filtro. Contam as linhas da filial escolhida.
+  const gruposEstoque = useMemo(() => {
+    const mapa = new Map<string, { id: string; nome: string; n: number }>();
+    for (const i of items) {
+      if (filial !== 'ALL' && i.filialId !== filial) continue;
+      const g = grupoDe(i);
+      const atual = mapa.get(g.id) ?? { ...g, n: 0 };
+      atual.n++;
+      mapa.set(g.id, atual);
+    }
+    return Array.from(mapa.values()).sort((a, b) =>
+      a.id === 'SEM_GRUPO' ? 1 : b.id === 'SEM_GRUPO' ? -1 : a.nome.localeCompare(b.nome, 'pt-BR'));
+  }, [items, filial]);
 
   const filtered = useMemo(() => items.filter(item => {
     const text = query.trim().toLowerCase();
     const matchesText = !text || [item.produto?.nome, item.produto?.sku, item.produto?.codigoBarras, item.lote, item.local].some(v => String(v || '').toLowerCase().includes(text));
     const matchesFilial = filial === 'ALL' || item.filialId === filial;
-    const matchesCategoria = categoria === 'ALL' || item.produto?.categoria?.nome === categoria;
+    const matchesCategoria = categoria === 'ALL' || grupoDe(item).id === categoria;
+    const matchesTipo = tipoFiltro === 'ALL' || (item.produto?.tipoProduto?.id ?? 'SEM_TIPO') === tipoFiltro;
     const matchesStatus = status === 'ALL' || statusOf(item).label === status;
-    return matchesText && matchesFilial && matchesCategoria && matchesStatus;
-  }), [items, query, filial, categoria, status]);
+    return matchesText && matchesFilial && matchesCategoria && matchesTipo && matchesStatus;
+  }), [items, query, filial, categoria, tipoFiltro, status]);
 
   // O gate de custos  do servidor. O total NO pode ser recalculado aqui a
   // partir das linhas: antes essa era a linha `?? items.reduce(...)`, que
@@ -740,31 +1016,6 @@ export default function EstoquePage() {
     return `${(reais.reduce((a: number, b: number) => a + b, 0) / reais.length).toFixed(1)}x`;
   })();
 
-  /**
-   * Curva ABC por PRODUTO, nao por linha de estoque.
-   *
-   * items sao linhas de estoque (produto x filial). Um produto com saldo em
-   * tres filiais aparecia tres vezes, era contado tres vezes e o valor total
-   * da curva somava o mesmo dinheiro tres vezes - enquanto o cartao dizia
-   * "N SKUs". Aqui as linhas sao agrupadas por produto antes de qualquer conta.
-   */
-  const abc = useMemo(() => {
-    const porProduto = new Map<string, { produto: EstoqueItem['produto']; valor: number }>();
-    for (const i of items) {
-      const valor = Number(i.valorTotal || 0);
-      const anterior = porProduto.get(i.produtoId);
-      if (anterior) anterior.valor += valor;
-      else porProduto.set(i.produtoId, { produto: i.produto, valor });
-    }
-    const groups = Array.from(porProduto.entries()).map(([id, g]) => ({ id, produto: g.produto, valor: g.valor }));
-    groups.sort((a, b) => b.valor - a.valor);
-    const total = groups.reduce((s, g) => s + g.valor, 0) || 1;
-    let accumulated = 0;
-    return groups.map(g => {
-      accumulated += g.valor;
-      return { ...g, classe: accumulated / total <= 0.8 ? 'A' : accumulated / total <= 0.95 ? 'B' : 'C' };
-    });
-  }, [items]);
 
   async function submitAdjustment() {
     if (!selected) return;
@@ -834,79 +1085,130 @@ export default function EstoquePage() {
       <style>{ESTOQUE_PRINT}</style>
       {/* Sem `display: none` na impresso: este invlucro  ANCESTRAL da folha
           de inventrio, e esconder um ancestral apaga a folha junto. */}
-      <div className="min-h-full bg-[var(--nexus-panel-2)] text-white -m-6 lg:-m-6">
-      <div className="estoque-print-hide border-b border-[var(--nexus-border)] px-5 sm:px-8 py-4 flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-3 mr-auto">
-          <div className="w-10 h-10 rounded-[12px] bg-[#8b5cf6] grid place-items-center font-bold">N</div>
-          <div><div className="text-[18px] font-bold">NEXUS OS <span className="text-[var(--nexus-muted)] font-normal">/ Estoque</span></div><div className="text-[10px] text-[var(--nexus-muted)] uppercase tracking-[0.16em]">Controle de estoque</div></div>
-        </div>
-        {/* O selo dizia "PDV baixa automática", mas pdv.routes.ts não importa
-          estoque nem chama aplicarMovimento em lugar nenhum: quem baixa é o
-          módulo de Vendas. O rótulo apontava para o sistema errado. */}
-        <span className="hidden xl:inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-300"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />Venda reduz o estoque</span>
-        <span className="hidden xl:inline-flex items-center gap-2 rounded-full border border-violet-500/20 bg-violet-500/10 px-3 py-2 text-[11px] text-violet-300"><span className="w-1.5 h-1.5 rounded-full bg-violet-400" />NF-e com entrada automática</span>
-        <Link href="/compras" className="h-10 px-4 rounded-full border border-[var(--nexus-border)] bg-[var(--nexus-panel-2)] hover:bg-[var(--nexus-panel-2)] grid place-items-center text-[13px]">Ir para Compras</Link>
-        <Link href="/pdv" className="h-10 px-4 rounded-full bg-[#8b5cf6] hover:bg-[#7c4ff0] grid place-items-center text-[13px] font-medium">Ir para PDV</Link>
-      </div>
-
-      <main className="px-5 sm:px-8 py-6 max-w-[1700px] mx-auto">
-        <div className="estoque-print-hide grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
+      <div className="min-h-full bg-[var(--nexus-panel-2)] text-white -mx-6 -mb-6">
+      <main className="px-5 sm:px-8 pt-2 pb-6 max-w-[1700px] mx-auto">
+        <div className="estoque-print-hide grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-5">
           {/* Sem chip de variação: o endpoint não devolve histórico de valor,
           então "+2,4%" seria um número inventado que não se move com os dados. */}
           <Kpi title="Valor total em estoque" value={podeVerCusto ? money(totalValue) : ''} icon={<Boxes />} trend={podeVerCusto ? String(items.length) + ' SKUs' : 'sem permissão de custos'} />
-          <Kpi title="Produtos em ruptura" value={String(ruptures)} icon={<AlertTriangle />} trend={`${ruptures ? ruptures : 0} agora`} tone="red" />
-          <Kpi title="Abaixo do mínimo" value={String(low)} icon={<TrendingDown />} trend="reposição" tone="amber" />
+          <Kpi title="Produtos em ruptura" value={String(ruptures)} icon={<AlertTriangle />} trend="sem saldo" tone="red" onClick={() => { setTab('overview'); setStatus('RUPTURA'); }} />
+          <Kpi title="Abaixo do mínimo" value={String(low)} icon={<TrendingDown />} trend="reposição" tone="amber" onClick={() => { setTab('overview'); setStatus('BAIXO'); }} />
           <Kpi title={"Parados há " + DIAS_PARADO + " dias"} value={String(stopped)} icon={<Clock3 />} trend={DIAS_PARADO + " dias"} tone="amber" />
-          <Kpi title="Giro médio" value={giro} icon={<RefreshCw />} trend="30 dias" />
+          <Kpi title="Giro médio" value={giro || '—'} icon={<RefreshCw />} trend={giro ? '30 dias' : 'sem vendas em 30 dias'} />
         </div>
 
-        <div className="estoque-print-hide flex items-center gap-1 p-1.5 rounded-[18px] bg-[var(--nexus-panel)] border border-[var(--nexus-border)] w-fit max-w-full overflow-x-auto mb-6">
-          {tabs.map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} className={`h-9 px-5 rounded-full text-[13px] whitespace-nowrap transition ${tab === key ? 'bg-[var(--nexus-accent)] text-white font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)] hover:bg-[var(--nexus-panel-2)]'}`}>{label}</button>)}
+        <div className="estoque-print-hide flex flex-wrap items-center gap-3 mb-5">
+          <div className="flex items-center gap-1 p-1.5 rounded-[18px] bg-[var(--nexus-panel)] border border-[var(--nexus-border)] w-fit max-w-full overflow-x-auto">
+            {tabs.map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} className={`h-9 px-5 rounded-full text-[13px] whitespace-nowrap transition ${tab === key ? 'bg-[var(--nexus-accent)] text-white font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)] hover:bg-[var(--nexus-panel-2)]'}`}>{label}</button>)}
+          </div>
+          {/* O selo dizia "PDV baixa automática", mas quem baixa é o módulo de Vendas. */}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <span className="hidden 2xl:inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-300"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />Venda reduz o estoque</span>
+            <span className="hidden 2xl:inline-flex items-center gap-2 rounded-full border border-violet-500/20 bg-violet-500/10 px-3 py-2 text-[11px] text-violet-300"><span className="w-1.5 h-1.5 rounded-full bg-violet-400" />NF-e com entrada automática</span>
+            <Link href="/compras" className="h-10 px-4 rounded-full border border-[var(--nexus-border)] bg-[var(--nexus-panel)] hover:border-violet-500/40 grid place-items-center text-[13px]">Ir para Compras</Link>
+            <Link href="/pdv" className="h-10 px-4 rounded-full bg-[#8b5cf6] hover:bg-[#7c4ff0] grid place-items-center text-[13px] font-medium">Ir para PDV</Link>
+          </div>
         </div>
 
         {error && <div className="estoque-print-hide mb-4 rounded-[14px] border border-red-500/20 bg-red-500/10 p-4 text-[12px] text-red-200">{error}</div>}
         {loading ? <div className="estoque-print-hide rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-10 text-center text-[13px] text-[var(--nexus-muted)]">Carregando estoque real…</div> : (
           <>
             {tab === 'overview' && <>
-              <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-4 mb-5">
-                <div className="flex flex-col xl:flex-row gap-3">
-                  <div className="relative flex-1"><Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--nexus-muted)]" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por nome, SKU ou EAN" className="w-full h-11 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] pl-11 pr-4 text-[13px] outline-none focus:border-violet-500/40" /></div>
-                  <Select value={filial} onChange={setFilial} options={[["ALL", "Todas filiais"], ...filiais.map(([id, name]) => [id, name] as [string, string])]} />
-                  <Select value={categoria} onChange={setCategoria} options={[["ALL", "Categoria"], ...categorias.map(c => [c, c] as [string, string])]} />
-                  <Select value={status} onChange={setStatus} options={[["ALL", "Todos"], ["OK", "OK"], ["BAIXO", "Baixo"], ["RUPTURA", "Ruptura"]]} />
-                  <div className="hidden 2xl:flex items-center gap-2 px-3 text-[11px] text-[var(--nexus-muted)]"><Filter className="w-3.5 h-3.5" />{filtered.length} SKUs{podeVerCusto ? ' · Valorizado a custo atual' : ''}</div>
+              {/* FILTROS: busca e filial numa linha; grupo e situação como
+                  chips com contagem, para enxergar o estoque por grupo sem abrir
+                  um menu. */}
+              <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-4 mb-4 space-y-3">
+                <div className="flex flex-col lg:flex-row gap-3">
+                  <div className="relative flex-1"><Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--nexus-muted)]" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por nome, SKU, EAN, lote ou local" className="w-full h-11 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] pl-11 pr-4 text-[13px] outline-none focus:border-violet-500/40" /></div>
+                  <Select value={filial} onChange={setFilial} options={[["ALL", "Todas as filiais"], ...filiais.map(([id, name]) => [id, name] as [string, string])]} />
+                  <Select value={tipoFiltro} onChange={setTipoFiltro} options={[["ALL", "Todos os tipos"], ...opcoesFiltro.tipos.map((t) => [t.id, t.nome] as [string, string]), ["SEM_TIPO", "Sem tipo"]]} />
+                  <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] w-fit">
+                    {([['ALL', 'Todos'], ['OK', 'OK'], ['BAIXO', 'Baixo'], ['RUPTURA', 'Ruptura']] as const).map(([v, rot]) => (
+                      <button key={v} type="button" onClick={() => setStatus(v)}
+                        className={`h-9 px-3.5 rounded-full text-[12px] whitespace-nowrap ${status === v ? (v === 'RUPTURA' ? 'bg-red-500/20 text-red-200' : v === 'BAIXO' ? 'bg-amber-500/20 text-amber-200' : 'bg-[var(--nexus-accent)] text-white') + ' font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>
+                        {rot}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+                {gruposEstoque.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)] mr-1">Grupo</span>
+                    {[{ id: 'ALL', nome: 'Todos', n: gruposEstoque.reduce((t, g) => t + g.n, 0) }, ...gruposEstoque].map((g) => (
+                      <button key={g.id} type="button" onClick={() => setCategoria(g.id)}
+                        className={`h-8 px-3 rounded-full border text-[12px] ${categoria === g.id ? 'border-violet-500/60 bg-violet-500/15 text-white' : 'border-[var(--nexus-border)] bg-[var(--nexus-panel-2)] text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>
+                        {g.nome} <span className="font-mono text-[10.5px] opacity-70">{g.n}</span>
+                      </button>
+                    ))}
+                    <span className="ml-auto flex items-center gap-2 text-[11px] text-[var(--nexus-muted)]"><Filter className="w-3.5 h-3.5" />{filtered.length} {filtered.length === 1 ? 'linha' : 'linhas'}{podeVerCusto ? ' · valorizado a custo atual' : ''}</span>
+                  </div>
+                )}
               </div>
 
+              {/* TABELA AGRUPADA: uma faixa por grupo com quantos itens e quanto
+                  vale; linhas mais baixas, saldo com a barra até o mínimo. */}
               <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[1120px] text-left">
-                    <thead><tr className="border-b border-[var(--nexus-border)] text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]"><Th>{traduzir('produto', "Produto")}</Th><Th>SKU / EAN</Th><Th>Filial / Local</Th><Th>Saldo Atual</Th><Th>Min{podeVerCusto ? ' · Custo' : ''}</Th>{podeVerCusto && <Th>Valor Total</Th>}<Th>{traduzir('status', "Status")}</Th><Th>Validade / Lote</Th><Th>{traduzir('acoes', "Ações")}</Th></tr></thead>
-                    <tbody>{filtered.map(item => {
-                      const s = statusOf(item); const qty = Number(item.quantidade); const min = Number(item.produto?.estoqueMinimo || 0); const max = Math.max(min, qty, 1); const pct = Math.min(100, Math.max(3, qty / max * 100));
-                      return <tr key={item.id} className="border-b border-[var(--nexus-border)] hover:bg-[var(--nexus-panel-2)] transition-colors">
-                        <td className="px-5 py-4"><div className="text-[14px] font-semibold">{item.produto?.nome || 'Produto'}</div><div className="text-[11px] text-[var(--nexus-muted)] mt-1">{item.produto?.categoria?.nome || 'Sem categoria'} · {item.produto?.fornecedor?.nome || 'Sem fornecedor'}</div></td>
-                        <td className="px-5 py-4"><div className="font-mono text-[12px] text-[var(--nexus-text)]">{item.produto?.sku || ''}</div><div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-1">{item.produto?.codigoBarras || ''}</div></td>
-                        <td className="px-5 py-4"><div className="text-[12px] font-medium">{item.filial?.nome || ''}</div><div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-1">{item.local || 'Sem local'}</div></td>
-                        <td className="px-5 py-4 min-w-[150px]"><div className="font-mono text-[15px] font-bold">{qty} <span className="text-[11px] font-normal text-[var(--nexus-muted)]">{item.produto?.unidade || 'UN'} /{min}</span></div><div className="h-2 bg-[var(--nexus-panel-2)] rounded-full overflow-hidden mt-2"><div className={`h-full rounded-full ${s.cls === 'red' ? 'bg-red-500' : s.cls === 'amber' ? 'bg-amber-400' : 'bg-violet-500'}`} style={{ width: `${pct}%` }} /></div></td>
-                        <td className="px-5 py-4"><div className="text-[12px]">Mín {min}</div>{podeVerCusto && <div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-1">{money(Number(item.produto?.custo || 0))}</div>}</td>
-                        {podeVerCusto && <td className="px-5 py-4 font-mono text-[13px] font-semibold">{money(Number(item.valorTotal || 0))}</td>}
-                        <td className="px-5 py-4"><span className={`inline-flex px-2.5 py-1 rounded-full border text-[10px] font-bold ${s.cls === 'red' ? 'bg-red-500/10 text-red-300 border-red-500/20' : s.cls === 'amber' ? 'bg-amber-500/10 text-amber-300 border-amber-500/20' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'}`}>{s.label}</span></td>
-                        <td className="px-5 py-4"><div className={`text-[11px] font-medium ${item.produto?.validade && new Date(item.produto.validade) < new Date() ? 'text-red-300' : 'text-[var(--nexus-text)]'}`}>{item.produto?.validade ? (new Date(item.produto.validade) < new Date() ? 'VENCIDO' : date(item.produto.validade)) : 'Sem validade'}</div><div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-1">{item.lote || 'Sem lote'}</div></td>
-                        <td className="px-5 py-4"><button type="button" onClick={() => { setSelected(item); setAjusteError(null); setTransferError(null); }} className="w-9 h-9 rounded-full bg-[var(--nexus-panel-2)] hover:bg-[var(--nexus-panel-2)] grid place-items-center" aria-label={`Ações para ${item.produto?.nome}`}><MoreHorizontal className="w-4 h-4" /></button></td>
-                      </tr>;
-                    })}</tbody>
+                  <table className="w-full min-w-[980px] text-left">
+                    <thead><tr className="border-b border-[var(--nexus-border)] text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]"><Th>{traduzir('produto', "Produto")}</Th><Th>SKU / EAN</Th><Th>Filial / Local</Th><Th>Saldo</Th><Th>Mínimo{podeVerCusto ? ' · Custo' : ''}</Th>{podeVerCusto && <Th>Valor</Th>}<Th>{traduzir('status', "Status")}</Th><Th>Validade / Lote</Th><Th>{''}</Th></tr></thead>
+                    <tbody>{(() => {
+                      const secoes = new Map<string, { nome: string; linhas: EstoqueItem[]; valor: number; alerta: number }>();
+                      for (const item of filtered) {
+                        const g = grupoDe(item);
+                        const sec = secoes.get(g.id) ?? { nome: g.nome, linhas: [], valor: 0, alerta: 0 };
+                        sec.linhas.push(item); sec.valor += Number(item.valorTotal || 0);
+                        if (statusOf(item).label !== 'OK') sec.alerta++;
+                        secoes.set(g.id, sec);
+                      }
+                      const ordem = Array.from(secoes.entries()).sort(([ia, a], [ib, b]) => ia === 'SEM_GRUPO' ? 1 : ib === 'SEM_GRUPO' ? -1 : a.nome.localeCompare(b.nome, 'pt-BR'));
+                      const colunas = podeVerCusto ? 9 : 8;
+                      return ordem.map(([gid, sec]) => (
+                        <Fragment key={gid}>
+                          <tr className="bg-[var(--nexus-panel-2)] border-b border-[var(--nexus-border)]">
+                            <td colSpan={colunas} className="px-4 py-2.5">
+                              <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                                <span className="font-semibold uppercase tracking-[0.1em] text-violet-200">{sec.nome}</span>
+                                <span className="text-[var(--nexus-muted)]">{sec.linhas.length} {sec.linhas.length === 1 ? 'item' : 'itens'}</span>
+                                {sec.alerta > 0 && <span className="text-amber-300">{sec.alerta} em alerta</span>}
+                                {podeVerCusto && <span className="ml-auto font-mono text-[var(--nexus-text)]">{money(sec.valor)}</span>}
+                              </div>
+                            </td>
+                          </tr>
+                          {sec.linhas.map(item => {
+                            const s = statusOf(item); const qty = Number(item.quantidade); const min = Number(item.produto?.estoqueMinimo || 0);
+                            // A barra mede o saldo contra 2× o mínimo: cheia = folgado.
+                            // Antes era contra max(min, saldo), e qualquer saldo
+                            // acima do mínimo enchia a barra inteira.
+                            const ref = Math.max(min * 2, 1); const pct = qty <= 0 ? 0 : Math.min(100, Math.max(4, qty / ref * 100));
+                            return <tr key={item.id} className="border-b border-[var(--nexus-border)] hover:bg-[var(--nexus-panel-2)] transition-colors">
+                              <td className="px-4 py-3 min-w-[200px]"><div className="text-[13px] font-semibold">{item.produto?.nome || 'Produto'}</div><div className="text-[11px] text-[var(--nexus-muted)] mt-0.5">{item.produto?.categoria?.nome && item.produto.categoria.nome !== sec.nome ? item.produto.categoria.nome + ' · ' : ''}{item.produto?.fornecedor?.nome || 'Sem fornecedor'}</div></td>
+                              <td className="px-4 py-3"><div className="font-mono text-[12px] text-[var(--nexus-text)]">{item.produto?.sku || '—'}</div>{item.produto?.codigoBarras && <div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-0.5">{item.produto.codigoBarras}</div>}</td>
+                              <td className="px-4 py-3 whitespace-nowrap"><div className="text-[12px] font-medium">{item.filial?.nome || '—'}</div><div className="text-[11px] text-[var(--nexus-muted)] mt-0.5">{item.local || 'Sem local'}</div></td>
+                              <td className="px-4 py-3 min-w-[120px]"><div className="font-mono text-[14px] font-bold">{qty} <span className="text-[11px] font-normal text-[var(--nexus-muted)]">{item.produto?.unidade || 'UN'}</span></div><div className="h-1.5 w-24 bg-[var(--nexus-panel-2)] rounded-full overflow-hidden mt-1.5"><div className={`h-full rounded-full ${s.cls === 'red' ? 'bg-red-500' : s.cls === 'amber' ? 'bg-amber-400' : 'bg-violet-500'}`} style={{ width: `${pct}%` }} /></div></td>
+                              <td className="px-4 py-3"><div className="text-[12px]">{min}</div>{podeVerCusto && <div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-0.5">{money(Number(item.produto?.custo || 0))}</div>}</td>
+                              {podeVerCusto && <td className="px-4 py-3 font-mono text-[13px] font-semibold">{money(Number(item.valorTotal || 0))}</td>}
+                              <td className="px-4 py-3"><span className={`inline-flex px-2.5 py-1 rounded-full border text-[10px] font-bold ${s.cls === 'red' ? 'bg-red-500/10 text-red-300 border-red-500/20' : s.cls === 'amber' ? 'bg-amber-500/10 text-amber-300 border-amber-500/20' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'}`}>{s.label}</span></td>
+                              <td className="px-4 py-3"><div className={`text-[11px] font-medium ${item.produto?.validade && new Date(item.produto.validade) < new Date() ? 'text-red-300' : 'text-[var(--nexus-text)]'}`}>{item.produto?.validade ? (new Date(item.produto.validade) < new Date() ? 'VENCIDO' : date(item.produto.validade)) : <span className="text-[var(--nexus-muted)]">—</span>}</div>{item.lote && <div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-0.5">{item.lote}</div>}</td>
+                              <td className="px-4 py-3 text-right"><button type="button" onClick={() => { setSelected(item); setAjusteError(null); setTransferError(null); }} className="w-9 h-9 rounded-full bg-[var(--nexus-panel-2)] hover:bg-violet-500/20 grid place-items-center ml-auto" aria-label={`Ações para ${item.produto?.nome}`}><MoreHorizontal className="w-4 h-4" /></button></td>
+                            </tr>;
+                          })}
+                        </Fragment>
+                      ));
+                    })()}</tbody>
                   </table>
                 </div>
                 {!filtered.length && <div className="p-10 text-center text-[13px] text-[var(--nexus-muted)]">Nenhum produto encontrado com os filtros atuais.</div>}
               </div>
             </>}
 
-            {tab === 'mov' && <MovementTable movs={movs} />}
+            {tab === 'mov' && <MovimentacoesView grupos={opcoesFiltro.grupos} tipos={opcoesFiltro.tipos} />}
 
             {tab === 'inventory' && (
               <FolhaInventario
                 sessao={sessao}
+                abertas={historico.filter((h) => h.status === 'ABERTA')}
+                onRetomar={retomarSessao}
+                onNova={novaSessao}
                 filiais={filiais}
                 nova={nova}
                 setNova={setNova}
@@ -924,7 +1226,7 @@ export default function EstoquePage() {
             {/* Histórico: quem contou, quando, e se a folha foi cega. A aba
                 vira o registro do que a empresa já inventariou — sem ele,
                 "inventário" é só um número que ninguém consegue reconstituir. */}
-            {historico.length > 0 && !sessao && (
+            {tab === 'inventory' && historico.length > 0 && (
               <div className="mt-4 rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-5">
                 <h3 className="text-[14px] font-medium mb-3">Histórico de inventários</h3>
                 <div className="overflow-x-auto">
@@ -933,6 +1235,7 @@ export default function EstoquePage() {
                       <tr>
                         <th className="py-2 pr-3 font-bold">Contagem</th>
                         <th className="py-2 pr-3 font-bold">Filial</th>
+                        <th className="py-2 pr-3 font-bold">Grupos / tipos</th>
                         <th className="py-2 pr-3 font-bold">Tipo</th>
                         <th className="py-2 pr-3 font-bold">Aberta por</th>
                         <th className="py-2 pr-3 font-bold">Fechada por</th>
@@ -942,21 +1245,24 @@ export default function EstoquePage() {
                     </thead>
                     <tbody className="text-[var(--nexus-text)]">
                       {historico.map((h) => (
-                        <tr key={h.id} className="border-t border-[var(--nexus-border)]">
+                        <tr key={h.id} onClick={() => retomarSessao(h.id)} title="Abrir esta folha"
+                          className={`border-t border-[var(--nexus-border)] cursor-pointer hover:bg-[var(--nexus-panel-2)] ${h.id === sessao?.id ? 'bg-violet-500/5' : ''}`}>
                           <td className="py-2 pr-3">{h.nome}</td>
-                          <td className="py-2 pr-3">{h.filial?.nome ?? ""}</td>
+                          <td className="py-2 pr-3">{h.filial?.nome ?? "—"}</td>
+                          <td className="py-2 pr-3 text-[var(--nexus-muted)]">{[...(h.grupoNomes ?? []), ...(h.tipoNomes ?? [])].join(', ') || 'Estoque inteiro'}</td>
                           <td className="py-2 pr-3">
                             <span className={h.cegas ? "text-amber-300" : "text-[var(--nexus-muted)]"}>{h.cegas ? "Às cegas" : "Com saldo"}</span>
                           </td>
                           <td className="py-2 pr-3 text-[var(--nexus-muted)]">
-                            {h.criadoPor ?? ""}{h.criadoEm ? ' ' + new Date(h.criadoEm).toLocaleString('pt-BR') : ''}
+                            {h.criadoPor ?? "—"}{h.criadoEm ? ' · ' + new Date(h.criadoEm).toLocaleString('pt-BR') : ''}
                           </td>
                           <td className="py-2 pr-3 text-[var(--nexus-muted)]">
-                            {h.concluidoPor ?? ""}{h.concluidoEm ? ' ' + new Date(h.concluidoEm).toLocaleString('pt-BR') : ''}
+                            {h.concluidoPor ?? "—"}{h.concluidoEm ? ' · ' + new Date(h.concluidoEm).toLocaleString('pt-BR') : ''}
                           </td>
                           <td className="py-2 pr-3 font-mono text-[11px]">
                             {h.resumo.contados}/{h.resumo.total}
                             {h.resumo.faltaram > 0 && <span className="text-red-300"> · {h.resumo.faltaram} faltando</span>}
+                            {h.estoqueAjustado && <span className="text-emerald-300"> · estoque ajustado</span>}
                           </td>
                           <td className="py-2">
                             <span className={h.status === "CONCLUIDA" ? "text-emerald-300" : h.status === "CANCELADA" ? "text-[var(--nexus-muted)]" : "text-amber-300"}>
@@ -975,8 +1281,19 @@ export default function EstoquePage() {
               <TransferenciasEmTransito versao={versaoTransito} onMudou={load} />
             )}
             {tab === 'transfer' && (
+              <div className="estoque-print-hide inline-flex p-1 rounded-full bg-[var(--nexus-panel)] border border-[var(--nexus-border)] mb-4">
+                {([['nova', 'Transferir saldo'], ['historico', 'Histórico de transferências']] as const).map(([v, rot]) => (
+                  <button key={v} type="button" onClick={() => setModoTransf(v)}
+                    className={`h-9 px-4 rounded-full text-[12.5px] ${modoTransf === v ? 'bg-[var(--nexus-accent)] text-white font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)]'}`}>{rot}</button>
+                ))}
+              </div>
+            )}
+            {tab === 'transfer' && modoTransf === 'nova' && (
+              <FiltrosEstoque valor={filtroTransf} onChange={setFiltroTransf} grupos={opcoesFiltro.grupos} tipos={opcoesFiltro.tipos} periodo={false} />
+            )}
+            {tab === 'transfer' && modoTransf === 'nova' && (
               <TransferView
-                items={items}
+                items={items.filter((i) => (!filtroTransf.grupoId || grupoDe(i).id === filtroTransf.grupoId) && (!filtroTransf.tipoProdutoId || i.produto?.tipoProduto?.id === filtroTransf.tipoProdutoId))}
                 filiais={filiais}
                 origem={tOrigem}
                 destino={tDestino}
@@ -988,16 +1305,18 @@ export default function EstoquePage() {
                 onSelect={abrirTransferencia}
               />
             )}
+            {tab === 'transfer' && modoTransf === 'historico' && (
+              <HistoricoTransferencias grupos={opcoesFiltro.grupos} tipos={opcoesFiltro.tipos} versao={versaoTransito} />
+            )}
 
-            {tab === 'abc' && (!podeVerCusto ? (
-              // A curva ABC  CLASSIFICA!O POR VALOR: sem `custos:visualizar`
-              // ela no tem o que classificar. Mostrar as classes com valor
-              // zerado seria pior que esconder  pareceria que a empresa no
-              // tem nenhum valor em estoque.
-              <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-10 text-center text-[13px] text-[var(--nexus-muted)]">
-                A curva ABC é calculada sobre o valor em estoque. Requer a permissão de custos para ser exibida.
-              </div>
-            ) : <div className="grid lg:grid-cols-[0.9fr_1.1fr] gap-4"><div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-5"><h3 className="font-medium">Curva ABC · Valor em estoque</h3><p className="text-[11px] text-[var(--nexus-muted)] mt-1 mb-5">Classificação calculada sobre o valor atual de cada SKU. Não é o faturamento de vendas.</p><div className="space-y-2">{abc.slice(0, 12).map(i => <div key={i.id} className="flex items-center gap-3"><span className={`w-7 h-7 rounded-full grid place-items-center text-[11px] font-bold ${i.classe === 'A' ? 'bg-violet-500/15 text-violet-300' : i.classe === 'B' ? 'bg-amber-500/15 text-amber-300' : 'bg-white/10 text-[var(--nexus-muted)]'}`}>{i.classe}</span><div className="min-w-0 flex-1"><div className="text-[12px] truncate">{i.produto?.nome}</div><div className="h-1.5 bg-[var(--nexus-panel-2)] rounded-full mt-1 overflow-hidden"><div className="h-full bg-violet-500 rounded-full" style={{ width: `${Math.min(100, Number(i.valor) / Math.max(...abc.map(x => Number(x.valor)), 1) * 100)}%` }} /></div></div><span className="font-mono text-[11px] text-[var(--nexus-muted)]">{money(i.valor)}</span></div>)}</div></div><div className="space-y-3">{(['A','B','C'] as const).map(cls => { const count = abc.filter(i => i.classe === cls).length; const value = abc.filter(i => i.classe === cls).reduce((s,i) => s + Number(i.valor), 0); return <div key={cls} className="rounded-[16px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-4 flex items-center justify-between"><div><div className="text-[13px] font-medium">Classe {cls}</div><div className="text-[11px] text-[var(--nexus-muted)] mt-1">{count} SKUs classificados</div></div><div className="font-mono text-[13px]">{money(value)}</div></div>; })}</div></div>)}
+            {tab === 'abc' && (
+              <CurvaAbcView
+                podeVerCusto={podeVerCusto}
+                grupos={opcoesFiltro.grupos}
+                tipos={opcoesFiltro.tipos}
+                itensEstoque={items.map((i) => ({ produtoId: i.produtoId, valor: Number(i.valorTotal || 0), grupoId: grupoDe(i).id, tipoProdutoId: i.produto?.tipoProduto?.id ?? null, produto: i.produto }))}
+              />
+            )}
           </>
         )}
       </main>
@@ -1034,14 +1353,21 @@ export default function EstoquePage() {
   );
 }
 
-function Kpi({ title, value, trend, icon, tone = 'neutral' }: { title: string; value: string; trend: string; icon: React.ReactNode; tone?: 'neutral' | 'red' | 'amber' }) {
-  return <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] p-5"><div className="flex items-start justify-between"><div className="w-9 h-9 rounded-[11px] bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] grid place-items-center text-[var(--nexus-muted)]">{icon}</div><span className={`rounded-full px-3 py-1.5 text-[11px] font-mono border ${tone === 'red' ? 'text-red-300 bg-red-500/10 border-red-500/20' : tone === 'amber' ? 'text-amber-300 bg-amber-500/10 border-amber-500/20' : 'text-[var(--nexus-muted)] bg-[var(--nexus-panel-2)] border-[var(--nexus-border)]'}`}>{trend}</span></div><div className="text-[12px] text-[var(--nexus-muted)] mt-5">{title}</div><div className="text-[23px] font-bold mt-1">{value}</div></div>;
+function Kpi({ title, value, trend, icon, tone = 'neutral', onClick }: { title: string; value: string; trend: string; icon: React.ReactNode; tone?: 'neutral' | 'red' | 'amber'; onClick?: () => void }) {
+  const cor = tone === 'red' ? 'text-red-300' : tone === 'amber' ? 'text-amber-300' : 'text-[var(--nexus-muted)]';
+  const corpo = <>
+    <div className="flex items-center gap-2 text-[11.5px] text-[var(--nexus-muted)]"><span className={`w-4 h-4 [&>svg]:w-4 [&>svg]:h-4 ${cor}`}>{icon}</span>{title}</div>
+    <div className="mt-2 flex items-baseline justify-between gap-2"><span className="text-[22px] font-semibold leading-none">{value}</span><span className={`text-[10.5px] font-mono ${cor}`}>{trend}</span></div>
+  </>;
+  const cls = 'rounded-[16px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] px-4 py-3.5 text-left';
+  return onClick
+    ? <button type="button" onClick={onClick} className={`${cls} hover:border-violet-500/40 transition`} title="Ver na lista">{corpo}</button>
+    : <div className={cls}>{corpo}</div>;
 }
 
-function Th({ children }: { children: React.ReactNode }) { return <th className="px-5 py-4 font-medium">{children}</th>; }
+function Th({ children }: { children: React.ReactNode }) { return <th className="px-4 py-3.5 font-medium whitespace-nowrap">{children}</th>; }
 function Select({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: [string,string][] }) { return <div className="relative"><select value={value} onChange={e => onChange(e.target.value)} className="h-11 min-w-[145px] appearance-none rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-4 pr-9 text-[13px] outline-none focus:border-violet-500/40">{options.map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--nexus-muted)]" /></div>; }
 
-function MovementTable({ movs }: { movs: Movimento[] }) { return <div className="rounded-[18px] border border-[var(--nexus-border)] bg-[var(--nexus-panel)] overflow-hidden"><div className="p-5 border-b border-[var(--nexus-border)]"><h2 className="text-[15px] font-medium">Movimentações recentes</h2><p className="text-[11px] text-[var(--nexus-muted)] mt-1">Registros reais do histórico de estoque.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left"><thead><tr className="border-b border-[var(--nexus-border)] text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]"><Th>{traduzir('tipo', "Tipo")}</Th><Th>{traduzir('produto', "Produto")}</Th><Th>Filial</Th><Th>{traduzir('quantidade', "Quantidade")}</Th><Th>Documento</Th><Th>{traduzir('usuario', "Usuário")}</Th><Th>{traduzir('data', "Data")}</Th></tr></thead><tbody>{movs.map(m => <tr key={m.id} className="border-b border-[var(--nexus-border)]"><td className="px-5 py-4"><span className={`inline-flex px-2.5 py-1 rounded-full text-[10px] border ${m.quantidade >= 0 ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20' : 'text-red-300 bg-red-500/10 border-red-500/20'}`}>{m.tipo}</span></td><td className="px-5 py-4"><div className="text-[12px] font-medium">{m.produto?.nome}</div><div className="text-[10px] text-[var(--nexus-muted)] font-mono">{m.produto?.sku || ''}</div></td><td className="px-5 py-4 text-[12px] text-[var(--nexus-muted)]">{m.filial?.nome || ''}</td><td className="px-5 py-4 font-mono text-[12px]">{m.quantidade > 0 ? '+' : ''}{m.quantidade}</td><td className="px-5 py-4 font-mono text-[11px] text-[var(--nexus-muted)]">{m.documento || ''}</td><td className="px-5 py-4 text-[11px] text-[var(--nexus-muted)]">{m.usuario?.nome || 'Sistema'}</td><td className="px-5 py-4 text-[11px] text-[var(--nexus-muted)]">{relativeTime(m.createdAt)}</td></tr>)}</tbody></table></div>{!movs.length && <div className="p-10 text-center text-[13px] text-[var(--nexus-muted)]">Nenhuma movimentação registrada.</div>}</div>; }
 
 /** Quantos cartes a grade mostra antes de resumir. Ver o rodap. */
 const LIMITE_CARDS = 60;

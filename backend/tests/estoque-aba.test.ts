@@ -218,7 +218,7 @@ async function main() {
     ok('transferir para a MESMA filial -> recusada', mesma.statusCode >= 400, `status=${mesma.statusCode}`);
     ok('o saldo da origem nao mudou nas tentativas recusadas',
       await saldo(filial.id, produto.id) === esperadoDepois, `origem=${await saldo(filial.id, produto.id)}`);
-    const saldoFixo = await saldo(filial.id, produto.id);
+    let saldoFixo = await saldo(filial.id, produto.id);
 
     console.log('\n5. Inventario: folha, contagem e fechamento');
     const abrir = await req('POST', '/estoque/inventarios', {
@@ -252,12 +252,83 @@ async function main() {
     const fechar = await req('POST', `/estoque/inventarios/${sessao.id}/fechar`, { status: 'CONCLUIDA' });
     ok('POST /fechar -> 200', fechar.statusCode === 200, `status=${fechar.statusCode}`);
     ok('a sessao ficou CONCLUIDA', fechar.json().sessao.status === 'CONCLUIDA');
-    ok('CONCLUIR O INVENTARIO NAO ALTERA O ESTOQUE (decisao da empresa)',
-      await saldo(filial.id, produto.id) === saldoFixo, `saldo=${await saldo(filial.id, produto.id)}`);
+    // Pedido de 03/12/2026: concluir reajusta o estoque para a contagem.
+    ok('CONCLUIR AJUSTA O ESTOQUE PARA A CONTAGEM (27)',
+      await saldo(filial.id, produto.id) === 27, `saldo=${await saldo(filial.id, produto.id)}`);
+    ok('a folha fica marcada como estoque ajustado', fechar.json().sessao.estoqueAjustado === true && fechar.json().ajustados === 1,
+      JSON.stringify({ aj: fechar.json().sessao.estoqueAjustado, n: fechar.json().ajustados }));
+    const movInv = await prisma.estoqueMovimentacao.findFirst({ where: { empresaId: empresa.id, produtoId: produto.id, tipo: 'INVENTARIO' }, orderBy: { createdAt: 'desc' } });
+    ok('o ajuste virou movimento de INVENTARIO com saldo anterior e posterior',
+      !!movInv && Number(movInv.saldoAnterior) === saldoFixo && Number(movInv.saldoPosterior) === 27 && (movInv.documento ?? '').startsWith('INV-'),
+      JSON.stringify(movInv));
+    const fecharDeNovo = await req('POST', `/estoque/inventarios/${sessao.id}/fechar`, { status: 'CONCLUIDA' });
+    ok('concluir de novo -> recusado e nao ajusta duas vezes', fecharDeNovo.statusCode === 409 && await saldo(filial.id, produto.id) === 27,
+      `status=${fecharDeNovo.statusCode}`);
+    saldoFixo = 27;
     const hist = await req('GET', '/estoque/inventarios');
     ok('a folha aparece no historico', hist.json().sessoes.some((s: any) => s.id === sessao.id));
     const semItens = await req('POST', '/estoque/inventarios', { nome: 'Sem itens', filialId: filialB.id, cegas: true });
     ok('filial sem nenhum item em estoque -> recusada', semItens.statusCode >= 400, `status=${semItens.statusCode}`);
+
+    console.log('\n5b. Inventario por grupo de produto');
+    const gBeb = await prisma.categoria.create({ data: { empresaId: empresa.id, nome: 'Bebidas', nivel: 0 } });
+    const gRef = await prisma.categoria.create({ data: { empresaId: empresa.id, nome: 'Refrigerantes', nivel: 1, categoriaPaiId: gBeb.id } });
+    const gLim = await prisma.categoria.create({ data: { empresaId: empresa.id, nome: 'Limpeza', nivel: 0 } });
+    const tInsumo = await prisma.tipoProduto.create({ data: { empresaId: empresa.id, nome: 'Insumo', codigo: 'INSUMO' } });
+    for (const [nome, categoriaId] of [['Refri', gRef.id], ['Detergente', gLim.id]] as const) {
+      const p = await prisma.produto.create({ data: {
+        empresaId: empresa.id, nome, sku: `${nome}-${SUFIXO}`, custo: 1, precoVenda: 2, unidade: 'UN', status: 'ATIVO', origem: 'MANUAL', categoriaId,
+        codigoBarras: nome === 'Refri' ? `789${SUFIXO}`.slice(0, 13) : null, tipoProdutoId: nome === 'Detergente' ? tInsumo.id : null,
+      } });
+      await prisma.estoque.create({ data: { empresaId: empresa.id, filialId: filial2.id, produtoId: p.id, quantidade: 7, valorTotal: 7 } });
+    }
+    const grupos = (await req('GET', `/estoque/inventarios/grupos?filialId=${filial2.id}`)).json().grupos;
+    ok('GET /grupos lista o grupo raiz com o item do subgrupo',
+      grupos.some((g: any) => g.id === gBeb.id && g.itens === 1), JSON.stringify(grupos));
+    ok('GET /grupos lista "Sem grupo" para produto sem categoria',
+      grupos.some((g: any) => g.id === 'SEM_GRUPO' && g.itens === 1), JSON.stringify(grupos));
+    const soBebidas = await req('POST', '/estoque/inventarios', { nome: 'Bebidas', filialId: filial2.id, grupoIds: [gBeb.id] });
+    ok('abrir folha so de Bebidas -> 200', soBebidas.statusCode === 200, soBebidas.body.slice(0, 200));
+    const sb = soBebidas.json().sessao;
+    ok('a folha de Bebidas so tem o item do grupo (subgrupo incluso)',
+      sb.contagens.length === 1 && sb.contagens[0].produtoNome === 'Refri' && sb.contagens[0].grupo === 'Bebidas',
+      JSON.stringify(sb.contagens.map((c: any) => [c.produtoNome, c.grupo])));
+    ok('a folha guarda o nome do grupo', JSON.stringify(sb.grupoNomes) === '["Bebidas"]', JSON.stringify(sb.grupoNomes));
+    ok('a folha traz o codigo de barras e o sku do item', !!sb.contagens[0].codigoBarras && sb.contagens[0].sku === `Refri-${SUFIXO}`,
+      JSON.stringify(sb.contagens[0]));
+    const tiposResp = (await req('GET', `/estoque/inventarios/grupos?filialId=${filial2.id}`)).json().tipos;
+    ok('GET /grupos lista os tipos com contagem', tiposResp.some((t: any) => t.id === tInsumo.id && t.itens === 1), JSON.stringify(tiposResp));
+    const soLimpeza = await req('POST', '/estoque/inventarios', { nome: 'Insumos', filialId: filial2.id, tipoIds: [tInsumo.id] });
+    ok('folha por TIPO na mesma filial em paralelo -> 200', soLimpeza.statusCode === 200, soLimpeza.body.slice(0, 200));
+    ok('a folha por tipo so traz o Detergente (Insumo)',
+      soLimpeza.json().sessao.contagens.length === 1 && soLimpeza.json().sessao.contagens[0].tipo === 'Insumo',
+      JSON.stringify(soLimpeza.json().sessao.contagens.map((c: any) => [c.produtoNome, c.tipo])));
+    const repetida = await req('POST', '/estoque/inventarios', { nome: 'Refri', filialId: filial2.id, grupoIds: [gRef.id] });
+    ok('subgrupo de um grupo em contagem -> recusado', repetida.statusCode === 422, `status=${repetida.statusCode}`);
+    const inteira = await req('POST', '/estoque/inventarios', { nome: 'Tudo', filialId: filial2.id });
+    ok('filial inteira com grupo em contagem -> recusada', inteira.statusCode === 422, `status=${inteira.statusCode}`);
+    const alheio = await req('POST', '/estoque/inventarios', { nome: 'Grupo fantasma', filialId: filial2.id, grupoIds: ['nao-existe'] });
+    ok('grupo inexistente -> recusado', alheio.statusCode === 422, `status=${alheio.statusCode} ${alheio.body.slice(0, 160)}`);
+    // Venda DEPOIS da abertura: contou 5 de 7 (faltam 2); vendeu 3 no meio (saldo 4). Concluir -> 4 - 2 = 2.
+    const refri = sb.contagens[0];
+    await req('PUT', `/estoque/inventarios/${sb.id}/contagens`, { contagens: [{ estoqueId: refri.estoqueId, quantidade: 5 }] });
+    await prisma.estoque.update({ where: { id: refri.estoqueId }, data: { quantidade: 4 } });
+    const concluiBebidas = await req('POST', `/estoque/inventarios/${sb.id}/fechar`, { status: 'CONCLUIDA' });
+    ok('concluir Bebidas -> 200', concluiBebidas.statusCode === 200, concluiBebidas.body.slice(0, 200));
+    const saldoRefri = Number((await prisma.estoque.findUnique({ where: { id: refri.estoqueId } }))?.quantidade);
+    ok('ajuste preserva a venda feita durante a contagem (4 - 2 = 2)', saldoRefri === 2, `saldo=${saldoRefri}`);
+    await req('POST', `/estoque/inventarios/${soLimpeza.json().sessao.id}/fechar`, { status: 'CANCELADA' });
+    const cancelada = await prisma.estoque.findFirst({ where: { empresaId: empresa.id, filialId: filial2.id, produto: { nome: 'Detergente' } } });
+    ok('cancelar NAO ajusta o estoque', Number(cancelada?.quantidade) === 7, `saldo=${cancelada?.quantidade}`);
+    const movsFiltro = (await req('GET', `/estoque/movimentacoes?grupoId=${gBeb.id}`)).json();
+    ok('GET /movimentacoes filtra por grupo', movsFiltro.movimentacoes.length >= 1 && movsFiltro.movimentacoes.every((m: any) => m.produto.nome === 'Refri'),
+      JSON.stringify(movsFiltro.movimentacoes.map((m: any) => m.produto.nome)));
+    const movsVazio = (await req('GET', `/estoque/movimentacoes?de=2000-01-01&ate=2000-01-02`)).json();
+    ok('GET /movimentacoes filtra por periodo', movsVazio.movimentacoes.length === 0, `n=${movsVazio.movimentacoes.length}`);
+    const filtros = (await req('GET', '/estoque/filtros')).json();
+    ok('GET /estoque/filtros traz grupos de nivel 0 e tipos',
+      filtros.grupos.some((g: any) => g.id === gBeb.id) && !filtros.grupos.some((g: any) => g.id === gRef.id) && filtros.tipos.some((t: any) => t.id === tInsumo.id),
+      JSON.stringify(filtros));
     console.log('\n6. Isolamento multi-tenant e permissoes');
     const listaB = await req('GET', '/estoque', undefined, H2);
     ok('empresa B responde 200', listaB.statusCode === 200);
@@ -302,6 +373,9 @@ async function main() {
     await prisma.estoqueSnapshotDiario.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.estoque.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.produto.deleteMany({ where: { empresaId: { in: todas } } });
+    await prisma.tipoProduto.deleteMany({ where: { empresaId: { in: todas } } }).catch(() => {});
+    await prisma.categoria.deleteMany({ where: { empresaId: { in: todas }, categoriaPaiId: { not: null } } });
+    await prisma.categoria.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.permissao.deleteMany({ where: { usuarioId: { in: ids } } });
     await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
     await prisma.filial.deleteMany({ where: { empresaId: { in: todas } } });
