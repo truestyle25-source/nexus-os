@@ -7,10 +7,12 @@ import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma.js';
 import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 test('duas telas/operadores não vendem a última unidade duas vezes', {
   skip: process.env.RUN_PDV_DB_TEST !== '1',
 }, async () => {
+  await garantirFixturePdv();
   const empresaId = 'pdv-audit-test-empresa';
   const operadorA = await prisma.usuario.findUnique({ where: { id: 'pdv-audit-test-operador' } });
   assert.ok(operadorA, 'O fixture isolado de operador precisa existir.');
@@ -89,11 +91,11 @@ test('duas telas/operadores não vendem a última unidade duas vezes', {
       prisma.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: filial.id, produtoId } } }),
       prisma.venda.findMany({ where: { empresaId, itens: { some: { produtoId } } }, include: { itens: true } }),
     ]);
-    assert.equal(estoque.quantidade, 0, 'O saldo final deve ser zero, nunca negativo.');
+    assert.equal(Number(estoque.quantidade), 0, 'O saldo final deve ser zero, nunca negativo.');
     assert.equal(vendas.length, 1, 'Deve existir uma única venda persistida.');
     assert.equal(vendas[0].total.toString(), '10');
     assert.equal(vendas[0].itens.length, 1);
-    assert.equal(vendas[0].itens[0].quantidade, 1);
+    assert.equal(Number(vendas[0].itens[0].quantidade), 1);
     assert.equal(await prisma.financeiro.count({ where: { vendaId: vendas[0].id, empresaId, status: 'PAGO' } }), 1, 'A venda única deve produzir um único lançamento financeiro.');
     assert.equal(await prisma.estoqueMovimentacao.count({ where: { empresaId, produtoId, documento: vendas[0].id, tipo: 'VENDA' } }), 1, 'A venda única deve produzir uma única baixa de estoque.');
 
@@ -113,7 +115,7 @@ test('duas telas/operadores não vendem a última unidade duas vezes', {
     const vendasComMesmaChave = await prisma.venda.findMany({ where: { empresaId, itens: { some: { produtoId: produtoIdIdempotente } } } });
     assert.equal(vendasComMesmaChave.length, 1, 'Duas tentativas com a mesma chave devem persistir uma venda.');
     assert.equal(vendasComMesmaChave[0].id, vendaIdIdempotente);
-    assert.equal(await prisma.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: filial.id, produtoId: produtoIdIdempotente } } }).then((registro) => registro.quantidade), 4);
+    assert.equal(await prisma.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: filial.id, produtoId: produtoIdIdempotente } } }).then((registro) => Number(registro.quantidade)), 4);
     assert.equal(await prisma.financeiro.count({ where: { vendaId: vendaIdIdempotente, empresaId, status: 'PAGO' } }), 1);
     assert.equal(await prisma.estoqueMovimentacao.count({ where: { empresaId, produtoId: produtoIdIdempotente, documento: vendaIdIdempotente, tipo: 'VENDA' } }), 1);
   } finally {

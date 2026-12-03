@@ -11,6 +11,7 @@ import { fluxoCaixaRoutes } from '../src/modules/fluxo-caixa/fluxo-caixa.routes.
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { dataOperacionalDate } from '../src/lib/fuso.js';
 import { ErroDeNegocio } from '../src/lib/erros.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 /**
  * Fluxo de Caixa ponta a ponta no banco real:
@@ -21,6 +22,7 @@ import { ErroDeNegocio } from '../src/lib/erros.js';
 test('Fluxo de Caixa: conferência cega, aprovações, turnos e conciliações', {
   skip: process.env.RUN_PDV_DB_TEST !== '1',
 }, async () => {
+  await garantirFixturePdv();
   const empresaId = 'pdv-audit-test-empresa';
   const operador = await prisma.usuario.findUniqueOrThrow({ where: { id: 'pdv-audit-test-operador' } });
   const filial = await prisma.filial.findFirstOrThrow({ where: { id: 'pdv-audit-test-filial', empresaId }, select: { id: true, fusoHorario: true } });

@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { permissoesDoCargo } from '../src/lib/permissoes-catalogo.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 /** Supervisor não lê RH; ativar/desativar produto, cliente e fornecedor exige "editar". */
 test('Travas: RH e ativar/desativar', { skip: process.env.RUN_PDV_DB_TEST !== '1' }, async () => {
+  await garantirFixturePdv();
   const { app } = await import('../src/server.js');
   const { prisma } = await import('../src/lib/prisma.js');
   await app.ready();

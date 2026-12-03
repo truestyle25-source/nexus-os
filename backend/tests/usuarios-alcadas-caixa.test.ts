@@ -7,9 +7,11 @@ import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma.js';
 import { usuariosRoutes } from '../src/modules/usuarios/usuarios.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 /** Alçadas do caixa: ligar/desligar sem apagar as outras permissões. */
 test('Usuários: alçadas do caixa (supervisor e descontos)', { skip: process.env.RUN_PDV_DB_TEST !== '1' }, async () => {
+  await garantirFixturePdv();
   const empresaId = 'pdv-audit-test-empresa';
   const runId = randomUUID();
   const adminId = `alc-admin-${runId}`;

@@ -9,11 +9,13 @@ import { pdvRoutes } from '../src/modules/pdv/pdv.routes.js';
 import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { dataOperacionalDate } from '../src/lib/fuso.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 /** I3 (troco gravado) e I4 (venda fracionada) no PostgreSQL. */
 test('PDV: troco gravado e venda fracionada (kg)', {
   skip: process.env.RUN_PDV_DB_TEST !== '1',
 }, async () => {
+  await garantirFixturePdv();
   const empresaId = 'pdv-audit-test-empresa';
   const operador = await prisma.usuario.findUnique({ where: { id: 'pdv-audit-test-operador' } });
   assert.ok(operador, 'O fixture isolado do operador precisa existir.');

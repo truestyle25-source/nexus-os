@@ -9,10 +9,13 @@ import { pdvRoutes } from '../src/modules/pdv/pdv.routes.js';
 import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { dataOperacionalDate } from '../src/lib/fuso.js';
+import { hashSenha } from '../src/lib/auth.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 test('fluxo integrado: abre caixa, vende, cancela, confere saldo e fecha no PostgreSQL', {
   skip: process.env.RUN_PDV_DB_TEST !== '1',
 }, async () => {
+  await garantirFixturePdv();
   const empresaId = 'pdv-audit-test-empresa';
   const operador = await prisma.usuario.findUnique({ where: { id: 'pdv-audit-test-operador' } });
   assert.ok(operador, 'O fixture isolado do operador precisa existir.');
@@ -22,6 +25,9 @@ test('fluxo integrado: abre caixa, vende, cancela, confere saldo e fecha no Post
   const runId = randomUUID();
   const produtoId = randomUUID();
   const key = `pdv-fluxo-${runId}`;
+  // Cancelar venda paga no PDV exige autorização de um supervisor de caixa.
+  const supervisorId = `pdv-fluxo-sup-${runId}`;
+  const supervisorEmail = `${supervisorId}@nexus.test`;
   let caixaId: string | null = null;
   let vendaId: string | null = null;
   const [{ agoraInicial }] = await prisma.$queryRaw<Array<{ agoraInicial: Date }>>`SELECT CURRENT_TIMESTAMP AS "agoraInicial"`;
@@ -66,9 +72,9 @@ test('fluxo integrado: abre caixa, vende, cancela, confere saldo e fecha no Post
     const persistida = await prisma.venda.findUniqueOrThrow({ where: { id: vendaId }, include: { itens: true, pagamentos: true } });
     assert.equal(Number(persistida.total), 20);
     assert.equal(persistida.itens.length, 1);
-    assert.equal(persistida.itens[0].quantidade, 2);
+    assert.equal(Number(persistida.itens[0].quantidade), 2);
     assert.equal(persistida.pagamentos.length, 2);
-    assert.equal((await prisma.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: filial.id, produtoId } } })).quantidade, 3);
+    assert.equal(Number((await prisma.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: filial.id, produtoId } } })).quantidade), 3);
     assert.equal(await prisma.financeiro.count({ where: { vendaId, empresaId, status: 'PAGO', valor: 20 } }), 1);
     assert.equal((await prisma.caixa.findUniqueOrThrow({ where: { id: caixaId } })).saldo.toString(), '25');
 
@@ -78,10 +84,16 @@ test('fluxo integrado: abre caixa, vende, cancela, confere saldo e fecha no Post
     assert.equal(resumoVenda.json().porForma.DINHEIRO, 5);
     assert.equal(resumoVenda.json().porForma.TRANSFERENCIA, 15);
 
-    const cancelamento = await request('POST', `/vendas/${vendaId}/cancelar`, { motivo: 'Teste isolado de estorno PDV' });
+    await prisma.usuario.create({
+      data: { id: supervisorId, empresaId, filialId: filial.id, nome: 'Supervisor teste fluxo', email: supervisorEmail, senhaHash: await hashSenha('senha-teste-supervisor'), status: 'ATIVO' } as any,
+    });
+    await prisma.permissao.create({ data: { usuarioId: supervisorId, modulo: 'pdv', acao: 'supervisor', permitido: true } as any });
+    const autorizacao = await request('POST', '/pdv/autorizacoes', { email: supervisorEmail, senha: 'senha-teste-supervisor', acao: 'CANCELAMENTO' });
+    assert.equal(autorizacao.statusCode, 200, autorizacao.body);
+    const cancelamento = await request('POST', `/vendas/${vendaId}/cancelar`, { motivo: 'Teste isolado de estorno PDV' }, { 'x-autorizacao-supervisor': autorizacao.json().autorizacao });
     assert.equal(cancelamento.statusCode, 200, cancelamento.body);
     assert.equal((await prisma.venda.findUniqueOrThrow({ where: { id: vendaId } })).status, 'CANCELADA');
-    assert.equal((await prisma.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: filial.id, produtoId } } })).quantidade, 5);
+    assert.equal(Number((await prisma.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: filial.id, produtoId } } })).quantidade), 5);
     assert.equal(await prisma.financeiro.count({ where: { vendaId, empresaId, status: 'CANCELADO' } }), 1);
     assert.equal((await prisma.caixa.findUniqueOrThrow({ where: { id: caixaId } })).saldo.toString(), '20');
     const resumoCancelado = await request('GET', '/pdv/caixa/resumo');
@@ -117,6 +129,9 @@ test('fluxo integrado: abre caixa, vende, cancela, confere saldo e fecha no Post
     await prisma.estoqueMovimentacao.deleteMany({ where: { produtoId } });
     await prisma.estoque.deleteMany({ where: { filialId: filial.id, produtoId } });
     await prisma.produto.deleteMany({ where: { id: produtoId, empresaId } });
+    await prisma.auditoria.deleteMany({ where: { usuarioId: supervisorId } }).catch(() => {});
+    await prisma.permissao.deleteMany({ where: { usuarioId: supervisorId } });
+    await prisma.usuario.deleteMany({ where: { id: supervisorId } });
     await app.close();
   }
 });
