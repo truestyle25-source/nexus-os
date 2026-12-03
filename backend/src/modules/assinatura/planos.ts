@@ -159,7 +159,7 @@ export function nivelDeAcesso(a: EstadoAssinatura, agora: Date = new Date()): Ac
 }
 
 /** Endereços que continuam abertos mesmo bloqueado: pagar, sair, entrar, exportar dados (LGPD). */
-const SEMPRE_LIBERADOS = [/^\/assinatura(\/|$|\?)/, /^\/auth(\/|$|\?)/, /^\/plataforma(\/|$|\?)/, /^\/lgpd(\/|$|\?)/, /^\/health/, /^\/empresa\/guia(\/|$|\?)/];
+const SEMPRE_LIBERADOS = [/^\/assinatura(\/|$|\?)/, /^\/auth(\/|$|\?)/, /^\/plataforma(\/|$|\?)/, /^\/lgpd(\/|$|\?)/, /^\/health/, /^\/suporte(\/|$|\?)/, /^\/empresa\/guia(\/|$|\?)/];
 const LEITURA = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** A requisição pode seguir com este nível de acesso? */

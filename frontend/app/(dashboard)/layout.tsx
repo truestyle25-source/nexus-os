@@ -7,7 +7,7 @@ import { LayoutDashboard, Sparkles, ShoppingCart, TrendingUp, Package, Boxes,
   ShoppingBag, Truck, Users, DollarSign, FileBarChart, UserCog, Clock,
   Target, Upload, Search, GitBranch, Bell, Plug,
   Settings, LogOut, Menu, X, FileText, Gauge, Receipt, CreditCard, Building2,
-  ChevronLeft, ChevronRight, BadgeCheck, User, Radar, Tag, UtensilsCrossed, ChefHat, Shirt,
+  ChevronLeft, ChevronRight, BadgeCheck, User, Radar, Tag, UtensilsCrossed, ChefHat, Shirt, LifeBuoy,
 } from 'lucide-react';
 import api, { getToken } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
@@ -58,6 +58,7 @@ const menuSistema = [
   { name: 'Integrações', href: '/central-integracoes', icon: Plug },
   { name: 'Assinatura', href: '/assinatura', icon: CreditCard },
   { name: 'Plataforma', href: '/plataforma', icon: Building2 },
+  { name: 'Ajuda', href: '/ajuda', icon: LifeBuoy },
   { name: 'Configurações', href: '/configuracoes', icon: Settings },
 ];
 
@@ -152,7 +153,7 @@ export default function DashboardLayout({
       .catch(() => {});
     return () => { vivo = false; };
   }, []);
-  const SEMPRE_VISIVEIS = ['/', '/assinatura', '/configuracoes'];
+  const SEMPRE_VISIVEIS = ['/', '/assinatura', '/configuracoes', '/ajuda'];
   const visivelNoPlano = (href: string) => {
     if (href === '/plataforma') return adminPlataforma;
     if (SEMPRE_VISIVEIS.includes(href) || !assin?.modulos) return true;

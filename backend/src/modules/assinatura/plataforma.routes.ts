@@ -37,10 +37,16 @@ export async function plataformaRoutes(app: FastifyInstance) {
       },
     });
     const ids = empresas.map((e) => e.id);
-    const [vendas30, ultimos] = await Promise.all([
+    const inicioMesUtc = agora.toISOString().slice(0, 8) + '01';
+    const [vendas30, ultimos, ia, chamados] = await Promise.all([
       prisma.venda.groupBy({ by: ['empresaId'], where: { empresaId: { in: ids }, createdAt: { gte: desde30 } }, _count: { _all: true } }),
       prisma.usuario.groupBy({ by: ['empresaId'], where: { empresaId: { in: ids } }, _max: { ultimoLogin: true } }),
+      // S10 — custo por cliente: o que a IA gastou no mês (o maior custo variável hoje).
+      prisma.aIConsumo.groupBy({ by: ['empresaId'], where: { empresaId: { in: ids }, dia: { gte: inicioMesUtc } }, _sum: { custoCentavos: true, execucoes: true } }),
+      prisma.chamadoSuporte.groupBy({ by: ['empresaId'], where: { empresaId: { in: ids }, status: 'ABERTO' }, _count: { _all: true } }),
     ]);
+    const iaPor = new Map(ia.map((i) => [i.empresaId, { custo: (i._sum.custoCentavos ?? 0) / 100, execucoes: i._sum.execucoes ?? 0 }]));
+    const chamadosPor = new Map(chamados.map((c) => [c.empresaId, c._count._all]));
     const vendasPor = new Map(vendas30.map((v) => [v.empresaId, v._count._all]));
     const ultimoPor = new Map(ultimos.map((u) => [u.empresaId, u._max.ultimoLogin]));
 
@@ -56,6 +62,7 @@ export async function plataformaRoutes(app: FastifyInstance) {
         cobrancaAutomatica: Boolean(a?.cobrancaAssinaturaId), nivelAcesso: acesso?.nivel ?? 'LIVRE',
         usuarios: e._count.usuarios, filiais: e._count.filiais, produtos: e._count.produtos,
         vendas30d: vendasPor.get(e.id) ?? 0, ultimoAcesso: ultimoPor.get(e.id) ?? null,
+        custoIaMes: iaPor.get(e.id)?.custo ?? 0, usoIaMes: iaPor.get(e.id)?.execucoes ?? 0, chamadosAbertos: chamadosPor.get(e.id) ?? 0,
       };
     });
     const conta = (s: string) => linhas.filter((l) => l.status === s && !l.isenta).length;
@@ -68,6 +75,8 @@ export async function plataformaRoutes(app: FastifyInstance) {
         expiradas: conta('EXPIRADA'), canceladas: conta('CANCELADA'), isentas: linhas.filter((l) => l.isenta).length,
         mrr, novasNoMes: linhas.filter((l) => l.criadaEm >= inicioMes).length,
         semUso30d: linhas.filter((l) => l.vendas30d === 0).length,
+        custoIaMes: Math.round(linhas.reduce((s, l) => s + l.custoIaMes, 0) * 100) / 100,
+        chamadosAbertos: linhas.reduce((s, l) => s + l.chamadosAbertos, 0),
       },
       planos: PLANOS.map((p) => ({ id: p, preco: precoDoPlano(p), empresas: linhas.filter((l) => l.plano === p).length })),
       empresas: linhas,

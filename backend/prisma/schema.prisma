@@ -103,6 +103,7 @@ model Empresa {
   estoqueLotes               EstoqueLote[]
   comandas                   Comanda[]
   valesTroca                 ValeTroca[]
+  chamadosSuporte            ChamadoSuporte[]
   setores                    Setor[]
   produtos                   Produto[]
   fornecedores               Fornecedor[]
@@ -4916,4 +4917,27 @@ model DevolucaoVenda {
   createdAt   DateTime @default(now())
 
   @@index([empresaId, vendaId])
+}
+
+// Etapa F · S7 — chamados de suporte do cliente para a plataforma.
+model ChamadoSuporte {
+  id           String    @id @default(cuid())
+  empresaId    String
+  empresa      Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  usuarioId    String
+  // DUVIDA | PROBLEMA | FISCAL | COBRANCA | SUGESTAO
+  categoria    String
+  assunto      String
+  mensagem     String
+  tela         String?
+  // ABERTO | RESPONDIDO | FECHADO
+  status       String    @default("ABERTO")
+  resposta     String?
+  respondidoEm DateTime?
+  prazo        DateTime
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([empresaId, createdAt])
+  @@index([status, prazo])
 }

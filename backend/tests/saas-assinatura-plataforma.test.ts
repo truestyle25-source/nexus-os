@@ -13,6 +13,7 @@ import { registerAuthentication } from '../src/middlewares/auth.js';
 import { authRoutes } from '../src/modules/auth/auth.routes.js';
 import { assinaturaRoutes } from '../src/modules/assinatura/assinatura.routes.js';
 import { plataformaRoutes } from '../src/modules/assinatura/plataforma.routes.js';
+import { suporteRoutes } from '../src/modules/suporte/suporte.routes.js';
 import { esquecerAcesso } from '../src/modules/assinatura/acesso.service.js';
 import { definirChamadorAsaasPlataforma } from '../src/modules/assinatura/cobranca-plataforma.service.js';
 import { nivelDeAcesso, requisicaoPermitida, modulosDoPlano, precoDoPlano } from '../src/modules/assinatura/planos.js';
@@ -89,6 +90,7 @@ test('SaaS: cadastro por ramo, contratar, aviso do Asaas, bloqueio e painel da p
   await app.register(authRoutes);
   await app.register(assinaturaRoutes);
   await app.register(plataformaRoutes);
+  await app.register(suporteRoutes);
   // Rotas de mentira para medir o bloqueio.
   app.get('/teste-leitura', { preHandler: [(app as any).authenticate] }, async () => ({ ok: true }));
   app.post('/teste-escrita', { preHandler: [(app as any).authenticate] }, async () => ({ ok: true }));
@@ -168,7 +170,14 @@ test('SaaS: cadastro por ramo, contratar, aviso do Asaas, bloqueio e painel da p
     await app.inject({ method: 'POST', url: '/webhooks/assinatura/asaas', headers: W, payload: { payment: { id: 'pay_1' } } });
     assert.equal(await prisma.pagamento.count({ where: { assinaturaId: paga.id, externalId: 'pay_1' } }), 1);
 
-    // 7. Painel da plataforma: cliente comum não entra; o dono entra e vê os números.
+    // 7. Chamado de suporte do cliente.
+    const ch = await app.inject({ method: 'POST', url: '/suporte/chamados', headers: H, payload: { categoria: 'FISCAL', assunto: 'Nota recusada', mensagem: 'A NFC-e voltou com rejeição 539.', tela: '/fiscal' } });
+    assert.equal(ch.statusCode, 201, ch.body);
+    assert.ok(new Date(ch.json().prazo).getTime() - Date.now() <= 8 * 3_600_000 + 5_000, 'fiscal: prazo de 8 horas');
+    assert.equal((await app.inject({ method: 'GET', url: '/suporte/chamados', headers: H })).json().length, 1);
+    assert.equal((await app.inject({ method: 'GET', url: '/plataforma/chamados', headers: H })).statusCode, 403, 'cliente não vê chamados de outros');
+
+    // 8. Painel da plataforma: cliente comum não entra; o dono entra e vê os números.
     assert.equal((await app.inject({ method: 'GET', url: '/plataforma/resumo', headers: H })).statusCode, 403);
     const empAdmin = await prisma.empresa.create({ data: { nome: `Plataforma ${sufixo}`, cnpj: generateRandomValidCnpj() } });
     empresasCriadas.push(empAdmin.id);
@@ -181,6 +190,15 @@ test('SaaS: cadastro por ramo, contratar, aviso do Asaas, bloqueio e painel da p
     assert.equal(linha.plano, 'COMPLETO');
     assert.ok(resumo.json().indicadores.mrr >= 249.9);
     assert.equal(linha.cobrancaAutomatica, true);
+    assert.equal(linha.chamadosAbertos, 1);
+    assert.equal(typeof linha.custoIaMes, 'number');
+    const lista = (await app.inject({ method: 'GET', url: '/plataforma/chamados', headers: HA })).json();
+    const meu = lista.find((x: any) => x.id === ch.json().id);
+    assert.ok(meu && meu.empresaNome.startsWith('Mercado'));
+    assert.equal((await app.inject({ method: 'POST', url: `/plataforma/chamados/${meu.id}/responder`, headers: HA, payload: { resposta: 'Ajustei o NCM; reenvie a nota.' } })).statusCode, 200);
+    const respondido = (await app.inject({ method: 'GET', url: '/suporte/chamados', headers: H })).json()[0];
+    assert.equal(respondido.status, 'RESPONDIDO');
+    assert.equal(respondido.resposta, 'Ajustei o NCM; reenvie a nota.');
     // Ajuste exige motivo e fica na auditoria.
     assert.equal((await app.inject({ method: 'PATCH', url: `/plataforma/empresas/${empresaId}/assinatura`, headers: HA, payload: { isenta: true } })).statusCode, 400);
     const aj = await app.inject({ method: 'PATCH', url: `/plataforma/empresas/${empresaId}/assinatura`, headers: HA, payload: { isenta: true, motivo: 'cliente piloto' } });
@@ -196,6 +214,7 @@ test('SaaS: cadastro por ramo, contratar, aviso do Asaas, bloqueio e painel da p
     esquecerAcesso();
     for (const id of empresasCriadas) {
       await prisma.auditoria.deleteMany({ where: { empresaId: id } });
+      await prisma.chamadoSuporte.deleteMany({ where: { empresaId: id } });
       await prisma.assinatura.deleteMany({ where: { empresaId: id } });
       await prisma.permissao.deleteMany({ where: { usuario: { empresaId: id } } });
       await prisma.usuario.deleteMany({ where: { empresaId: id } });
