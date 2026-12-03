@@ -33,7 +33,7 @@ import { adicionarProduto, alterarQuantidade, removerProduto, subtotalDoCarrinho
 import type { ContextoLocal } from '@/lib/pdv/tipos';
 
 /** Uma parcela do pagamento múltiplo da venda. `recebido` = dinheiro entregue (troco = recebido − valor). */
-type PagamentoVenda = { id: string; forma: 'DINHEIRO' | 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO'; valor: number; recebido?: number; referencia?: string; parcelas?: number };
+type PagamentoVenda = { id: string; forma: 'DINHEIRO' | 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'OUTRO'; valor: number; recebido?: number; referencia?: string; parcelas?: number };
 const reaisParaCentavos = (v: number) => Math.round(v * 100);
 const centavosParaReais = (c: number) => c / 100;
 /** Formas exibidas no painel de pagamento; cartão aparece desativado (sem TEF). */
@@ -47,7 +47,7 @@ const MOTIVOS_RAPIDOS = ['Cliente desistiu', 'Item errado', 'Preço errado', 'Pa
 const FORMAS = ['DINHEIRO', 'PIX', 'CARTAO_DEBITO', 'CARTAO_CREDITO', 'BOLETO'] as const;
 const ROTULO_FORMA: Record<string, string> = {
   DINHEIRO: 'Dinheiro', PIX: 'PIX', CARTAO_DEBITO: 'Cartão de Débito',
-  CARTAO_CREDITO: 'Cartão de Crédito', BOLETO: 'Boleto', MISTO: 'Dinheiro + PIX',
+  CARTAO_CREDITO: 'Cartão de Crédito', BOLETO: 'Boleto', MISTO: 'Dinheiro + PIX', OUTRO: 'Vale-troca',
 };
 /**
  * Formata moeda respeitando a preferencia "Moeda" de Configuracoes.
@@ -203,6 +203,12 @@ export default function PDV() {
   const [busca, setBusca] = useState('');
   const [carrinho, setCarrinho] = useState<Array<{ produtoId: string; nome: string; preco: number; quantidade: number; estoque: number; desconto: number; imagem?: string; fracionado?: boolean }>>([]);
   const [clienteId, setClienteId] = useState('');
+  // Etapa E (loja de roupas): quem atendeu (comissão) e vale-troca como pagamento.
+  const [ramo, setRamo] = useState<string | null>(null);
+  const [vendedores, setVendedores] = useState<Array<{ id: string; nome: string }>>([]);
+  const [vendedorId, setVendedorId] = useState('');
+  const [codigoVale, setCodigoVale] = useState('');
+  const [usandoVale, setUsandoVale] = useState(false);
   const [descontoGeral, setDescontoGeral] = useState('0');
   const [forma, setForma] = useState<string>('DINHEIRO');
   const [parcelas, setParcelas] = useState('1');
@@ -307,6 +313,12 @@ export default function PDV() {
   // Plano 2: cartão na maquininha Mercado Pago Point, quando a empresa tem uma configurada.
   const [cartaoDisponivel, setCartaoDisponivel] = useState(false);
   const [cartaoPendente, setCartaoPendente] = useState<{ valor: number; tipo: 'CREDITO' | 'DEBITO'; parcelas: number } | null>(null);
+  useEffect(() => {
+    api.get<{ ramo: string | null }>('/assinatura/acesso').then(({ data }) => {
+      setRamo(data.ramo ?? null);
+      if (data.ramo === 'ROUPAS') api.get<Array<{ id: string; nome: string }>>('/pdv/vendedores').then((r) => setVendedores(r.data)).catch(() => setVendedores([]));
+    }).catch(() => setRamo(null));
+  }, []);
   useEffect(() => { api.get<{ disponivel: boolean }>('/api/v1/pdv/cartao/disponivel').then(({ data }) => setCartaoDisponivel(!!data.disponivel)).catch(() => setCartaoDisponivel(false)); }, []);
   const totalPago = centavosParaReais(pagamentosVenda.reduce((s, p) => s + reaisParaCentavos(p.valor), 0));
   const restante = centavosParaReais(Math.max(0, reaisParaCentavos(total) - reaisParaCentavos(totalPago)));
@@ -371,7 +383,26 @@ export default function PDV() {
   }
 
   function removerPagamento(id: string) {
-    setPagamentosVenda((ps) => ps.filter((p) => p.id !== id || p.forma !== 'DINHEIRO'));
+    setPagamentosVenda((ps) => ps.filter((p) => p.id !== id || (p.forma !== 'DINHEIRO' && p.forma !== 'OUTRO')));
+  }
+
+  /** Vale-troca: confere o saldo no servidor e usa até o que falta. A baixa acontece junto com a venda. */
+  async function usarVale() {
+    setError(null);
+    const codigo = codigoVale.trim().toUpperCase();
+    if (!codigo) return;
+    if (!caixa || carrinho.length === 0 || restante <= 0) { setError('Adicione produtos antes de usar o vale.'); return; }
+    if (pagamentosVenda.some((p) => p.forma === 'OUTRO' && p.referencia === codigo)) { setError('Este vale já está nesta venda.'); return; }
+    setUsandoVale(true);
+    try {
+      const { data } = await api.get<{ codigo: string; saldo: number; status: string }>(`/vales-troca/${encodeURIComponent(codigo)}`);
+      if (data.status !== 'ATIVO' || !(data.saldo > 0)) { setError(data.status === 'VENCIDO' ? 'Este vale está vencido.' : 'Este vale não tem saldo.'); return; }
+      const valor = Math.round(Math.min(data.saldo, restante) * 100) / 100;
+      setPagamentosVenda((ps) => [...ps, { id: novoId(), forma: 'OUTRO', valor, referencia: data.codigo }]);
+      setCodigoVale('');
+    } catch (e: any) {
+      setError(e?.response?.data?.error ?? 'Vale-troca não encontrado.');
+    } finally { setUsandoVale(false); }
   }
 
   /** Botão "Finalizar venda", F4 e a barra do celular passam todos por aqui. */
@@ -1023,6 +1054,7 @@ export default function PDV() {
       const id = novoId();
       const payload = {
         filialId, clienteId: clienteId || undefined,
+        ...(vendedorId ? { vendedorId } : {}),
         formaPagamento: formaPrincipal,
         desconto: descontoNum,
         parcelas: Number(parcelas) || 1,
@@ -1542,6 +1574,12 @@ export default function PDV() {
                 <option value="">👤 Consumidor final (F3)</option>
                 {clientes.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
+              {ramo === 'ROUPAS' && vendedores.length > 0 && (
+                <select aria-label="Vendedor" value={vendedorId} onChange={(e) => setVendedorId(e.target.value)} style={{ width: '100%', fontSize: 12.5, padding: '5px 8px' }}>
+                  <option value="">🧑‍💼 Vendedor: quem está no caixa</option>
+                  {vendedores.map((v) => <option key={v.id} value={v.id}>{v.nome}</option>)}
+                </select>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                 <span style={{ opacity: 0.75 }}>{traduzir('subtotal', "Subtotal")}</span>
                 <span>{brl(subtotal + beneficioMembro)}</span>
@@ -1601,6 +1639,12 @@ export default function PDV() {
                   )}
                   <button type="submit" className="admin-primary pdv-btn-grad" style={{ padding: '8px 14px', borderRadius: 10, whiteSpace: 'nowrap' }} disabled={!caixa || carrinho.length === 0 || restante <= 0} aria-label="Adicionar pagamento">+ Adicionar</button>
                 </form>
+                {ramo === 'ROUPAS' && (
+                  <form style={{ display: 'flex', gap: 8, alignItems: 'center' }} onSubmit={(e) => { e.preventDefault(); void usarVale(); }}>
+                    <input aria-label="Código do vale-troca" value={codigoVale} onChange={(e) => setCodigoVale(e.target.value.toUpperCase())} placeholder="🎟 Código do vale-troca (VT-…)" style={{ flex: 1, minWidth: 0, fontSize: 13, padding: '6px 10px' }} />
+                    <button type="submit" className="admin-secondary" style={{ padding: '7px 12px', borderRadius: 10, whiteSpace: 'nowrap' }} disabled={usandoVale || !codigoVale.trim() || !caixa || carrinho.length === 0 || restante <= 0}>{usandoVale ? 'Conferindo…' : 'Usar vale'}</button>
+                  </form>
+                )}
               </div>
 
               <div className="pdv-pag-lista">
@@ -1609,10 +1653,10 @@ export default function PDV() {
                   <span style={{ fontSize: 12, opacity: 0.55 }}>Nenhum pagamento ainda.</span>
                 ) : pagamentosVenda.map((p) => (
                   <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                    <span>{p.forma === 'DINHEIRO' ? '💵 Dinheiro' : p.forma === 'PIX' ? '⚡ PIX' : p.forma === 'CARTAO_CREDITO' ? `💳 Crédito${(p.parcelas ?? 1) > 1 ? ` ${p.parcelas}x` : ''}` : '🏧 Débito'}{p.forma === 'DINHEIRO' && p.recebido != null && p.recebido > p.valor ? <small style={{ opacity: 0.7 }}> (recebido {brl(p.recebido)})</small> : null}{p.forma === 'PIX' ? <small style={{ opacity: 0.7 }}> ✓ confirmado</small> : p.forma !== 'DINHEIRO' ? <small style={{ opacity: 0.7 }}> ✓ aprovado</small> : null}</span>
+                    <span>{p.forma === 'OUTRO' ? `🎟 Vale ${p.referencia ?? ''}` : p.forma === 'DINHEIRO' ? '💵 Dinheiro' : p.forma === 'PIX' ? '⚡ PIX' : p.forma === 'CARTAO_CREDITO' ? `💳 Crédito${(p.parcelas ?? 1) > 1 ? ` ${p.parcelas}x` : ''}` : '🏧 Débito'}{p.forma === 'DINHEIRO' && p.recebido != null && p.recebido > p.valor ? <small style={{ opacity: 0.7 }}> (recebido {brl(p.recebido)})</small> : null}{p.forma === 'PIX' ? <small style={{ opacity: 0.7 }}> ✓ confirmado</small> : p.forma !== 'DINHEIRO' && p.forma !== 'OUTRO' ? <small style={{ opacity: 0.7 }}> ✓ aprovado</small> : null}</span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <strong>{brl(p.valor)}</strong>
-                      {p.forma === 'DINHEIRO' && (
+                      {(p.forma === 'DINHEIRO' || p.forma === 'OUTRO') && (
                         <button type="button" className="admin-secondary pdv-mini" aria-label="Remover pagamento" style={{ color: '#f87171' }} onClick={() => removerPagamento(p.id)}>🗑</button>
                       )}
                     </span>

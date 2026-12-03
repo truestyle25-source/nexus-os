@@ -24,7 +24,7 @@ export type Plano = (typeof PLANOS)[number];
  * Configurações ficam sempre visíveis e não entram nesta lista.
  */
 const MODULOS_ESSENCIAL = [
-  'pdv', 'vendas', 'produtos', 'estoque', 'gondola', 'compras', 'fornecedores', 'clientes',
+  'pdv', 'vendas', 'produtos', 'estoque', 'gondola', 'moda', 'compras', 'fornecedores', 'clientes',
   'financeiro', 'fluxo', 'dre', 'fiscal', 'relatorios', 'importacao', 'alertas',
 ] as const;
 const MODULOS_COMPLETO = [
@@ -81,6 +81,7 @@ export const MODULOS_DO_RAMO: Record<string, Ramo[]> = {
   gondola: ['MERCADO', 'ALIMENTACAO', 'OUTRO'],
   mesas: ['ALIMENTACAO'],
   cozinha: ['ALIMENTACAO'],
+  moda: ['ROUPAS'],
 };
 
 /**

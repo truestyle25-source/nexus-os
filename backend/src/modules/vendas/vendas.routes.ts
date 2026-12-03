@@ -1,3 +1,4 @@
+import { usarValesNaVenda } from '../roupas/roupas.service.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -287,6 +288,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           caixaId: z.string().optional(), // PDV: turno de caixa que fecha a venda
           // Fase 4 · plano 4 — venda de um pedido do NEXUS CLUB: cobra os preços gravados no pedido.
           pedidoClubeId: z.string().max(40).optional(),
+          // Etapa E (roupas): quem atendeu (comissão). Ausente = quem operou o caixa.
+          vendedorId: z.string().max(40).optional(),
           // FASE 2 — pagamento misto (ex.: parte dinheiro + parte PIX). Quando
           // ausente, a venda segue com forma única (compatível com o PDV atual
           // e com a aba Vendas). A soma precisa bater EXATAMENTE com o total.
@@ -309,6 +312,10 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       let beneficioClubeAplicado = 0;
       let pedidoClube: { id: string; numero: number } | null = null;
 
+      if (data.vendedorId) {
+        const vendedor = await prisma.usuario.findFirst({ where: { id: data.vendedorId, empresaId: user.empresaId, status: 'ATIVO' }, select: { id: true } });
+        if (!vendedor) throw new ErroDeNegocio('Vendedor inválido para esta empresa.', 422);
+      }
       const formasPagamentoSolicitadas = data.pagamentos?.map((pagamento) => pagamento.forma) ?? [data.formaPagamento];
       // Fase 4 · plano 1: PIX ligado por empresa (Asaas ou Mercado Pago conectado).
       if (formasPagamentoSolicitadas.includes('PIX') && !(await pixDisponivel(user.empresaId))) {
@@ -687,6 +694,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             setorId: data.setorId,
             clienteId: data.clienteId,
             funcionarioId: user.id,
+            vendedorId: data.vendedorId ?? null,
             formaPagamento: data.formaPagamento,
             parcelas: data.parcelas,
             subtotal,
@@ -730,6 +738,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           await tx.vendaPagamento.createMany({
             data: linhasPagamento.map((lp) => ({ vendaId: venda.id, empresaId: user.empresaId, forma: lp.forma, valor: lp.valor, ordem: lp.ordem, referencia: lp.referencia })),
           });
+          // Etapa E: vale-troca (forma OUTRO com referência VT-…) é conferido e baixado aqui, na mesma transação.
+          await usarValesNaVenda(tx, user.empresaId, linhasPagamento);
           // Plano 1: a cobrança PIX do caixa fica ligada a esta venda (não paga outra).
           if (cartaoDaVenda.length > 0) {
             const ligadosCartao = await tx.cartaoCobranca.updateMany({ where: { empresaId: user.empresaId, id: { in: cartaoDaVenda.map((p) => p.referencia!.trim()) }, status: 'APROVADO', vendaId: null }, data: { vendaId: venda.id } });

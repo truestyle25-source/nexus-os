@@ -1,0 +1,57 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { prisma } from '../../lib/prisma.js';
+import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
+import { registrarAuditoria } from '../auditoria/auditoria.service.js';
+import { comissaoDoPeriodo, consultarVale, devolverItens, gerarGrade, itensDevolviveis, matrizDaGrade } from './roupas.service.js';
+
+export async function roupasRoutes(app: FastifyInstance) {
+  const id = z.object({ id: z.string().min(1) });
+
+  app.get('/produtos/:id/grade', { preHandler: [(app as any).authenticate, await permissaoMiddleware('produtos', 'visualizar')] }, async (req: any) => {
+    const q = z.object({ filialId: z.string().optional() }).parse(req.query);
+    return matrizDaGrade(req.user.empresaId, id.parse(req.params).id, q.filialId);
+  });
+
+  app.post('/produtos/:id/grade', { preHandler: [(app as any).authenticate, await permissaoMiddleware('produtos', 'criar')] }, async (req: any, reply) => {
+    const d = z.object({
+      tamanhos: z.array(z.string().max(20)).min(1).max(20), cores: z.array(z.string().max(20)).max(30).default([]),
+      precoVenda: z.number().positive().max(1_000_000).optional().nullable(), gerarCodigos: z.boolean().default(true), colecao: z.string().max(40).optional().nullable(),
+    }).parse(req.body);
+    const paiId = id.parse(req.params).id;
+    const r = await gerarGrade({ empresaId: req.user.empresaId, usuarioId: req.user.id, paiId, ...d });
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'CRIAR', entidade: 'Produto', entidadeId: paiId, valorNovo: { grade: { tamanhos: d.tamanhos, cores: d.cores }, criados: r.criados }, origem: 'MANUAL', ip: req.ip, contexto: 'Grade de tamanho e cor' });
+    return reply.status(201).send(r);
+  });
+
+  const trocar = { preHandler: [(app as any).authenticate, await permissaoQualquerDas([{ modulo: 'vendas', acao: 'cancelar' }, { modulo: 'pdv', acao: 'cancelar' }])] };
+  app.get('/vendas/:id/devolvivel', trocar, async (req: any) => itensDevolviveis(req.user.empresaId, id.parse(req.params).id));
+  app.post('/vendas/:id/devolucao', trocar, async (req: any, reply) => {
+    const d = z.object({
+      itens: z.array(z.object({ produtoId: z.string().min(1), quantidade: z.number().positive().max(10_000) })).min(1).max(100),
+      motivo: z.string().trim().min(3).max(200), validadeDias: z.number().int().min(1).max(730).optional(),
+    }).parse(req.body);
+    const vendaId = id.parse(req.params).id;
+    const r = await devolverItens({ empresaId: req.user.empresaId, usuarioId: req.user.id, vendaId, ...d });
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'CRIAR', entidade: 'DevolucaoVenda', entidadeId: r.devolucaoId, valorNovo: { vendaId, valor: r.valor, vale: r.vale.codigo }, origem: 'MANUAL', ip: req.ip, contexto: d.motivo });
+    return reply.status(201).send(r);
+  });
+
+  app.get('/vales-troca/:codigo', { preHandler: [(app as any).authenticate, await permissaoQualquerDas([{ modulo: 'vendas', acao: 'visualizar' }, { modulo: 'pdv', acao: 'visualizar' }])] }, async (req: any) => {
+    const { codigo } = z.object({ codigo: z.string().min(4).max(20) }).parse(req.params);
+    return consultarVale(req.user.empresaId, codigo);
+  });
+
+  // Lista curta para o caixa escolher quem atendeu (só nome; nada de e-mail ou perfil).
+  app.get('/pdv/vendedores', { preHandler: [(app as any).authenticate, await permissaoMiddleware('pdv', 'visualizar')] }, async (req: any) =>
+    prisma.usuario.findMany({ where: { empresaId: req.user.empresaId, status: 'ATIVO' }, select: { id: true, nome: true }, orderBy: { nome: 'asc' }, take: 200 }));
+
+  app.get('/relatorios/comissao', { preHandler: [(app as any).authenticate, await permissaoMiddleware('vendas', 'visualizar')] }, async (req: any) => {
+    const q = z.object({ mes: z.string().regex(/^\d{4}-\d{2}$/).optional(), padrao: z.coerce.number().min(0).max(50).default(0) }).parse(req.query);
+    const mes = q.mes ?? new Date().toISOString().slice(0, 7);
+    const [a, m] = mes.split('-').map(Number);
+    const de = new Date(Date.UTC(a, m - 1, 1, 3)); // 00h de Brasília
+    const ate = new Date(Date.UTC(a, m, 1, 3));
+    return { mes, padraoPct: q.padrao, vendedores: await comissaoDoPeriodo(req.user.empresaId, de, ate, q.padrao) };
+  });
+}

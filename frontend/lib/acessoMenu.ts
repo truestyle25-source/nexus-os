@@ -12,6 +12,7 @@ export const ACESSO_POR_ROTA: Record<string, string[]> = {
   '/produtos': ['produtos:visualizar'],
   '/estoque': ['estoque:visualizar'],
   '/gondola': ['estoque:visualizar'],
+  '/moda': ['produtos:visualizar', 'vendas:visualizar'],
   '/mesas': ['pdv:visualizar'],
   '/cozinha': ['pdv:visualizar'],
   '/compras': ['compras:visualizar'],

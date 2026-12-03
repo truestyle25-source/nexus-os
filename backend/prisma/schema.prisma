@@ -102,6 +102,7 @@ model Empresa {
   usuarios                   Usuario[]
   estoqueLotes               EstoqueLote[]
   comandas                   Comanda[]
+  valesTroca                 ValeTroca[]
   setores                    Setor[]
   produtos                   Produto[]
   fornecedores               Fornecedor[]
@@ -498,6 +499,12 @@ model Produto {
   /// Etapa D (alimentação): escolhas do preparo. [{ grupo, obrigatorio, maximo, opcoes: [{ nome, produtoId? }] }].
   /// Opção com produtoId (ex.: "+ bacon") vira uma linha cobrada na conta; sem produtoId é só instrução (ex.: "ao ponto").
   opcoesPreparo                Json?
+  /// Etapa E (roupas) — grade: cada tamanho/cor é um produto próprio (estoque, código de barras e
+  /// nota funcionam sem mudança) ligado ao produto-modelo por gradePaiId.
+  gradePaiId                   String?
+  gradeTamanho                 String?
+  gradeCor                     String?
+  colecao                      String?
   produtoGlp                   Boolean                    @default(false)
   imprimeFichaExpedicao        Boolean                    @default(false)
   // Estoque
@@ -559,6 +566,7 @@ model Produto {
   @@index([sku])
   @@index([empresaId, tipoProdutoId])
   @@index([empresaId, referencia])
+  @@index([empresaId, gradePaiId])
 }
 
 model ComposicaoKit {
@@ -1336,6 +1344,8 @@ model Venda {
   clienteId             String?
   cliente               Cliente?            @relation(fields: [clienteId], references: [id])
   funcionarioId         String? // Usuario que vendeu
+  /// Etapa E (roupas): vendedor(a) que atendeu, para a comissão (pode ser diferente de quem operou o caixa).
+  vendedorId            String?
   formaPagamento        FormaPagamento      @default(DINHEIRO)
   /// Em quantas parcelas o cliente pagou (1 = à vista). O PDV oferecia 1x a 6x
   /// e o cupom imprimia "3x", mas o número não era gravado em lugar nenhum:
@@ -4864,4 +4874,46 @@ model ComandaItem {
 
   @@index([empresaId, statusCozinha])
   @@index([comandaId])
+}
+
+// =============================================================================
+// Etapa E (roupas) — troca e devolução com vale-troca.
+// A devolução põe a peça de volta no estoque e gera um vale com o valor pago por ela
+// (descontos proporcionais). O vale paga uma venda futura como forma OUTRO com a
+// referência VT-xxxx, conferido e baixado dentro da mesma transação da venda.
+// =============================================================================
+model ValeTroca {
+  id            String    @id @default(cuid())
+  empresaId     String
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  codigo        String
+  clienteId     String?
+  valorOriginal Decimal   @db.Decimal(12, 2)
+  saldo         Decimal   @db.Decimal(12, 2)
+  // ATIVO | USADO | CANCELADO
+  status        String    @default("ATIVO")
+  validade      DateTime?
+  vendaOrigemId String?
+  criadoPorId   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([empresaId, codigo])
+}
+
+model DevolucaoVenda {
+  id          String   @id @default(cuid())
+  empresaId   String
+  vendaId     String
+  // [{ produtoId, nome, quantidade, valor }]
+  itens       Json
+  valor       Decimal  @db.Decimal(12, 2)
+  motivo      String
+  // VALE_TROCA | DINHEIRO (dinheiro sai do caixa como estorno — só com o caixa aberto)
+  destino     String   @default("VALE_TROCA")
+  valeTrocaId String?
+  usuarioId   String
+  createdAt   DateTime @default(now())
+
+  @@index([empresaId, vendaId])
 }
