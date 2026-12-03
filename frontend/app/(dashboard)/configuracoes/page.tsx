@@ -1,6 +1,7 @@
 'use client';
 
 import AlertasPorEmail from '@/components/conta/AlertasPorEmail';
+import LoginDuasEtapas from '@/components/conta/LoginDuasEtapas';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { RefreshCw, X } from 'lucide-react';
@@ -2169,6 +2170,11 @@ export default function ConfiguracoesPage() {
                     </button>
                   </div>
                 </form>
+              </Card>
+              {/* Plano 0.5 — login em duas etapas (aplicativo autenticador) */}
+              <Card>
+                <CardHead kicker={traduzir('kicker_minha_conta', 'Minha Conta')} title="Segurança do login" />
+                <LoginDuasEtapas />
               </Card>
               {/* Fase 4 · 6 — alertas por e-mail, escolha da própria pessoa */}
               <Card>

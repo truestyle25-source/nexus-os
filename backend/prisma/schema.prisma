@@ -307,6 +307,15 @@ model Usuario {
   sessoesValidasDesde       DateTime?
   /// Fase 4 · 6 — quer receber o resumo dos alertas por e-mail (escolha da própria pessoa em Minha conta).
   alertasPorEmail           Boolean                    @default(false)
+  /// Plano de melhoria 0.5 — login em duas etapas (código do aplicativo autenticador, TOTP).
+  /// Segredo cifrado com CREDENTIALS_ENCRYPTION_KEY. Fica gravado já na configuração; só vale depois de confirmado.
+  doisFatoresSegredo        String?
+  /// Quando a pessoa confirmou o primeiro código. null = login em duas etapas desligado.
+  doisFatoresAtivoEm        DateTime?
+  /// Hashes SHA-256 dos códigos de recuperação ainda não usados (cada um vale uma vez).
+  doisFatoresRecuperacao    String[]                   @default([])
+  /// Último passo de 30 s aceito: o mesmo código não entra duas vezes.
+  doisFatoresUltimoPasso    Int?
   status                    StatusGeral                @default(ATIVO)
   origem                    Origem                     @default(MANUAL)
   cargo                     String?

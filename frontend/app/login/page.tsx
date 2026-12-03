@@ -75,6 +75,47 @@ setLoading(true);
 try {
   const data = await api.login(email, senha);
 
+  // Login em duas etapas ligado: pede o código do aplicativo antes de abrir a sessão.
+  if (data?.precisaDoisFatores && data?.desafio) {
+    setDesafio(data.desafio);
+    setCodigo2fa('');
+    return;
+  }
+
+  concluirLogin(data);
+} catch (err: any) {
+  reagir('erro');
+  setError(
+    err?.message || 'Não foi possível concluir a operação.'
+  );
+} finally {
+  setLoading(false);
+}
+
+};
+
+// Plano 0.5 — passo 2 do login em duas etapas.
+const [desafio, setDesafio] = useState<string | null>(null);
+const [codigo2fa, setCodigo2fa] = useState('');
+const handleCodigo2fa = async (e: React.FormEvent) => {
+e.preventDefault();
+if (!desafio) return;
+setError('');
+setLoading(true);
+try {
+  const data = await api.loginDoisFatores(desafio, codigo2fa.trim());
+  concluirLogin(data);
+} catch (err: any) {
+  reagir('erro');
+  const msg = err?.message || 'Não foi possível concluir a operação.';
+  setError(msg);
+  if (/tempo para digitar/i.test(msg)) { setDesafio(null); setCodigo2fa(''); }
+} finally {
+  setLoading(false);
+}
+};
+
+const concluirLogin = (data: any) => {
   if (!data?.token) {
     setError('Resposta de login inválida.');
     return;
@@ -102,15 +143,6 @@ try {
 
   reagir('ok');
   router.push('/');
-} catch (err: any) {
-  reagir('erro');
-  setError(
-    err?.message || 'Não foi possível concluir a operação.'
-  );
-} finally {
-  setLoading(false);
-}
-
 };
 
 const handleRegister = async (e: React.FormEvent) => {
@@ -293,6 +325,46 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
             </div>
           )}
 
+          {desafio ? (
+          <form action="#" onSubmit={handleCodigo2fa}>
+            <div className="mb-5 rounded-[16px] bg-[#12121F] border border-[#2A2A3E] p-4 text-[13px] text-[#A0A0BB] leading-relaxed">
+              Sua conta usa <span className="text-white font-semibold">login em duas etapas</span>. Abra o aplicativo autenticador no celular e digite o código de 6 dígitos do NEXUS OS. Sem o celular, use um dos códigos de recuperação.
+            </div>
+            <div className="mb-7">
+              <label htmlFor="codigo-2fa" className="block text-[11px] font-semibold tracking-[0.14em] text-[#8B8BA7] mb-2.5 uppercase">
+                Código *
+              </label>
+              <input
+                id="codigo-2fa"
+                value={codigo2fa}
+                onChange={e => setCodigo2fa(e.target.value)}
+                autoFocus
+                required
+                inputMode="text"
+                autoComplete="one-time-code"
+                maxLength={20}
+                placeholder="000000"
+                className="w-full h-[52px] rounded-[16px] bg-[#12121F] border border-[#2A2A3E] px-4 text-white text-[20px] tracking-[0.3em] text-center placeholder:text-[#4A4A6A] outline-none focus:border-[#7C3AED] focus:shadow-[0_0_0_3px_rgba(124,92,255,0.15)]"
+              />
+            </div>
+            <button
+              disabled={loading || codigo2fa.trim().length < 6}
+              type="submit"
+              className="w-full h-[52px] rounded-[16px] bg-[#7C3AED] hover:bg-[#6D4EFF] active:bg-[#6245E6] text-white font-semibold text-[15px] flex items-center justify-center gap-2.5 transition-all shadow-[0_8px_24px_rgba(124,92,255,0.35),0_0_0_1px_rgba(124,92,255,0.2)_inset] disabled:opacity-60"
+            >
+              {loading ? 'Conferindo...' : 'Confirmar e entrar'}
+            </button>
+            <div className="mt-6 text-center">
+              <button
+                type="button"
+                onClick={() => { setDesafio(null); setCodigo2fa(''); setError(''); }}
+                className="text-[13px] text-[#5A5A78] hover:text-[#8B8BA7] transition-colors"
+              >
+                Voltar e entrar com outra conta
+              </button>
+            </div>
+          </form>
+          ) : (
           <form action="#" onSubmit={handleLogin}>
             <div className="mb-5">
               <label className="block text-[11px] font-semibold tracking-[0.14em] text-[#8B8BA7] mb-2.5 uppercase">
@@ -477,6 +549,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
               </button>
             </div>
           </form>
+          )}
         </div>
       ) : (
         <div className="px-7 md:px-8 pb-8 pt-2">
