@@ -92,12 +92,15 @@ model Empresa {
   // Primeiro acesso guiado: passos concluídos (ids) e quando o guia foi encerrado.
   guiaPassosConcluidos       String[]                   @default([])
   guiaEncerradoEm            DateTime?
+  // Etapa C (mercados): formato da etiqueta da balança (prefixo, dígitos do código, preço ou peso).
+  balancaConfig              Json?
   status                     StatusGeral                @default(ATIVO)
   createdAt                  DateTime                   @default(now())
   updatedAt                  DateTime                   @updatedAt
   origem                     Origem                     @default(MANUAL)
   filiais                    Filial[]
   usuarios                   Usuario[]
+  estoqueLotes               EstoqueLote[]
   setores                    Setor[]
   produtos                   Produto[]
   fornecedores               Fornecedor[]
@@ -544,6 +547,7 @@ model Produto {
   consumosInternos             ConsumoInterno[]
   fatoresConversao             FatorConversao[]
   promocoesClube               Promocao[]
+  lotes                        EstoqueLote[]
 
   @@unique([empresaId, sku])
   @@unique([empresaId, codigoBarras])
@@ -4770,4 +4774,35 @@ model PromocaoFilial {
 
   @@unique([promocaoId, filialId])
   @@index([empresaId])
+}
+
+// =============================================================================
+// Etapa C (mercados) — lote e validade. Cada entrada com validade vira um lote.
+// O saldo de cada lote é DEDUZIDO do estoque da filial pela regra "vence primeiro,
+// sai primeiro": o que sobra no estoque são os lotes que vencem por último. Assim a
+// venda no caixa não precisa escolher lote (e não fica mais lenta).
+// =============================================================================
+model EstoqueLote {
+  id          String    @id @default(cuid())
+  empresaId   String
+  empresa     Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId    String
+  produtoId   String
+  produto     Produto   @relation(fields: [produtoId], references: [id], onDelete: Restrict)
+  numero      String?
+  fabricacao  DateTime?
+  validade    DateTime
+  quantidade  Decimal   @db.Decimal(14, 3)
+  // XML (veio do rastro da NF-e do fornecedor) | MANUAL
+  origem      String    @default("MANUAL")
+  compraId    String?
+  notaChave   String?
+  // Lote retirado (descartado/vencido) — sai da conta do saldo por lote.
+  baixadoEm   DateTime?
+  baixaMotivo String?
+  usuarioId   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([empresaId, filialId, produtoId, validade])
+  @@index([empresaId, validade])
 }

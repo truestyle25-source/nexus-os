@@ -18,6 +18,7 @@ import { t as traduzir, tMenu } from '@/lib/i18n';
 import { db } from '@/lib/pdv/db';
 import { atualizarCatalogoLocal, listarCatalogoLocal } from '@/lib/pdv/sincronizarCatalogo';
 import { precoVigente, resolverBipagem } from '@/lib/pdv/catalogo';
+import { guardarConfigLocal, lerConfigLocal, lerEtiquetaBalanca, quantidadeDaEtiqueta, type ConfigBalanca } from '@/lib/pdv/etiqueta-balanca';
 import { cupomDaVenda, renderCupom } from '@/lib/pdv/cupom';
 import { renderCancelamentoVenda, renderMovimentacao, renderRelatorioFechamento } from '@/lib/pdv/comprovantes';
 import { conectarImpressora, impressaoDiretaSuportada, impressoraConectada, imprimirTextoTermico } from '@/lib/pdv/impressoraTermica';
@@ -867,6 +868,14 @@ export default function PDV() {
     if (!r.erro) setCarrinho(r.itens);
   }
 
+  // Etapa C — formato da etiqueta da balança: guardado no aparelho para funcionar sem internet.
+  const configBalanca = useRef<ConfigBalanca>(lerConfigLocal());
+  useEffect(() => {
+    api.get<ConfigBalanca>('/empresa/balanca')
+      .then(({ data }) => { if (data?.prefixos) { configBalanca.current = data; guardarConfigLocal(data); } })
+      .catch(() => { /* sem internet: usa o formato guardado */ });
+  }, []);
+
   async function buscarPorCodigo(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== 'Enter') return;
     // "3*789..." adiciona 3 unidades; "0,350*789..." lança 0,350 kg de um
@@ -901,6 +910,26 @@ export default function PDV() {
     achado ??= produtos.find((p) =>
       (p.codigoBarras ?? '').toString() === termo ||
       (p.sku ?? '').toString().toLowerCase() === termo.toLowerCase());
+    // Etapa C — etiqueta da balança (padaria/açougue): o código traz o produto e o preço ou o peso.
+    if (!achado && !mult) {
+      const etiqueta = lerEtiquetaBalanca(termo, configBalanca.current);
+      if (etiqueta) {
+        for (const cod of [etiqueta.codigo, etiqueta.codigoSemZeros]) {
+          achado ??= contextoPdv && filialId ? await resolverBipagem(contextoPdv.empresaId, filialId, cod) : undefined;
+          achado ??= produtos.find((p) => (p.sku ?? '').toString() === cod || (p.codigoBarras ?? '').toString() === cod);
+        }
+        if (!achado) { setError(`Etiqueta de balança: nenhum produto com o código ${etiqueta.codigoSemZeros}. Cadastre esse código no produto.`); return; }
+        const qtd = quantidadeDaEtiqueta(etiqueta, precoVigente(achado as any));
+        if (!qtd || qtd <= 0) { setError(`${achado.nome}: não foi possível calcular o peso da etiqueta.`); return; }
+        if (!(achado as any).vendaFracionada) { setError(`${achado.nome} veio da balança, mas não está marcado como "vende fracionado" no cadastro.`); return; }
+        // Mesma etiqueta lida de novo = outra embalagem: soma ao que já está no carrinho.
+        const ja = carrinho.find((i) => i.produtoId === achado!.id);
+        const base = ja ? { itens: carrinho, erro: null } : adicionarProduto(carrinho, achado as any);
+        const r = base.erro ? base : alterarQuantidade(base.itens, achado.id, Math.round(((ja ? Number(ja.quantidade) : 0) + qtd) * 1000) / 1000);
+        setCarrinho(r.itens); setError(r.erro); setBusca(''); void carregarProdutos(''); buscaRef.current?.focus();
+        return;
+      }
+    }
     if (achado && !Number.isInteger(fator)) {
       // Quantidade fracionada: só para produto marcado como "vende fracionado".
       if (!(achado as any).vendaFracionada) {

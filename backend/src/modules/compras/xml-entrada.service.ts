@@ -19,15 +19,19 @@ import { buscar, filho, filhos, lerXml, texto, type NoXml } from '../../lib/xml-
 import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js';
 import { STATUS_QUE_RECEBEM_PEDIDO, proximoCodigo } from '../fornecedores/fornecedor-ficha.service.js';
 import { calcularTotais, confirmarRecebimento, numeroExibido, proximoNumeroCompra } from './compra.service.js';
+import { registrarLote } from '../mercado/mercado.service.js';
 
 type Tx = Prisma.TransactionClient;
 const arred2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const numero = (v: string | null) => (v == null ? 0 : Number(v));
 const digitos = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '');
+const dataXml = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T12:00:00.000Z`) : null);
 
 export interface ItemNota {
   nItem: number; codigo: string; ean: string | null; descricao: string; ncm: string | null; cfop: string | null;
   unidade: string; quantidade: number; valorUnit: number; valorProdutos: number; desconto: number;
+  /** Etapa C: lotes informados pelo fornecedor (grupo <rastro> da NF-e). */
+  rastros: Array<{ numero: string | null; quantidade: number; fabricacao: Date | null; validade: Date }>;
 }
 export interface NotaEntrada {
   chave: string; numero: string; serie: string | null; dataEmissao: Date | null; autorizada: boolean;
@@ -67,6 +71,9 @@ export function lerNotaEntrada(xml: string): NotaEntrada {
       unidade: (texto(prod, 'uCom') ?? 'UN').toUpperCase().slice(0, 10),
       quantidade: numero(texto(prod, 'qCom')), valorUnit: numero(texto(prod, 'vUnCom')),
       valorProdutos: numero(texto(prod, 'vProd')), desconto: numero(texto(prod, 'vDesc')),
+      rastros: filhos(prod, 'rastro')
+        .map((r) => ({ numero: texto(r, 'nLote'), quantidade: numero(texto(r, 'qLote')), fabricacao: dataXml(texto(r, 'dFab')), validade: dataXml(texto(r, 'dVal')) }))
+        .filter((r): r is { numero: string | null; quantidade: number; fabricacao: Date | null; validade: Date } => r.validade !== null && r.quantidade > 0),
     };
   });
   if (!itens.length) throw new ErroDeNegocio('A nota não tem itens.', 400);
@@ -265,6 +272,16 @@ export async function importarXml(p: {
           notaFiscalId: nf.id, observacoes: `Entrada pela NF-e ${nota.numero}.`,
         });
         recebida = true;
+        // Etapa C: lote e validade que o fornecedor informou na nota viram lotes no estoque.
+        for (const l of linhas) {
+          for (const r of l.item.rastros) {
+            await registrarLote({
+              empresaId: p.empresaId, usuarioId: p.usuarioId, filialId: p.filialId, produtoId: l.produtoId, numero: r.numero,
+              fabricacao: r.fabricacao, validade: r.validade, quantidade: Math.round(r.quantidade * l.fator * 1000) / 1000,
+              origem: 'XML', compraId: compra.id, notaChave: nota.chave,
+            }, tx);
+          }
+        }
         // Contas a pagar com as datas e valores exatos das duplicatas da nota.
         if (usarDuplicatas) {
           const contas = await tx.financeiro.findMany({ where: { empresaId: p.empresaId, compraId: compra.id, tipo: 'DESPESA' }, orderBy: [{ vencimento: 'asc' }, { createdAt: 'asc' }], select: { id: true } });
