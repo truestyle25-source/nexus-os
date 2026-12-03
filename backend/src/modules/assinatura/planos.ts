@@ -97,6 +97,55 @@ export function modulosDoPlano(plano: string | null | undefined, ramo?: string |
   return [...new Set(base)].filter((m) => !MODULOS_DO_RAMO[m] || !ehRamo(ramo) || MODULOS_DO_RAMO[m].includes(ramo));
 }
 
+/**
+ * D7 (SIM-C) — o servidor aplica os módulos do plano, não só o menu. Cada rota de API de um
+ * módulo que pode ficar fora do plano (ou do ramo) é ligada ao endereço do menu. Rotas que não
+ * estão aqui não dependem do plano.
+ *
+ * Central de Integrações: Focus NFe, Mercado Pago, Asaas e e-mail ficam abertos em todos os
+ * planos (o Essencial promete NFC-e e PIX). Fora do plano ficam só os canais do Completo:
+ * marketplaces, WooCommerce, WhatsApp e Google Maps (entrega por km do Clube).
+ */
+const ROTAS_DO_MODULO: Array<[RegExp, string]> = [
+  [/^\/(comandas|cozinha|cardapio)(\/|$)/, 'mesas'],
+  [/^\/produtos\/[^/]+\/opcoes-preparo(\/|$)/, 'mesas'],
+  [/^\/(ia|api\/v1\/nexus-ai)(\/|$)/, 'ia'],
+  [/^\/metas(\/|$)/, 'metas'],
+  [/^\/(rh|funcionarios|cargos|departamentos)(\/|$)/, 'rh'],
+  [/^\/lgpd\/funcionarios(\/|$)/, 'rh'],
+  [/^\/ponto(\/|$)/, 'ponto'],
+  [/^\/radar(\/|$)/, 'radar-organizacional'],
+  [/^\/integracoes\/(mercadolivre|shopee|whatsapp)(\/|$)/, 'central-integracoes'],
+  [/^\/integracoes\/central\/(woocommerce|whatsapp|google-maps)(\/|$)/, 'central-integracoes'],
+];
+
+/** Módulo do menu que esta rota usa (sem a query), ou null quando a rota não depende do plano. */
+export function moduloDaRota(url: string): string | null {
+  const caminho = url.split('?')[0];
+  for (const [re, modulo] of ROTAS_DO_MODULO) if (re.test(caminho)) return modulo;
+  return null;
+}
+
+/** A rota pode ser usada com esta lista de módulos? (`null` = empresa sem restrição.) */
+export function rotaNoPlano(modulos: string[] | null, url: string): boolean {
+  if (!modulos) return true;
+  const m = moduloDaRota(url);
+  return !m || modulos.includes(m);
+}
+
+export const NOME_MODULO: Record<string, string> = {
+  mesas: 'Mesas e cozinha', ia: 'IA NEXUS', metas: 'Metas', rh: 'RH', ponto: 'Ponto', 'radar-organizacional': 'Radar organizacional',
+  'central-integracoes': 'Marketplaces, WhatsApp e entrega por km',
+};
+
+/**
+ * D8 (SIM-C) — limites do plano. `null` = sem limite (plano Rede, ou empresa sem plano).
+ */
+export function limitesDoPlano(plano: string | null | undefined): { filiais: number | null; usuarios: number | null } {
+  if (!ehPlano(plano)) return { filiais: null, usuarios: null };
+  return { filiais: CATALOGO_PLANOS[plano].limiteFiliais, usuarios: CATALOGO_PLANOS[plano].limiteUsuarios };
+}
+
 // ---------------------------------------------------------------------------
 // Bloqueio gradual
 // ---------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 ﻿import fp from 'fastify-plugin'
 import { prisma } from '../lib/prisma.js'
 import { abrirContextoRequisicao, comoSistema, definirTenantDaRequisicao } from '../lib/tenant-context.js'
-import { acessoDaEmpresa, bloqueioLigado } from '../modules/assinatura/acesso.service.js'
-import { requisicaoPermitida } from '../modules/assinatura/planos.js'
+import { acessoDaEmpresa, bloqueioLigado, planoDaEmpresa } from '../modules/assinatura/acesso.service.js'
+import { modulosDoPlano, moduloDaRota, NOME_MODULO, requisicaoPermitida } from '../modules/assinatura/planos.js'
 
 /**
  * Valida o identificador do usuário extraído do JWT.
@@ -167,6 +167,16 @@ export const registerAuthentication = fp(async (app: any) => {
     // Decisão do dono (03/12/2026): gerente sem login em duas etapas só acessa a ligação dele.
     if (precisaLigarDoisFatores(usuarioValidado, request.url)) {
       return reply.status(403).send({ error: 'Gerentes precisam ligar o login em duas etapas antes de continuar.', codigo: 'EXIGE_DOIS_FATORES' })
+    }
+
+    // D7 (SIM-C): módulo fora do plano (ou do ramo) fica fechado também no servidor, não só no menu.
+    const moduloPedido = moduloDaRota(request.url)
+    if (moduloPedido) {
+      const { plano, ramo } = await planoDaEmpresa(usuarioValidado.empresaId)
+      const modulos = modulosDoPlano(plano, ramo)
+      if (modulos && !modulos.includes(moduloPedido)) {
+        return reply.status(403).send({ error: `${NOME_MODULO[moduloPedido] ?? 'Este recurso'} não faz parte do seu plano. Veja os planos na tela Assinatura.`, codigo: 'FORA_DO_PLANO' })
+      }
     }
 
     // Etapa B (SaaS): bloqueio gradual por falta de pagamento. Só com ASSINATURA_BLOQUEIO=1.

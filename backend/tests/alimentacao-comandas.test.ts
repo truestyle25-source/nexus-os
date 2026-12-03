@@ -90,7 +90,7 @@ test('comanda: lançar, cozinha, transferir, fechar para o caixa e concluir', as
     assert.equal(fechar.s, 200, JSON.stringify(fechar.b));
     assert.deepEqual(fechar.b.itens.sort((a: any, b: any) => a.produtoId.localeCompare(b.produtoId)), [{ produtoId: burger.id, quantidade: 2 }, { produtoId: bacon.id, quantidade: 2 }].sort((a, b) => a.produtoId.localeCompare(b.produtoId)));
     assert.equal((await inj('POST', `/comandas/${m5.b.id}/itens`, { produtoId: refri.id })).s, 409, 'conta fechando não recebe pedido');
-    const fim = await inj('POST', `/comandas/${m5.b.id}/concluir`, { vendaId: null });
+    const fim = await inj('POST', `/comandas/${m5.b.id}/concluir`, { vendaId: null, motivo: 'Pago fora do caixa (teste)' });
     assert.equal(fim.b.status, 'PAGA');
 
     // Custo do prato: só produtos com ficha técnica aparecem (nenhum aqui).

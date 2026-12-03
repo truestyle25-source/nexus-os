@@ -1,3 +1,4 @@
+import { exigirLimiteDoPlano } from '../assinatura/acesso.service.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
@@ -52,6 +53,8 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
         origem: origemSchema.default('MANUAL'),
       });
       const data = schema.parse(req.body);
+      // D8 (SIM-C) — limite de usuários do plano.
+      await exigirLimiteDoPlano(req.user.empresaId, 'usuarios');
       if (data.filialId) {
         const filial = await prisma.filial.findFirst({ where: { id: data.filialId, empresaId: req.user.empresaId } });
         if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');

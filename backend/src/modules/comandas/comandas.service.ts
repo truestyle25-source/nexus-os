@@ -116,34 +116,84 @@ export async function detalharComanda(empresaId: string, id: string) {
  * Fechar a conta: devolve as linhas para o carrinho do PDV. Cada prato entra pelo produto
  * dele; cada adicional cobrado entra como linha do produto do adicional (estoque e nota certos).
  */
-export async function fecharParaCaixa(empresaId: string, id: string) {
-  const c = await detalharComanda(empresaId, id);
-  if (c.status !== 'ABERTA' && c.status !== 'FECHANDO') throw Conflito('Esta comanda já foi paga ou cancelada.');
+/** Linhas que a conta manda para o caixa: cada prato pelo produto dele e cada adicional cobrado pelo produto do adicional. */
+export function linhasDaComanda(itens: Array<{ produtoId: string; quantidade: unknown; canceladoEm: Date | null; escolhas: unknown }>): Map<string, number> {
   const linhas = new Map<string, number>();
-  for (const i of c.itens.filter((x) => !x.canceladoEm)) {
+  for (const i of itens.filter((x) => !x.canceladoEm)) {
     const q = Number(i.quantidade);
     linhas.set(i.produtoId, (linhas.get(i.produtoId) ?? 0) + q);
     for (const e of (Array.isArray(i.escolhas) ? i.escolhas : []) as unknown as EscolhaFeita[]) {
       if (e.produtoId) linhas.set(e.produtoId, (linhas.get(e.produtoId) ?? 0) + q);
     }
   }
+  for (const [k, v] of linhas) linhas.set(k, Math.round(v * 1000) / 1000);
+  return linhas;
+}
+
+export async function fecharParaCaixa(empresaId: string, id: string) {
+  const c = await detalharComanda(empresaId, id);
+  if (c.status !== 'ABERTA' && c.status !== 'FECHANDO') throw Conflito('Esta comanda já foi paga ou cancelada.');
+  const linhas = linhasDaComanda(c.itens);
   if (!linhas.size) throw new ErroDeNegocio('A comanda está vazia.', 422);
   await prisma.comanda.update({ where: { id: c.id }, data: { status: 'FECHANDO' } });
   return {
-    comandaId: c.id, filialId: c.filialId, identificacao: c.identificacao, totais: c.totais,
-    itens: [...linhas.entries()].map(([produtoId, quantidade]) => ({ produtoId, quantidade: Math.round(quantidade * 1000) / 1000 })),
+    comandaId: c.id, filialId: c.filialId, identificacao: c.identificacao, totais: c.totais, taxaServicoPct: Number(c.taxaServicoPct),
+    itens: [...linhas.entries()].map(([produtoId, quantidade]) => ({ produtoId, quantidade })),
   };
 }
 
-/** O caixa avisa que a venda da comanda foi concluída. */
-export async function concluirComanda(empresaId: string, id: string, vendaId: string | null) {
-  const c = await comandaDaEmpresa(empresaId, id);
-  if (c.status === 'PAGA') return c;
-  if (vendaId) {
-    const v = await prisma.venda.findFirst({ where: { id: vendaId, empresaId }, select: { id: true } });
-    if (!v) throw NaoEncontrado('Venda não encontrada.');
+/** Produto de serviço "Taxa de serviço" usado na venda da mesa (sem estoque, fora do PDV e da loja). */
+export const SKU_TAXA_SERVICO = 'NXC-TAXA-SERVICO';
+export async function produtoTaxaServico(empresaId: string): Promise<string> {
+  const achou = await prisma.produto.findFirst({ where: { empresaId, sku: SKU_TAXA_SERVICO }, select: { id: true, status: true } });
+  if (achou) {
+    if (achou.status !== 'ATIVO') await prisma.produto.update({ where: { id: achou.id }, data: { status: 'ATIVO' } });
+    return achou.id;
   }
-  return prisma.comanda.update({ where: { id: c.id }, data: { status: 'PAGA', fechadaEm: new Date(), vendaId } });
+  try {
+    return (await prisma.produto.create({
+      data: {
+        empresaId, nome: 'Taxa de serviço', sku: SKU_TAXA_SERVICO, custo: 0, precoVenda: 0, unidade: 'UN', status: 'ATIVO',
+        controlaEstoque: false, disponivelPdv: false, mostrarNoClube: false, descricao: 'Criado automaticamente para cobrar a taxa de serviço das mesas e comandas.',
+      },
+      select: { id: true },
+    })).id;
+  } catch (e: any) {
+    if (e?.code !== 'P2002') throw e;
+    return (await prisma.produto.findFirstOrThrow({ where: { empresaId, sku: SKU_TAXA_SERVICO }, select: { id: true } })).id;
+  }
+}
+
+/**
+ * D2 (SIM-C) — a mesa só fica PAGA por uma venda de verdade. A venda feita com `comandaId`
+ * já conclui a mesa na mesma transação; este caminho fica para ligar uma venda já registrada
+ * (finalizada, da mesma filial e ainda sem mesa) ou, sem venda, só para gestor, com motivo.
+ */
+export async function concluirComanda(empresaId: string, id: string, vendaId: string | null, semVenda?: { motivo: string }) {
+  const c = await comandaDaEmpresa(empresaId, id);
+  if (c.status === 'PAGA') {
+    if (vendaId && c.vendaId && c.vendaId !== vendaId) throw Conflito('Esta mesa já foi paga por outra venda.');
+    return c;
+  }
+  if (c.status === 'CANCELADA') throw Conflito('Esta comanda foi cancelada.');
+  if (vendaId) {
+    const v = await prisma.venda.findFirst({ where: { id: vendaId, empresaId }, select: { id: true, status: true, filialId: true, total: true } });
+    if (!v) throw NaoEncontrado('Venda não encontrada.');
+    if (v.status !== 'FINALIZADA') throw Conflito('Esta venda não está finalizada.');
+    if (v.filialId !== c.filialId) throw new ErroDeNegocio('A venda é de outra filial.', 422);
+    // D2 (SIM-C) — a venda tem de ter o valor da conta (com a taxa de serviço, ou sem ela quando o cliente recusou).
+    const itens = await prisma.comandaItem.findMany({ where: { empresaId, comandaId: c.id }, select: { quantidade: true, precoUnit: true, canceladoEm: true } });
+    const t = totaisDaConta(itens, Number(c.taxaServicoPct), c.pessoas);
+    const totalVenda = Number(v.total);
+    if (Math.abs(totalVenda - t.total) > 0.01 && Math.abs(totalVenda - t.subtotal) > 0.01) {
+      throw new ErroDeNegocio(`O valor da venda (R$ ${totalVenda.toFixed(2)}) não é o da conta (R$ ${t.total.toFixed(2)}). Receba a mesa pelo caixa, puxando a conta.`, 422);
+    }
+    const outra = await prisma.comanda.findFirst({ where: { empresaId, vendaId, id: { not: c.id } }, select: { identificacao: true } });
+    if (outra) throw Conflito(`Esta venda já pagou a mesa/comanda ${outra.identificacao}.`);
+    return prisma.comanda.update({ where: { id: c.id }, data: { status: 'PAGA', fechadaEm: new Date(), vendaId } });
+  }
+  if (!semVenda) throw new ErroDeNegocio('Para dar a conta como paga, receba no caixa. Sem venda, só o gestor, com motivo.', 422);
+  return prisma.comanda.update({ where: { id: c.id }, data: { status: 'PAGA', fechadaEm: new Date(), vendaId: null, observacao: `Paga sem venda no caixa: ${semVenda.motivo}`.slice(0, 200) } });
 }
 
 export async function reabrirComanda(empresaId: string, id: string) {

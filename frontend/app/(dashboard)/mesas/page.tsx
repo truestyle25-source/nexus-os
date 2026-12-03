@@ -143,7 +143,13 @@ function DetalheComanda({ id, outras, aoFechar, aoCaixa }: { id: string; outras:
     try { await api.post(`/cozinha/itens/${item.id}/avancar`, { status: 'ENTREGUE' }); carregar(); } catch (e: any) { setErro(e?.message); }
   }
   async function reabrir() { try { await api.post(`/comandas/${id}/reabrir`, {}); carregar(); } catch (e: any) { setErro(e?.message); } }
-  async function marcarPaga() { try { await api.post(`/comandas/${id}/concluir`, { vendaId: null }); aoFechar(); } catch (e: any) { setErro(e?.message); } }
+  // D2 (SIM-C) — a conta fica paga quando a venda é registrada no caixa. Dar como paga sem venda
+  // é exceção do gestor, com motivo (fica na auditoria).
+  async function marcarPaga() {
+    const motivo = window.prompt('A conta só fica paga quando é recebida no caixa. Sem venda no caixa, só o gestor pode dar como paga. Diga o motivo:');
+    if (!motivo || motivo.trim().length < 5) return;
+    try { await api.post(`/comandas/${id}/concluir`, { vendaId: null, motivo: motivo.trim() }); aoFechar(); } catch (e: any) { setErro(e?.message); }
+  }
   async function moverTudo(paraId: string) { try { await api.post(`/comandas/${id}/transferir`, { paraId }); setTrocar(false); aoFechar(); } catch (e: any) { setErro(e?.message); } }
 
   if (!c) return <Janela titulo="…" aoFechar={aoFechar}><div className="h-24 animate-pulse" /></Janela>;
