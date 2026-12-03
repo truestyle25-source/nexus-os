@@ -30,7 +30,7 @@ export default function GondolaPage() {
   const [filiais, setFiliais] = useState<Filial[]>([]);
   const [filialId, setFilialId] = useState('');
   useEffect(() => {
-    api.get<Filial[]>('/filiais').then(({ data }) => setFiliais(Array.isArray(data) ? data : [])).catch(() => {});
+    api.get<{ filiais: Filial[] } | Filial[]>('/filiais').then(({ data }) => setFiliais(Array.isArray(data) ? data : data?.filiais ?? [])).catch(() => {});
   }, []);
 
   return (

@@ -51,7 +51,7 @@ function Salao() {
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get<Filial[]>('/filiais').then(({ data }) => { const f = Array.isArray(data) ? data : []; setFiliais(f); setFilialId((x) => x || f[0]?.id || ''); }).catch(() => {});
+    api.get<{ filiais: Filial[] } | Filial[]>('/filiais').then(({ data }) => { const f = Array.isArray(data) ? data : data?.filiais ?? []; setFiliais(f); setFilialId((x) => x || f[0]?.id || ''); }).catch(() => {});
   }, []);
   const carregar = useCallback(() => {
     if (!filialId) return;
