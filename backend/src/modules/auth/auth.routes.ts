@@ -14,6 +14,7 @@ import { ErroDeNegocio } from '../../lib/erros.js';
 import { diagnosticoCadeiaIp, ipDoCliente } from '../../lib/client-ip.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { comoSistema, definirSistemaDaRequisicao } from '../../lib/tenant-context.js';
+import { doisFatoresRoutes, emitirDesafio } from './dois-fatores.js';
 
 // Tempo de validade de um token de recuperação de senha (Seção 5).
 const VALIDADE_TOKEN_RECUPERACAO_MS = 60 * 60 * 1000; // 1 hora
@@ -138,6 +139,20 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!empresa || empresa.status !== 'ATIVO') {
       return reply.status(403).send({ error: 'Empresa suspensa. Contate o suporte.' });
     }
+    // Plano 0.5: com o login em duas etapas ligado, a senha certa NÃO abre a sessão;
+    // devolve um desafio de 5 minutos para o código do aplicativo (POST /auth/login/dois-fatores).
+    if (usuario.doisFatoresAtivoEm) {
+      await registrarAuditoria({
+        usuarioId: usuario.id, empresaId: usuario.empresaId, acao: 'LOGIN', entidade: 'Usuario', entidadeId: usuario.id,
+        origem: 'MANUAL', ip: req.ip, contexto: 'Senha correta; aguardando o código do login em duas etapas',
+      });
+      return { precisaDoisFatores: true, desafio: emitirDesafio(app, usuario.id) };
+    }
+    return concluirLogin(req, usuario);
+  });
+
+  /** Abre a sessão (depois da senha e, se ligado, do segundo fator). */
+  async function concluirLogin(req: FastifyRequest, usuario: { id: string; empresaId: string; email: string; nome: string }) {
     await prisma.usuario.update({ where: { id: usuario.id }, data: { ultimoLogin: new Date() } });
     const jti = randomUUID();
     const token = app.jwt.sign({ id: usuario.id, empresaId: usuario.empresaId, email: usuario.email, jti, emitidoEmMs: Date.now() }, { expiresIn: '8h' });
@@ -154,7 +169,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     await registrarLoginSucesso(req.ip, usuario.email);
 
     return { token, usuario: { id: usuario.id, nome: usuario.nome, email: usuario.email, empresaId: usuario.empresaId } };
-  });
+  }
+
+  await doisFatoresRoutes(app, { concluirLogin });
 
   app.post('/auth/logout', { preHandler: [app.authenticate] }, async (req: FastifyRequest) => {
     const { id, empresaId, jti, exp } = req.user;

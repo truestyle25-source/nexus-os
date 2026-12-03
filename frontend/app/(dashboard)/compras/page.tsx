@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Alternador, Aviso, Botao, Metrica, Secao, Selo, Tabela, cx, estilos as s } from '@/components/produto/ui';
 import { fmtData, fmtNum, fmtQtd, mensagemDeErro } from '@/lib/produto-ficha';
 import { ROTULO_STATUS, TOM_STATUS, compraApi, type Painel } from '@/lib/compra-ficha';
+import EntradaXml from '@/components/compra/EntradaXml';
 
 type Aba = 'pedidos' | 'recebimentos' | 'notas' | 'historico';
 const ABAS: Array<[Aba, string]> = [['pedidos', 'Pedidos'], ['recebimentos', 'Recebimentos'], ['notas', 'Notas Fiscais'], ['historico', 'Histórico']];
@@ -21,6 +22,7 @@ export default function ComprasPage() {
   const [filtros, setFiltros] = useState({ busca: '', status: '', fornecedorId: '', filialId: '', responsavelId: '', de: '', ate: '', situacao: 'TODOS' });
   const [linhas, setLinhas] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [entradaXml, setEntradaXml] = useState(false);
   const avisar = (texto: string, e?: boolean) => { setMensagem({ texto, erro: e }); setTimeout(() => setMensagem(null), e ? 8000 : 4000); };
 
   const carregarPainel = useCallback(async () => {
@@ -67,10 +69,14 @@ export default function ComprasPage() {
           <div className={s.subtitulo}>Pedidos, recebimentos, notas fiscais e histórico — dados reais da empresa</div>
         </div>
         <div className={s.acoes}>
+          <Botao onClick={() => setEntradaXml(true)}>Entrada por XML</Botao>
           <Botao primario onClick={() => router.push('/compras/nova')}>+ Nova compra</Botao>
         </div>
       </header>
       {mensagem && <Aviso tom={mensagem.erro ? 'erro' : 'ok'}>{mensagem.texto}</Aviso>}
+      {entradaXml && (
+        <EntradaXml aoFechar={() => setEntradaXml(false)} aoConcluir={(_id, texto) => { setEntradaXml(false); avisar(texto); void Promise.all([carregar(), carregarPainel()]); }} />
+      )}
 
       <div className={s.metricas}>
         <Metrica rotulo="Total de pedidos" valor={ind ? fmtQtd(ind.total) : '—'} />

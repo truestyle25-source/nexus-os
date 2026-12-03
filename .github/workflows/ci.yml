@@ -46,6 +46,9 @@ jobs:
       # Os testes só aceitam localhost:5432/nexus_os_test (trava de segurança deles).
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexus_os_test
       NODE_ENV: test
+      # Liga os testes de PDV/RH que usam o banco. Eles criam os próprios dados
+      # (tests/helpers/fixture-pdv.ts), então rodam num banco vazio como este.
+      RUN_PDV_DB_TEST: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

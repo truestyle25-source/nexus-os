@@ -1,0 +1,289 @@
+/**
+ * Plano de melhoria 1.6 — "Entrada pela nota do fornecedor (XML)".
+ *
+ * O comprador sobe o XML da NF-e que o fornecedor mandou e o NEXUS:
+ *  1. lê a nota (fornecedor, itens, totais, duplicatas);
+ *  2. sugere o produto de cada linha — primeiro pelo código que ESTE fornecedor usa
+ *     (aprendido nas importações anteriores), depois pelo código de barras;
+ *  3. na confirmação: cadastra o fornecedor se for novo, guarda o vínculo código do
+ *     fornecedor → produto (a próxima nota já vem ligada), cria a compra, registra a NF
+ *     e dá entrada no estoque pelo MESMO recebimento das compras (custo, kits, contas a pagar).
+ *     As contas a pagar seguem as duplicatas da nota (datas e valores).
+ *
+ * Uma nota (chave de acesso) entra uma única vez por empresa.
+ */
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../lib/prisma.js';
+import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
+import { buscar, filho, filhos, lerXml, texto, type NoXml } from '../../lib/xml-simples.js';
+import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js';
+import { STATUS_QUE_RECEBEM_PEDIDO, proximoCodigo } from '../fornecedores/fornecedor-ficha.service.js';
+import { calcularTotais, confirmarRecebimento, numeroExibido, proximoNumeroCompra } from './compra.service.js';
+
+type Tx = Prisma.TransactionClient;
+const arred2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const numero = (v: string | null) => (v == null ? 0 : Number(v));
+const digitos = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '');
+
+export interface ItemNota {
+  nItem: number; codigo: string; ean: string | null; descricao: string; ncm: string | null; cfop: string | null;
+  unidade: string; quantidade: number; valorUnit: number; valorProdutos: number; desconto: number;
+}
+export interface NotaEntrada {
+  chave: string; numero: string; serie: string | null; dataEmissao: Date | null; autorizada: boolean;
+  emitente: { documento: string; tipoPessoa: 'JURIDICA' | 'FISICA'; nome: string; fantasia: string | null; ie: string | null;
+    endereco: { logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null; cep: string | null; codigoIbge: string | null };
+    telefone: string | null };
+  destinatarioDocumento: string | null;
+  itens: ItemNota[];
+  totais: { produtos: number; desconto: number; frete: number; outros: number; total: number };
+  duplicatas: Array<{ numero: string | null; vencimento: Date; valor: number }>;
+}
+
+/** Lê o XML de uma NF-e (modelo 55), com ou sem o envelope nfeProc. */
+export function lerNotaEntrada(xml: string): NotaEntrada {
+  let doc: NoXml;
+  try { doc = lerXml(xml); } catch (e) { throw new ErroDeNegocio(`Não consegui ler o arquivo: ${(e as Error).message} Envie o XML da NF-e (arquivo .xml).`, 400); }
+  const inf = buscar(doc, 'infNFe');
+  if (!inf) throw new ErroDeNegocio('Este arquivo não é o XML de uma NF-e (não achei a nota dentro dele).', 400);
+  const modelo = texto(inf, 'ide/mod');
+  if (modelo && modelo !== '55') throw new ErroDeNegocio(`Este XML é de uma nota modelo ${modelo}. A entrada de mercadoria usa a NF-e (modelo 55).`, 400);
+  const chave = digitos(inf.atributos.Id) || digitos(texto(buscar(doc, 'protNFe') ?? doc, 'infProt/chNFe'));
+  if (chave.length !== 44) throw new ErroDeNegocio('A nota não tem uma chave de acesso válida (44 dígitos).', 400);
+  const emit = filho(inf, 'emit');
+  const end = filho(emit, 'enderEmit');
+  const cnpj = digitos(texto(emit, 'CNPJ')); const cpf = digitos(texto(emit, 'CPF'));
+  const dhEmi = texto(inf, 'ide/dhEmi') ?? texto(inf, 'ide/dEmi');
+  const cStat = texto(buscar(doc, 'protNFe') ?? { nome: '', atributos: {}, filhos: [], texto: '' }, 'infProt/cStat');
+  const itens: ItemNota[] = filhos(inf, 'det').map((det, i) => {
+    const prod = filho(det, 'prod');
+    const ean = texto(prod, 'cEANTrib') && texto(prod, 'cEAN') === 'SEM GTIN' ? texto(prod, 'cEANTrib') : texto(prod, 'cEAN');
+    return {
+      nItem: Number(det.atributos.nItem ?? i + 1),
+      codigo: texto(prod, 'cProd') ?? String(i + 1),
+      ean: ean && /^\d{8,14}$/.test(ean) ? ean : null,
+      descricao: texto(prod, 'xProd') ?? `Item ${i + 1}`,
+      ncm: texto(prod, 'NCM'), cfop: texto(prod, 'CFOP'),
+      unidade: (texto(prod, 'uCom') ?? 'UN').toUpperCase().slice(0, 10),
+      quantidade: numero(texto(prod, 'qCom')), valorUnit: numero(texto(prod, 'vUnCom')),
+      valorProdutos: numero(texto(prod, 'vProd')), desconto: numero(texto(prod, 'vDesc')),
+    };
+  });
+  if (!itens.length) throw new ErroDeNegocio('A nota não tem itens.', 400);
+  const tot = filho(inf, 'total/ICMSTot');
+  const produtos = numero(texto(tot, 'vProd')) || arred2(itens.reduce((s, i) => s + i.valorProdutos, 0));
+  const desconto = numero(texto(tot, 'vDesc'));
+  const frete = numero(texto(tot, 'vFrete'));
+  const total = numero(texto(tot, 'vNF')) || arred2(produtos - desconto + frete);
+  // IPI, ST, seguro e outras despesas: tudo que a nota soma além de produtos e frete.
+  const outros = Math.max(0, arred2(total - (produtos - desconto + frete)));
+  const duplicatas = filhos(filho(inf, 'cobr'), 'dup')
+    .map((d) => ({ numero: texto(d, 'nDup'), vencimento: texto(d, 'dVenc'), valor: numero(texto(d, 'vDup')) }))
+    .filter((d) => d.vencimento && /^\d{4}-\d{2}-\d{2}$/.test(d.vencimento) && d.valor > 0)
+    .map((d) => ({ numero: d.numero, vencimento: new Date(`${d.vencimento}T12:00:00.000Z`), valor: d.valor }));
+  return {
+    chave, numero: texto(inf, 'ide/nNF') ?? '?', serie: texto(inf, 'ide/serie'),
+    dataEmissao: dhEmi && !Number.isNaN(Date.parse(dhEmi)) ? new Date(dhEmi) : null,
+    autorizada: cStat === '100' || cStat === '150',
+    emitente: {
+      documento: cnpj || cpf, tipoPessoa: cnpj ? 'JURIDICA' : 'FISICA', nome: texto(emit, 'xNome') ?? 'Fornecedor sem nome', fantasia: texto(emit, 'xFant'), ie: texto(emit, 'IE'),
+      endereco: { logradouro: texto(end, 'xLgr'), numero: texto(end, 'nro'), complemento: texto(end, 'xCpl'), bairro: texto(end, 'xBairro'), cidade: texto(end, 'xMun'), uf: texto(end, 'UF'), cep: digitos(texto(end, 'CEP')) || null, codigoIbge: texto(end, 'cMun') },
+      telefone: texto(end, 'fone'),
+    },
+    destinatarioDocumento: digitos(texto(inf, 'dest/CNPJ') ?? texto(inf, 'dest/CPF')) || null,
+    itens, totais: { produtos, desconto, frete, outros, total }, duplicatas,
+  };
+}
+
+async function acharFornecedor(db: Tx | typeof prisma, empresaId: string, documento: string) {
+  if (!documento) return null;
+  const candidatos = await db.fornecedor.findMany({ where: { empresaId, cnpj: { not: null } }, select: { id: true, nome: true, nomeFantasia: true, status: true, cnpj: true, codigo: true } });
+  return candidatos.find((f) => digitos(f.cnpj) === documento) ?? null;
+}
+
+/** Fator sugerido (quantas unidades do estoque vêm em 1 unidade da nota). null = precisa informar. */
+async function fatorSugerido(empresaId: string, produtoId: string, unidadeNota: string, fornecedorId: string | null) {
+  try {
+    const p = await prisma.produto.findFirst({ where: { id: produtoId, empresaId }, select: { unidadeBaseId: true } });
+    const conv = await converterParaUnidadeBaseCompra({ empresaId, produtoId, unidadeBaseId: p?.unidadeBaseId ?? undefined, quantidadeCompra: 1, unidadeCompraSimbolo: unidadeNota, fornecedorId });
+    return conv.fator.toNumber();
+  } catch { return null; }
+}
+
+/** Passo 1: lê a nota e devolve o que o NEXUS entendeu, com a sugestão de produto de cada linha. */
+export async function analisarXml(empresaId: string, xml: string) {
+  const nota = lerNotaEntrada(xml);
+  const [empresa, filiais, fornecedor, jaImportada] = await Promise.all([
+    prisma.empresa.findUnique({ where: { id: empresaId }, select: { cnpj: true } }),
+    prisma.filial.findMany({ where: { empresaId }, select: { id: true, nome: true, cnpj: true } }),
+    acharFornecedor(prisma, empresaId, nota.emitente.documento),
+    prisma.compraNotaFiscal.findFirst({ where: { empresaId, chaveAcesso: nota.chave }, select: { compraId: true, compra: { select: { numero: true } } } }),
+  ]);
+  const vinculos = fornecedor
+    ? await prisma.fornecedorProduto.findMany({ where: { empresaId, fornecedorId: fornecedor.id, codigoFornecedor: { in: nota.itens.map((i) => i.codigo) } }, select: { produtoId: true, codigoFornecedor: true } })
+    : [];
+  const eans = nota.itens.map((i) => i.ean).filter((e): e is string => !!e);
+  const porEan = eans.length ? await prisma.produto.findMany({ where: { empresaId, codigoBarras: { in: eans } }, select: { id: true, codigoBarras: true } }) : [];
+  const ids = [...new Set([...vinculos.map((v) => v.produtoId), ...porEan.map((p) => p.id)])];
+  const produtos = ids.length ? await prisma.produto.findMany({ where: { id: { in: ids }, empresaId }, select: { id: true, nome: true, sku: true, codigoBarras: true, unidade: true, status: true, unidadeBase: { select: { simbolo: true } } } }) : [];
+  const porId = new Map(produtos.map((p) => [p.id, p]));
+
+  const itens = await Promise.all(nota.itens.map(async (i) => {
+    const v = vinculos.find((x) => x.codigoFornecedor === i.codigo);
+    const e = i.ean ? porEan.find((p) => p.codigoBarras === i.ean) : undefined;
+    const produtoId = v?.produtoId ?? e?.id ?? null;
+    const produto = produtoId ? porId.get(produtoId) ?? null : null;
+    return {
+      ...i,
+      sugestao: produto ? {
+        produtoId: produto.id, nome: produto.nome, sku: produto.sku, unidadeEstoque: produto.unidadeBase?.simbolo ?? produto.unidade,
+        motivo: v ? 'Código já usado com este fornecedor' : 'Mesmo código de barras', ativo: produto.status === 'ATIVO',
+        fator: await fatorSugerido(empresaId, produto.id, i.unidade, fornecedor?.id ?? null),
+      } : null,
+    };
+  }));
+
+  const avisos: string[] = [];
+  const docsDaEmpresa = new Set([digitos(empresa?.cnpj), ...filiais.map((f) => digitos(f.cnpj))].filter(Boolean));
+  if (nota.destinatarioDocumento && docsDaEmpresa.size && !docsDaEmpresa.has(nota.destinatarioDocumento)) {
+    avisos.push('Esta nota foi emitida para outro CNPJ (não é o da empresa nem de uma filial). Confira antes de dar entrada.');
+  }
+  if (!nota.autorizada) avisos.push('O arquivo não traz o protocolo de autorização da SEFAZ. Prefira o XML autorizado que o fornecedor envia.');
+  if (fornecedor && !STATUS_QUE_RECEBEM_PEDIDO.includes(fornecedor.status)) avisos.push(`O fornecedor está "${fornecedor.status}". Desbloqueie o cadastro para dar entrada.`);
+  const somaDup = arred2(nota.duplicatas.reduce((s, d) => s + d.valor, 0));
+  if (nota.duplicatas.length && Math.abs(somaDup - nota.totais.total) > 0.05) avisos.push(`As duplicatas somam ${somaDup.toFixed(2)} e a nota ${nota.totais.total.toFixed(2)}. As contas a pagar vão seguir a condição da compra.`);
+
+  return {
+    nota: { chave: nota.chave, numero: nota.numero, serie: nota.serie, dataEmissao: nota.dataEmissao, autorizada: nota.autorizada, totais: nota.totais, duplicatas: nota.duplicatas },
+    fornecedor: fornecedor
+      ? { encontrado: true, id: fornecedor.id, nome: fornecedor.nome, nomeFantasia: fornecedor.nomeFantasia, status: fornecedor.status, documento: nota.emitente.documento }
+      : { encontrado: false, id: null, nome: nota.emitente.nome, nomeFantasia: nota.emitente.fantasia, status: null, documento: nota.emitente.documento },
+    itens,
+    jaImportada: jaImportada ? { compraId: jaImportada.compraId, numero: numeroExibido(jaImportada.compra.numero) } : null,
+    avisos,
+    filiais: filiais.map((f) => ({ id: f.id, nome: f.nome })),
+  };
+}
+
+export interface VinculoLinha { nItem: number; produtoId: string; fator?: number | null }
+
+/** Passo 2: confirma a entrada. Tudo numa transação: ou entra a nota inteira, ou nada. */
+export async function importarXml(p: {
+  empresaId: string; usuarioId: string; xml: string; filialId: string; vinculos: VinculoLinha[];
+  receber: boolean; podeAprovar: boolean; observacoes?: string | null;
+}) {
+  const nota = lerNotaEntrada(p.xml);
+  const filial = await prisma.filial.findFirst({ where: { id: p.filialId, empresaId: p.empresaId }, select: { id: true } });
+  if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
+  if (!nota.emitente.documento) throw new ErroDeNegocio('A nota não traz o CNPJ/CPF do fornecedor.', 400);
+
+  const linhas: Array<{ item: ItemNota; produtoId: string; fator: number; valorUnit: number }> = [];
+  for (const item of nota.itens) {
+    const v = p.vinculos.find((x) => x.nItem === item.nItem);
+    if (!v) throw new ErroDeNegocio(`Escolha o produto do item ${item.nItem} (${item.descricao}).`, 422);
+    const produto = await prisma.produto.findFirst({ where: { id: v.produtoId, empresaId: p.empresaId }, select: { id: true, nome: true } });
+    if (!produto) throw NaoEncontrado(`Produto do item ${item.nItem} não pertence a esta empresa.`);
+    if (!(item.quantidade > 0)) throw new ErroDeNegocio(`Quantidade inválida no item ${item.nItem}.`, 422);
+    const fator = v.fator ?? (await fatorSugerido(p.empresaId, produto.id, item.unidade, null));
+    if (!fator || !(fator > 0)) throw new ErroDeNegocio(`Informe quantas unidades do estoque vêm em 1 ${item.unidade} no item ${item.nItem} (${item.descricao}).`, 422);
+    // Valor unitário a partir do total da linha (evita arredondamento do vUnCom).
+    const valorUnit = item.valorProdutos > 0 ? item.valorProdutos / item.quantidade : item.valorUnit;
+    linhas.push({ item, produtoId: produto.id, fator, valorUnit });
+  }
+
+  const itensCompra = linhas.map((l) => ({
+    produtoId: l.produtoId, quantidade: l.item.quantidade, valorUnit: Number(l.valorUnit.toFixed(6)), unidadeCompra: l.item.unidade,
+    fatorAplicado: l.fator, quantidadeBase: Math.round(l.item.quantidade * l.fator * 1000) / 1000, desconto: l.item.desconto,
+    observacao: `NF ${nota.numero} item ${l.item.nItem}: ${l.item.codigo} — ${l.item.descricao}`.slice(0, 300),
+  }));
+  const { valorProdutos, valorTotal } = calcularTotais(itensCompra, { frete: nota.totais.frete, outrasDespesas: nota.totais.outros });
+  const somaDup = arred2(nota.duplicatas.reduce((s, d) => s + d.valor, 0));
+  const usarDuplicatas = nota.duplicatas.length > 0 && Math.abs(somaDup - valorTotal) <= 0.05;
+  const exigeAprovacao = (await prisma.empresa.findUnique({ where: { id: p.empresaId }, select: { comprasExigeAprovacao: true } }))?.comprasExigeAprovacao ?? false;
+  const aprovada = !exigeAprovacao || p.podeAprovar;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      if (await tx.compraNotaFiscal.findFirst({ where: { empresaId: p.empresaId, chaveAcesso: nota.chave }, select: { id: true } })) {
+        throw Conflito('Esta nota já foi lançada no NEXUS.');
+      }
+      // Fornecedor: usa o cadastro existente (pelo CNPJ) ou cadastra com os dados da nota.
+      let fornecedor = await acharFornecedor(tx, p.empresaId, nota.emitente.documento);
+      let fornecedorNovo = false;
+      if (fornecedor && !STATUS_QUE_RECEBEM_PEDIDO.includes(fornecedor.status)) {
+        throw new ErroDeNegocio(`O fornecedor está "${fornecedor.status}". Desbloqueie o cadastro para dar entrada.`, 422);
+      }
+      if (!fornecedor) {
+        const e = nota.emitente;
+        const criado = await tx.fornecedor.create({
+          data: {
+            empresaId: p.empresaId, codigo: await proximoCodigo(tx, p.empresaId), tipoPessoa: e.tipoPessoa, nome: e.nome, nomeFantasia: e.fantasia, cnpj: e.documento,
+            inscricaoEstadual: e.ie && e.ie !== 'ISENTO' ? e.ie : null, ieIsento: e.ie === 'ISENTO', telefone: e.telefone,
+            cep: e.endereco.cep, logradouro: e.endereco.logradouro, numero: e.endereco.numero, complemento: e.endereco.complemento, bairro: e.endereco.bairro,
+            cidade: e.endereco.cidade, uf: e.endereco.uf, codigoIbge: e.endereco.codigoIbge,
+            status: 'Ativo', categoria: 'Outros', criadoPorId: p.usuarioId, atualizadoPorId: p.usuarioId, origem: 'IMPORTADO',
+            observacoes: `Cadastrado pela importação da NF-e ${nota.numero}.`,
+          },
+          select: { id: true, nome: true, nomeFantasia: true, status: true, cnpj: true, codigo: true },
+        });
+        fornecedor = criado; fornecedorNovo = true;
+      }
+      // Aprende o código do fornecedor → produto (a próxima nota já vem ligada).
+      for (const l of linhas) {
+        await tx.fornecedorProduto.upsert({
+          where: { fornecedorId_produtoId: { fornecedorId: fornecedor.id, produtoId: l.produtoId } },
+          create: { empresaId: p.empresaId, fornecedorId: fornecedor.id, produtoId: l.produtoId, codigoFornecedor: l.item.codigo, descricaoComercial: l.item.descricao.slice(0, 200) },
+          update: { codigoFornecedor: l.item.codigo, descricaoComercial: l.item.descricao.slice(0, 200) },
+        });
+      }
+      const agora = new Date();
+      const compra = await tx.compra.create({
+        data: {
+          empresaId: p.empresaId, filialId: p.filialId, fornecedorId: fornecedor.id, numero: await proximoNumeroCompra(tx, p.empresaId),
+          status: aprovada ? 'APROVADA' : 'AGUARDANDO_APROVACAO', ...(aprovada ? { aprovadoPorId: p.usuarioId, aprovadoEm: agora } : {}),
+          responsavelId: p.usuarioId, dataCompra: nota.dataEmissao ?? agora, valorProdutos, valorTotal, frete: nota.totais.frete, outrasDespesas: nota.totais.outros,
+          parcelas: usarDuplicatas ? nota.duplicatas.length : 1, condPagamento: usarDuplicatas ? null : 'À vista',
+          primeiroVencimento: usarDuplicatas ? nota.duplicatas[0].vencimento : null, formaPagamento: usarDuplicatas ? 'BOLETO' : null,
+          observacoes: [`Entrada pela NF-e ${nota.numero}${nota.serie ? `/${nota.serie}` : ''} (XML do fornecedor).`, p.observacoes].filter(Boolean).join('\n'),
+          criadoPorId: p.usuarioId, atualizadoPorId: p.usuarioId, atualizadoEm: agora, origem: 'IMPORTADO',
+          itens: { create: itensCompra },
+        },
+      });
+      const divergencia = Math.abs(nota.totais.total - valorTotal) > 0.05 ? `Total da nota (${nota.totais.total.toFixed(2)}) diferente do calculado (${valorTotal.toFixed(2)}).` : null;
+      const nf = await tx.compraNotaFiscal.create({
+        data: {
+          empresaId: p.empresaId, compraId: compra.id, numero: nota.numero.slice(0, 20), serie: nota.serie?.slice(0, 5) ?? null, chaveAcesso: nota.chave,
+          dataEmissao: nota.dataEmissao, dataEntrada: agora, valorTotal: nota.totais.total, status: divergencia ? 'DIVERGENTE' : 'CONFERIDA', divergencias: divergencia,
+          observacoes: 'Importada do XML.', usuarioId: p.usuarioId,
+        },
+      });
+
+      let recebida = false;
+      if (p.receber && aprovada) {
+        await confirmarRecebimento(tx, {
+          empresaId: p.empresaId, usuarioId: p.usuarioId, compraId: compra.id, itens: 'TOTAL', idempotencyKey: `xml-nfe:${nota.chave}`,
+          notaFiscalId: nf.id, observacoes: `Entrada pela NF-e ${nota.numero}.`,
+        });
+        recebida = true;
+        // Contas a pagar com as datas e valores exatos das duplicatas da nota.
+        if (usarDuplicatas) {
+          const contas = await tx.financeiro.findMany({ where: { empresaId: p.empresaId, compraId: compra.id, tipo: 'DESPESA' }, orderBy: [{ vencimento: 'asc' }, { createdAt: 'asc' }], select: { id: true } });
+          if (contas.length === nota.duplicatas.length) {
+            for (const [i, c] of contas.entries()) {
+              const d = nota.duplicatas[i];
+              const valor = i === contas.length - 1 ? arred2(valorTotal - nota.duplicatas.slice(0, -1).reduce((s, x) => s + x.valor, 0)) : d.valor;
+              await tx.financeiro.update({
+                where: { id: c.id },
+                data: { vencimento: d.vencimento, valor, descricao: `NF ${nota.numero} — duplicata ${d.numero ?? i + 1} (compra ${numeroExibido(compra.numero)})` },
+              });
+            }
+          }
+        }
+      }
+      return { compraId: compra.id, numero: numeroExibido(compra.numero), fornecedorId: fornecedor.id, fornecedorNovo, notaFiscalId: nf.id, recebida, aprovada, itens: linhas.length, valorTotal };
+    }, { timeout: 60_000 });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw Conflito('Esta nota já foi lançada no NEXUS.');
+    throw e;
+  }
+}

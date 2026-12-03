@@ -8,6 +8,7 @@ import { prisma } from '../src/lib/prisma.js';
 import { pdvRoutes } from '../src/modules/pdv/pdv.routes.js';
 import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 // MÓDULO 10 — Idempotência de SANGRIA e SUPRIMENTO (pendência crítica do M06).
 //
@@ -25,6 +26,7 @@ const FILIAL = 'pdv-audit-test-filial';
 test('M10 idempotência: sangria repetida com a mesma chave NÃO duplica movimentação nem saldo', {
   skip: process.env.RUN_PDV_DB_TEST !== '1',
 }, async () => {
+  await garantirFixturePdv();
   const runId = randomUUID();
   const operadorId = `pdv-m10-${runId}`;
   const operador = await prisma.usuario.create({

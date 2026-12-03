@@ -10,6 +10,7 @@ import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { resumoDoCaixa } from '../src/modules/pdv/pdv.service.js';
 import { hashSenha } from '../src/lib/auth.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 /**
  * C1, C2 e C3 da análise do PDV: alçada de desconto, cancelamento restrito ao
@@ -32,6 +33,7 @@ test('resumo do caixa soma em centavos (sem erro de ponto flutuante)', () => {
 test('PDV: desconto, cancelamento e fechamento com divergência', {
   skip: process.env.RUN_PDV_DB_TEST !== '1',
 }, async () => {
+  await garantirFixturePdv();
   const empresaId = 'pdv-audit-test-empresa';
   const operador = await prisma.usuario.findUnique({ where: { id: 'pdv-audit-test-operador' } });
   assert.ok(operador, 'O fixture isolado do operador precisa existir.');

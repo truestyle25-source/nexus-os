@@ -7,6 +7,7 @@ import { avaliarStatusFiscal } from './fiscal.status.js';
 import { cancelarDocumento, consultarDocumento, emitirNfceDaVenda, emitirNfeDaVenda, provedorFiscalDaEmpresa } from './nfce.service.js';
 import { filialDoUsuario, exigirFilialPermitida, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
+import { emitirCartaCorrecao, inutilizarNumeracao, lacunasNumeracao, listarPendencias, pacoteDoMes, reprocessarPendencias } from './fiscal-atencao.service.js';
 
 export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
   app.get(
@@ -162,6 +163,70 @@ export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
     await docDaEmpresa(req, id);
     await consultarDocumento(user.empresaId, id, user.id);
     return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id }, select: camposPublicos });
+  });
+
+  /* ---------------- Plano de melhoria, Fase 1 (fiscal) ---------------- */
+
+  // 1.2 Notas que precisam de atenção (rejeitadas, sem resposta, pendentes, contingência, vendas sem nota).
+  app.get('/fiscal/pendencias', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    return listarPendencias(user.empresaId, await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS));
+  });
+
+  app.post('/fiscal/pendencias/tentar-de-novo', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'criar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { ids } = z.object({ ids: z.array(z.string().regex(/^[a-z0-9]{20,40}$/)).max(50).optional() }).parse(req.body ?? {});
+    return reprocessarPendencias(user.empresaId, await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), user.id, ids);
+  });
+
+  // 1.3 Inutilização de numeração.
+  app.get('/fiscal/inutilizacoes', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const [registros, lacunas] = await Promise.all([
+      prisma.fiscalInutilizacao.findMany({ where: { empresaId: user.empresaId }, orderBy: { createdAt: 'desc' }, take: 100 }),
+      lacunasNumeracao(user.empresaId),
+    ]);
+    return { registros, lacunas };
+  });
+
+  app.post('/fiscal/inutilizacoes', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'cancelar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const d = z.object({
+      modelo: z.enum(['NFCE', 'NFE']), serie: z.string().trim().max(3),
+      numeroInicial: z.coerce.number().int().positive(), numeroFinal: z.coerce.number().int().positive(),
+      justificativa: z.string().max(255), filialId: z.string().max(40).optional(),
+    }).parse(req.body ?? {});
+    const limite = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
+    if (limite && d.filialId && d.filialId !== limite) exigirFilialPermitida(limite, d.filialId);
+    return inutilizarNumeracao(user.empresaId, user.id, { ...d, filialId: limite ?? d.filialId ?? null });
+  });
+
+  // 1.4 Carta de correção (NF-e).
+  app.get('/fiscal/documentos/:id/cartas-correcao', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { id } = IdDoc.parse(req.params);
+    await docDaEmpresa(req, id);
+    return prisma.fiscalCartaCorrecao.findMany({ where: { empresaId: user.empresaId, documentoId: id }, orderBy: { createdAt: 'desc' } });
+  });
+
+  app.post('/fiscal/documentos/:id/carta-correcao', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'criar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { id } = IdDoc.parse(req.params);
+    const { correcao } = z.object({ correcao: z.string().max(1000) }).parse(req.body ?? {});
+    await docDaEmpresa(req, id);
+    return emitirCartaCorrecao(user.empresaId, id, correcao, user.id);
+  });
+
+  // 1.8 Enviar o mês ao contador: .zip com os XMLs e o resumo.
+  app.get('/fiscal/contador/:mes', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest, reply) => {
+    const user = (req as any).user;
+    const { mes } = z.object({ mes: z.string().regex(/^\d{4}-\d{2}$/) }).parse(req.params);
+    const pacote = await pacoteDoMes(user.empresaId, mes, await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS));
+    reply.header('Content-Type', 'application/zip');
+    reply.header('Content-Disposition', `attachment; filename="${pacote.nome}"`);
+    reply.header('X-Notas', String(pacote.notas));
+    reply.header('X-Arquivos-Faltando', String(pacote.faltando));
+    return reply.send(pacote.buffer);
   });
 
   app.post('/fiscal/documentos/:id/cancelar', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'cancelar')] }, async (req: FastifyRequest) => {

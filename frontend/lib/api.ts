@@ -305,10 +305,27 @@ export async function login(
     },
   );
 
+  // Login em duas etapas: sem sessão ainda, vem um desafio para o código do aplicativo.
+  if (data?.precisaDoisFatores && data?.desafio) {
+    return data;
+  }
+
   if (!data?.token) {
     throw new Error('Resposta de login inválida.');
   }
 
+  return data;
+}
+
+/** Passo 2 do login em duas etapas: o código do aplicativo (ou um código de recuperação). */
+export async function loginDoisFatores(desafio: string, codigo: string) {
+  const data = await request<any>('/auth/login/dois-fatores', {
+    method: 'POST',
+    body: JSON.stringify({ desafio, codigo }),
+  });
+  if (!data?.token) {
+    throw new Error('Resposta de login inválida.');
+  }
   return data;
 }
 
@@ -529,6 +546,7 @@ export async function createAdminUser(input: {
 
 export const api = {
   login,
+  loginDoisFatores,
   registerCompany,
   logout,
 

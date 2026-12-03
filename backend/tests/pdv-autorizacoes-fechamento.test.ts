@@ -10,6 +10,7 @@ import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { hashSenha } from '../src/lib/auth.js';
 import { dataOperacionalDate } from '../src/lib/fuso.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 /**
  * 1) sangria com autorização (uso único) e dados do comprovante;
@@ -20,6 +21,7 @@ import { dataOperacionalDate } from '../src/lib/fuso.js';
 test('PDV: autorizações do supervisor, itens cancelados e relatório de fechamento', {
   skip: process.env.RUN_PDV_DB_TEST !== '1',
 }, async () => {
+  await garantirFixturePdv();
   const empresaId = 'pdv-audit-test-empresa';
   const operador = await prisma.usuario.findUnique({ where: { id: 'pdv-audit-test-operador' } });
   assert.ok(operador);

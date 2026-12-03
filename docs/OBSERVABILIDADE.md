@@ -79,3 +79,21 @@ decisão sua. Com a DSN em mãos, a integração é pequena: o logger e os `erro
   `/fiscal`, `/fluxo`, `/fornecedores` e `/rh`. As páginas formatam datas durante a renderização, com o servidor
   em UTC e o navegador em Brasília. Não quebram a tela, porque o React refaz no cliente. A correção é página a
   página: formatar a data só depois de montar o componente.
+
+## Alerta automático de erro (plano de melhoria, Fase 0.3)
+
+Erro de verdade vira aviso para o dono, sem o usuário precisar ligar:
+
+| O que acontece | Origem no aviso |
+|---|---|
+| Requisição que termina em HTTP 500 | Erro no servidor (com a rota e o código de referência que o usuário vê) |
+| Tarefa diária que falhou | Tarefa automática falhou |
+| Tela do frontend que quebrou (`/telemetria/erro-frontend`) | Erro em uma tela |
+
+Configuração no Render (Environment), todas opcionais:
+
+- `ALERTA_ERRO_EMAIL`: e-mail(s) separados por vírgula. Precisa do `RESEND_API_KEY` já usado pelo sistema.
+- `ALERTA_ERRO_WEBHOOK_URL`: URL HTTPS pública (webhook do Discord, Slack ou Google Chat). Recebe `{ text, content, titulo }`.
+- `ALERTA_ERRO_ENVIAR_TESTE=1`: manda um aviso de teste quando o servidor sobe. Apague depois de conferir.
+
+Anti-spam: o mesmo erro avisa uma vez por hora (o próximo aviso conta quantas vezes ele repetiu), e há um teto de 20 avisos por hora por origem (5 para erros de tela, que vêm de uma rota pública). Tokens, senhas, chaves e URLs com senha são apagados do texto antes do envio. Código: `backend/src/lib/alerta-erro.ts`.

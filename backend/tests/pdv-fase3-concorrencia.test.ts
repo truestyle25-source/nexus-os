@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma.js';
 import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 // FASE 3 PDV PRO — 10 caixas simultâneos disputando a última unidade.
 // Segue o padrão do teste FASE 2: fixtures próprias (produto + estoque +
@@ -15,6 +16,7 @@ import { registerAuthentication } from '../src/middlewares/auth.js';
 test('PDV PRO FASE 3: 10 caixas simultâneos, 1 vence e 9 são rejeitados sem estoque negativo', {
   skip: process.env.RUN_PDV_DB_TEST !== '1',
 }, async () => {
+  await garantirFixturePdv();
   const tokenSecret = process.env.JWT_SECRET || 'secret';
 
   const usuarios = await prisma.usuario.findMany({
@@ -79,7 +81,7 @@ test('PDV PRO FASE 3: 10 caixas simultâneos, 1 vence e 9 são rejeitados sem es
 
     vendaIdVencedora = sucessos[0].json().venda.id;
     const estoqueFinal = await prisma.estoque.findUniqueOrThrow({ where: { filialId_produtoId: { filialId: filial.id, produtoId } } });
-    assert.equal(estoqueFinal.quantidade, 0, 'Estoque final deve ser 0, nunca negativo.');
+    assert.equal(Number(estoqueFinal.quantidade), 0, 'Estoque final deve ser 0, nunca negativo.');
 
     const vendasDoProduto = await prisma.venda.count({ where: { empresaId: usuario.empresaId, itens: { some: { produtoId } } } });
     assert.equal(vendasDoProduto, 1, 'Deve existir exatamente 1 venda persistida.');

@@ -5,9 +5,11 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { permissoesDoCargo } from '../src/lib/permissoes-catalogo.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 /** Operador vê só o próprio ponto e as próprias metas; supervisor vê a equipe; Financeiro / RH vê tudo. */
 test('Ponto e Metas: só o próprio / da equipe', { skip: process.env.RUN_PDV_DB_TEST !== '1' }, async () => {
+  await garantirFixturePdv();
   const { prisma } = await import('../src/lib/prisma.js');
   const { rhRoutes } = await import('../src/modules/rh/rh.routes.js');
   const { gestaoRoutes } = await import('../src/modules/gestao/gestao.routes.js') as any;

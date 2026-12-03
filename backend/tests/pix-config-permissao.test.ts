@@ -5,9 +5,11 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { permissoesDoCargo } from '../src/lib/permissoes-catalogo.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 /** Operador e Supervisor NÃO alteram nem veem o PIX da empresa; Gestor altera; Financeiro / RH só vê. */
 test('PIX da empresa: só o Gestor altera', { skip: process.env.RUN_PDV_DB_TEST !== '1' }, async () => {
+  await garantirFixturePdv();
   const { prisma } = await import('../src/lib/prisma.js');
   const { pixRoutes } = await import('../src/modules/payments/pix.routes.js');
   const { pdvRoutes } = await import('../src/modules/pdv/pdv.routes.js');

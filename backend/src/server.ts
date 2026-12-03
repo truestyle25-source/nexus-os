@@ -57,6 +57,7 @@ import { relatoriosRoutes } from './modules/relatorios/relatorios.routes.js';
 import { fornecedoresRoutes } from './modules/fornecedores/fornecedores.routes.js';
 import { fornecedorFichaRoutes } from './modules/fornecedores/fornecedor-ficha.routes.js';
 import { compraFichaRoutes } from './modules/compras/compra-ficha.routes.js';
+import { compraXmlRoutes } from './modules/compras/compra-xml.routes.js';
 import { produtoFichaRoutes } from './modules/produtos/produto-ficha.routes.js';
 import { produtoFotoRoutes } from './modules/produtos/produto-foto.routes.js';
 import { consumidorAuthRoutes } from './modules/clube/consumidor-auth.routes.js';
@@ -83,6 +84,7 @@ import { nexusAiRoutes } from './modules/nexus-ai/gateway.routes.js';
 import { iniciarMonitorNexusAI, pararMonitorNexusAI } from './modules/nexus-ai/eventos/agendador.js';
 import { iniciarAgendadorDeAutomacoes, pararAgendadorDeAutomacoes } from './modules/ia/automacoes-agendador.js';
 import { registrarExportacaoSeFor } from './modules/nexus-ai/eventos/exportacoes.js';
+import { alertarErro, alertaErroConfigurado } from './lib/alerta-erro.js';
 
 dotenv.config();
 
@@ -183,6 +185,8 @@ app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: Fastif
     request.log.warn({ rota, evento: 'funcionalidade_nao_configurada', mensagem: error.message?.slice(0, 300) }, 'funcionalidade não configurada');
   } else {
     request.log.error({ err: error, rota, evento: 'erro_interno' }, 'erro interno não tratado');
+    // Fase 0.3: avisa o dono (e-mail/webhook), com o mesmo código de referência que o usuário vê.
+    alertarErro({ origem: 'api', onde: `${request.method} ${rota}`, referencia: request.id, erro: error, empresaId: (request.user as { empresaId?: string } | undefined)?.empresaId });
   }
   for (const [nome, valor] of Object.entries(resposta.headers ?? {})) reply.header(nome, valor);
   // `referencia` = id da requisição: o usuário pode informá-lo e o erro é achado no log.
@@ -225,6 +229,7 @@ const esquemaErroFrontend = z.object({
 app.post('/telemetria/erro-frontend', { preHandler: limiteTelemetria, bodyLimit: 16 * 1024 }, async (request, reply) => {
   const dados = esquemaErroFrontend.parse(request.body);
   request.log.warn({ evento: 'erro_frontend', ...dados, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 200) }, 'erro no frontend');
+  alertarErro({ origem: 'frontend', onde: dados.pagina, referencia: dados.digest, erro: { nome: 'Erro de tela', mensagem: dados.mensagem, pilha: dados.pilha } });
   return reply.status(204).send();
 });
 
@@ -275,6 +280,7 @@ await app.register(relatoriosRoutes);
 await app.register(fornecedoresRoutes);
 await app.register(fornecedorFichaRoutes);
 await app.register(compraFichaRoutes);
+await app.register(compraXmlRoutes);
 // Ficha completa do produto (cadastro ERP por abas).
 await app.register(produtoFichaRoutes);
 // Foto do produto (NEXUS CLUB, F-Foto): envio para o armazenamento privado.
@@ -301,6 +307,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // P13: avisa (uma vez) quando o IP do cliente pode ser forjado.
   const avisoProxy = process.env.NODE_ENV === 'production' ? avisoConfiguracaoProxy() : null;
   if (avisoProxy) app.log.warn({ evento: 'config_proxy_ausente' }, avisoProxy);
+  // Para conferir se o aviso chega: ALERTA_ERRO_ENVIAR_TESTE=1 manda um aviso de teste ao subir.
+  if (process.env.ALERTA_ERRO_ENVIAR_TESTE === '1') {
+    if (alertaErroConfigurado()) alertarErro({ origem: 'teste', onde: 'início do servidor', erro: { nome: 'Teste', mensagem: 'Se você recebeu isto, o alerta de erro do NEXUS está funcionando. Pode remover ALERTA_ERRO_ENVIAR_TESTE.' } });
+    else app.log.warn({ evento: 'alerta_erro_sem_destino' }, 'ALERTA_ERRO_ENVIAR_TESTE=1, mas ALERTA_ERRO_EMAIL e ALERTA_ERRO_WEBHOOK_URL estão vazios');
+  }
   // Agendadores rodam fora de requisições: escopo de sistema explícito. Os
   // timers criados aqui herdam este contexto (AsyncLocalStorage).
   void comoSistema('agendador:snapshot-estoque', () => iniciarAgendadorDeSnapshot());

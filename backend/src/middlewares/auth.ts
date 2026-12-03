@@ -86,6 +86,11 @@ export const registerAuthentication = fp(async (app: any) => {
     if (request.user?.tipo === 'CONSUMIDOR' || request.user?.aud === 'nexus-club') {
       return reply.status(401).send({ message: 'Não autenticado' })
     }
+    // Qualquer token com `tipo` (autorização do supervisor, desafio do login em duas
+    // etapas…) é de uso específico e nunca vale como sessão.
+    if (request.user?.tipo) {
+      return reply.status(401).send({ message: 'Não autenticado' })
+    }
 
     // Validacao aprimorada do identificado do usuario a partir do JWT.
     // O payload do JWT e DECLARADO com `id: string` (src/types/fastify.d.ts),

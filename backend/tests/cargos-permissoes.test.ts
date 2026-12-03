@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { permissoesDoCargo, todasPermissoes } from '../src/lib/permissoes-catalogo.js';
+import { garantirFixturePdv } from './helpers/fixture-pdv.js';
 
 const tem = (cargo: Parameters<typeof permissoesDoCargo>[0], chave: string) =>
   permissoesDoCargo(cargo).some((p) => `${p.modulo}:${p.acao}` === chave);
@@ -26,6 +27,7 @@ test('cargos: tabela aprovada', () => {
 });
 
 test('cargos: criar operador pelo cargo e ele é barrado no RH', { skip: process.env.RUN_PDV_DB_TEST !== '1' }, async () => {
+  await garantirFixturePdv();
   const { prisma } = await import('../src/lib/prisma.js');
   const { usuariosRoutes } = await import('../src/modules/usuarios/usuarios.routes.js');
   const { rhRoutes } = await import('../src/modules/rh/rh.routes.js') as any;

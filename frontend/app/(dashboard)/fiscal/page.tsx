@@ -64,6 +64,7 @@ import {
 } from 'lucide-react';
 import { formatBRL } from '@/lib/format';
 import { api } from '@/lib/api';
+import PainelAtencaoFiscal from '@/components/fiscal/PainelAtencaoFiscal';
 
 /* =============================================================================
    1. TIPOS
@@ -941,6 +942,7 @@ function DrawerDocumento({
   onBaixar,
   onConsultarNfe,
   onCancelarNfe,
+  onCartaCorrecao,
 }: {
   doc: Documento;
   onClose: () => void;
@@ -950,6 +952,8 @@ function DrawerDocumento({
   /** Fase 4 · plano 3: nota real da Focus NFe (consultar/reenviar e cancelar). */
   onConsultarNfe?: (doc: ItemNfe) => void;
   onCancelarNfe?: (doc: ItemNfe) => void;
+  /** Plano 1.4: carta de correção (só NF-e autorizada). */
+  onCartaCorrecao?: (doc: ItemNfe) => void;
 }) {
   const cab = cabecalhoDoc(doc);
   const id = identificador(doc);
@@ -1126,6 +1130,16 @@ function DrawerDocumento({
             >
               <XCircle className="h-3.5 w-3.5" />
               Cancelar nota
+            </button>
+          )}
+          {doc.kind === 'nfe' && onCartaCorrecao && doc.status === 'Emitida' && doc.tipo === 'NF-e' && (
+            <button
+              type="button"
+              onClick={() => onCartaCorrecao(doc)}
+              className="flex h-9 items-center gap-2 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-4 text-[12px] text-[var(--nx-ink-2)] transition-all hover:bg-[var(--nx-surface-3)]"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Carta de correção
             </button>
           )}
         </footer>
@@ -1483,6 +1497,17 @@ export default function FiscalPage() {
       setToast(e?.response?.data?.error || 'Não foi possível cancelar a nota.');
     }
   }, [atualizarNota]);
+
+  const cartaCorrecao = useCallback(async (doc: ItemNfe) => {
+    const correcao = window.prompt('O que corrigir na NF-e? (15 a 1000 letras). A carta de correção NÃO pode mudar valores, quantidades, impostos, CNPJ/CPF ou data. Ex.: "Endereço de entrega correto: Rua X, 10".');
+    if (!correcao) return;
+    try {
+      const { data } = await api.post<{ status: string; sequencia: number | null; mensagem: string | null }>(`/fiscal/documentos/${doc.id}/carta-correcao`, { correcao });
+      setToast(data.status === 'AUTORIZADO' ? `Carta de correção nº ${data.sequencia ?? ''} registrada na SEFAZ.` : `Carta de correção recusada: ${data.mensagem ?? data.status}`);
+    } catch (e: any) {
+      setToast(e?.response?.data?.error || 'Não foi possível enviar a carta de correção.');
+    }
+  }, []);
 
   const [drawerDoc, setDrawerDoc] = useState<Documento | null>(null);
   const [printNfe, setPrintNfe] = useState<ItemNfe | null>(null);
@@ -1919,6 +1944,11 @@ export default function FiscalPage() {
         </nav>
 
 
+        {/* Plano de melhoria, Fase 1: notas com problema, mês do contador e inutilização */}
+        {integracaoConectada && aba === 'nfe' && (
+          <PainelAtencaoFiscal onAviso={showToast} onMudou={() => void carregarNotas()} />
+        )}
+
         {/* 5. Card de conteúdo */}
         <section className="overflow-hidden rounded-[24px] border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-[var(--nx-shadow-pop)]">
           <div className="flex min-h-14 flex-col gap-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
@@ -2078,7 +2108,7 @@ export default function FiscalPage() {
           onCopiar={copiar}
           onImprimir={imprimirVia}
           onBaixar={baixar}
-          {...(integracaoConectada ? { onConsultarNfe: consultarNfe, onCancelarNfe: cancelarNfe } : {})}
+          {...(integracaoConectada ? { onConsultarNfe: consultarNfe, onCancelarNfe: cancelarNfe, onCartaCorrecao: cartaCorrecao } : {})}
         />
       )}
       {printNfe && (
