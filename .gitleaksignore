@@ -9,3 +9,5 @@
 # Falso positivo (30/11/2026): segredo JWT inventado no teste P6 (avaria no recebimento), ja trocado por
 # valor gerado na hora no commit seguinte. Ignora SO esta ocorrencia; nao e segredo real.
 b47986e6f44f3b94d1598fdd8a5dc8c3bfbf00bc:backend/tests/p6-avaria-recebimento.test.ts:generic-api-key:38
+# JWT falso (exemplo inventado) no teste do alerta de erro — não é credencial.
+7a356e435606ab5a1316bc8116d45196b90c2edb:backend/tests/alerta-erro.test.ts:jwt:7

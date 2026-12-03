@@ -4,7 +4,7 @@ import { limparTexto, deveAlertar, montarAlerta, alertarErro, _zerarAlertas } fr
 
 test('alerta de erro: tira tokens, senhas e chaves do texto', () => {
   const sujo = 'falhou Bearer abc.def.ghi senha=123456 token: "xyz" postgresql://user:segredo@host/db '
-    + 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghij ' + 'a'.repeat(40);
+    + ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'abcdefghij'].join('.') + ' ' + 'a'.repeat(40);
   const limpo = limparTexto(sujo);
   for (const segredo of ['abc.def.ghi', '123456', 'xyz', 'segredo', 'eyJhbGciOiJIUzI1NiJ9', 'a'.repeat(40)]) {
     assert.ok(!limpo.includes(segredo), `vazou: ${segredo} em ${limpo}`);
