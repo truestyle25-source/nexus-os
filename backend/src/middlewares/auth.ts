@@ -1,6 +1,8 @@
 ﻿import fp from 'fastify-plugin'
 import { prisma } from '../lib/prisma.js'
 import { abrirContextoRequisicao, comoSistema, definirTenantDaRequisicao } from '../lib/tenant-context.js'
+import { acessoDaEmpresa, bloqueioLigado } from '../modules/assinatura/acesso.service.js'
+import { requisicaoPermitida } from '../modules/assinatura/planos.js'
 
 /**
  * Valida o identificador do usuário extraído do JWT.
@@ -143,6 +145,15 @@ export const registerAuthentication = fp(async (app: any) => {
       })
       if (revogado) {
         return reply.status(401).send({ message: 'Sessão encerrada. Entre novamente.' })
+      }
+    }
+
+    // Etapa B (SaaS): bloqueio gradual por falta de pagamento. Só com ASSINATURA_BLOQUEIO=1.
+    // Pagar, sair, exportar dados (LGPD) e a tela de assinatura continuam sempre abertos.
+    if (bloqueioLigado()) {
+      const acesso = await acessoDaEmpresa(usuarioValidado.empresaId)
+      if (!requisicaoPermitida(acesso.nivel, request.method, request.url)) {
+        return reply.status(402).send({ error: acesso.motivo, codigo: 'ASSINATURA_' + acesso.nivel })
       }
     }
   })

@@ -86,6 +86,12 @@ model Empresa {
   // pertence uma marcação: às 23h30 em São Paulo a batida é do dia 27, e o
   // mesmo instante em UTC seria do dia 28. Ausente => `America/Sao_Paulo`.
   fusoHorario                String?                    @default("America/Sao_Paulo")
+  // Plano SaaS (S3): MERCADO | ROUPAS | ALIMENTACAO | OUTRO. Escolhido no cadastro; decide
+  // os módulos sugeridos e o passo a passo do primeiro acesso. Ausente = empresa antiga (tudo ligado).
+  ramo                       String?
+  // Primeiro acesso guiado: passos concluídos (ids) e quando o guia foi encerrado.
+  guiaPassosConcluidos       String[]                   @default([])
+  guiaEncerradoEm            DateTime?
   status                     StatusGeral                @default(ATIVO)
   createdAt                  DateTime                   @default(now())
   updatedAt                  DateTime                   @updatedAt
@@ -2236,6 +2242,18 @@ model Assinatura {
   proximaCobranca DateTime?
   valorMensal     Decimal          @default(19.90) @db.Decimal(10, 2)
   checkoutUrl     String?
+  // SaaS S1: plano contratado (ESSENCIAL | COMPLETO | REDE). Ausente = plano antigo (tudo ligado).
+  plano                String?
+  // Empresa que nunca é bloqueada por cobrança (a do dono da plataforma, parceiros, cortesias).
+  isenta               Boolean   @default(false)
+  // Cobrança recorrente no Asaas da PLATAFORMA (não o Asaas da empresa cliente).
+  cobrancaProvedor     String?
+  cobrancaClienteId    String?
+  cobrancaAssinaturaId String?
+  cobrancaForma        String?
+  // Primeiro vencimento em aberto: base do bloqueio gradual (carência → só leitura → bloqueio).
+  atrasadaDesde        DateTime?
+  canceladaEm          DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   pagamentos      Pagamento[]
@@ -2257,11 +2275,14 @@ model Pagamento {
   orderNsu     String?
   externalId   String?
   pagoEm       DateTime?
+  vencimento   DateTime?
+  linkPagamento String?
   origem       Origem          @default(INTEGRACAO)
   createdAt    DateTime        @default(now())
 
   @@index([assinaturaId, status])
   @@index([orderNsu])
+  @@index([externalId])
 }
 
 // ===== Relatórios gerados pela IA (Seção 33 + IA NEXUS) =====

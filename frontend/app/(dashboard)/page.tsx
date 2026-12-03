@@ -28,6 +28,7 @@ import {
   type SerieTotais,
 } from '@/lib/dashboard';
 import ModuleHeader from '@/components/ModuleHeader';
+import PrimeirosPassos from '@/components/assinatura/PrimeirosPassos';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 import {
   Badge,
@@ -516,6 +517,8 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
         title={traduzir('dash_titulo', 'Dashboard')}
         subtitle={traduzir('dash_subtitulo', 'Visão geral da empresa — todos os números vêm dos endpoints reais do sistema.')}
       />
+
+      <PrimeirosPassos />
 
       {/* ── Barra de período ─────────────────────────────────────────────── */}
       <Panel className="mb-5">

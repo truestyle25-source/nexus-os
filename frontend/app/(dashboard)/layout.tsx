@@ -133,6 +133,28 @@ export default function DashboardLayout({
       .catch(() => { /* sem resposta: mostra o menu inteiro; o servidor continua barrando */ });
     return () => { vivo = false; };
   }, []);
+  // Etapa B (SaaS): situação da assinatura (faixa de aviso) e módulos do plano.
+  // `modulos` null = sem restrição (empresas antigas e quem não escolheu plano).
+  const [assin, setAssin] = useState<{ nivel: string; motivo: string; modulos: string[] | null } | null>(null);
+  const [adminPlataforma, setAdminPlataforma] = useState(false);
+  useEffect(() => {
+    if (!getToken()) return;
+    let vivo = true;
+    api.get<{ acesso: { nivel: string; motivo: string }; modulos: string[] | null }>('/assinatura/acesso')
+      .then(({ data }) => { if (vivo && data?.acesso) setAssin({ nivel: data.acesso.nivel, motivo: data.acesso.motivo, modulos: data.modulos ?? null }); })
+      .catch(() => {});
+    api.get<{ ok: boolean }>('/plataforma/acesso')
+      .then(({ data }) => { if (vivo) setAdminPlataforma(Boolean(data?.ok)); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+  const SEMPRE_VISIVEIS = ['/', '/assinatura', '/configuracoes'];
+  const visivelNoPlano = (href: string) => {
+    if (href === '/plataforma') return adminPlataforma;
+    if (SEMPRE_VISIVEIS.includes(href) || !assin?.modulos) return true;
+    return assin.modulos.includes(href.replace(/^\//, ''));
+  };
+  const mostrar = (href: string) => podeAcessar(href, permissoes) && visivelNoPlano(href);
   const semAcesso = !!pathname && !podeAcessar(pathname, permissoes);
   const [notificacoes, setNotificacoes] = useState<Array<{ id: string; lida?: boolean; titulo?: string }>>([]);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -404,14 +426,14 @@ export default function DashboardLayout({
 
         {/* Navegação */}
         <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto nx-scroll">
-          {grupos.filter((g) => g.itens.some((i) => podeAcessar(i.href, permissoes))).map((g) => (
+          {grupos.filter((g) => g.itens.some((i) => mostrar(i.href))).map((g) => (
             <div key={g.titulo}>
               {!sidebarCollapsed && (
                 <p className="px-3 mb-1.5 text-[10px] tracking-[0.14em] text-[var(--nx-ink-3)] font-semibold uppercase">
                   {tGrupo(g.titulo)}
                 </p>
               )}
-              <div className="space-y-0.5">{g.itens.filter((i) => podeAcessar(i.href, permissoes)).map(renderLink)}</div>
+              <div className="space-y-0.5">{g.itens.filter((i) => mostrar(i.href)).map(renderLink)}</div>
             </div>
           ))}
         </nav>
@@ -617,6 +639,17 @@ export default function DashboardLayout({
         </header>
 
         <main className="flex-1 overflow-auto bg-[var(--nx-canvas)]">
+          {assin && assin.nivel !== 'LIVRE' && assin.motivo && (
+            <div
+              role="status"
+              className={`mx-4 mt-3 md:mx-8 rounded-[12px] border px-4 py-2.5 text-[13px] flex flex-wrap items-center justify-between gap-2 ${assin.nivel === 'AVISO' ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-red-500/30 bg-red-500/10 text-red-200'}`}
+            >
+              <span>{assin.motivo}</span>
+              {pathname !== '/assinatura' && (
+                <Link href="/assinatura" className="font-semibold underline underline-offset-2">Ver assinatura</Link>
+              )}
+            </div>
+          )}
           {semAcesso ? (
             <div className="nx-card" style={{ maxWidth: 520, margin: '48px auto', padding: 28, textAlign: 'center' }}>
               <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>Sem acesso a esta área</h2>

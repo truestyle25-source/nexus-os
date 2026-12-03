@@ -64,7 +64,9 @@ cnpj: '',
 nomeResponsavel: '',
 email: '',
 senha: '',
-confirmarSenha: ''
+confirmarSenha: '',
+// Etapa B (SaaS): o ramo liga as categorias e o passo a passo certos no primeiro acesso.
+ramo: ''
 });
 
 const handleLogin = async (e: React.FormEvent) => {
@@ -609,6 +611,31 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
                   required
                   className="w-full h-[48px] bg-transparent text-white text-[14px] placeholder:text-[#4A4A6A] outline-none pr-4"
                 />
+              </div>
+            </div>
+
+            <div className="mb-4">
+              <label className="block text-[11px] font-semibold tracking-[0.14em] text-[#8B8BA7] mb-2.5 uppercase">
+                Tipo de negócio
+              </label>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tipo de negócio">
+                {[
+                  { id: 'MERCADO', nome: 'Mercado / padaria' },
+                  { id: 'ROUPAS', nome: 'Roupas / calçados' },
+                  { id: 'ALIMENTACAO', nome: 'Restaurante / lanchonete' },
+                  { id: 'OUTRO', nome: 'Outro' },
+                ].map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={form.ramo === r.id}
+                    onClick={() => setForm({ ...form, ramo: r.id })}
+                    className={`h-[44px] rounded-[14px] border text-[12.5px] font-medium transition-all ${form.ramo === r.id ? 'border-[#7C3AED] bg-[#7C3AED]/15 text-white' : 'border-[#2A2A3E] bg-[#12121F] text-[#8B8BA7] hover:border-[#3A3A55]'}`}
+                  >
+                    {r.nome}
+                  </button>
+                ))}
               </div>
             </div>
 

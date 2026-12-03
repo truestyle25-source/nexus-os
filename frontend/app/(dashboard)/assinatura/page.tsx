@@ -10,6 +10,7 @@ import {
 } from '@/components/ui';
 import { formatBRL, formatDate } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
+import PlanosContratar, { type PlanoInfo, type PagamentoInfo } from '@/components/assinatura/PlanosContratar';
 
 /**
  * Assinatura — dados REAIS do endpoint existente (GET /assinatura).
@@ -24,7 +25,18 @@ interface Assinatura {
   trialFim?: string | null;
   proximaCobranca?: string | null;
   checkoutUrl?: string | null;
+  plano?: string | null;
+  cobrancaForma?: string | null;
+  cobrancaAutomatica?: boolean;
+  temCobrancaRecorrente?: boolean;
+  acesso?: { nivel: string; motivo: string };
+  planos?: PlanoInfo[];
+  pagamentos?: PagamentoInfo[];
 }
+
+const ROTULO_STATUS: Record<string, string> = {
+  TRIAL: 'Teste grátis', ATIVA: 'Em dia', ATRASADA: 'Em atraso', EXPIRADA: 'Teste encerrado', CANCELADA: 'Cancelada',
+};
 
 const RECURSOS = [
   'Usuários ilimitados',
@@ -50,6 +62,7 @@ export default function AssinaturaPage() {
   const [abrindoCheckout, setAbrindoCheckout] = useState(false);
   const [erroCheckout, setErroCheckout] = useState<string | null>(null);
 
+  const [versao, setVersao] = useState(0);
   useEffect(() => {
     api
       .get<Assinatura>('/assinatura')
@@ -60,7 +73,7 @@ export default function AssinaturaPage() {
         else setErro(msg || 'Não foi possível carregar a assinatura.');
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [versao]);
 
   /**
    * Abre a cobrança. Não inventa URL: chama o backend e só navega se ele
@@ -137,7 +150,7 @@ export default function AssinaturaPage() {
                 <div className="flex justify-between items-center">
                   <span className="opacity-70">{traduzir('status', "Status")}</span>
                   <span className="px-2 py-0.5 rounded-full bg-white text-[#7C3AED] text-[11px] font-bold">
-                    {assinatura.status}
+                    {ROTULO_STATUS[assinatura.status] ?? assinatura.status}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -184,7 +197,8 @@ export default function AssinaturaPage() {
             </SectionTitle>
             <div className="mt-4 space-y-2">
               {[
-                { k: 'Status', v: assinatura.status },
+                { k: 'Status', v: ROTULO_STATUS[assinatura.status] ?? assinatura.status },
+                { k: 'Plano', v: assinatura.planos?.find((p) => p.id === assinatura.plano)?.nome ?? 'Plano inicial' },
                 {
                   k: 'Valor mensal',
                   v: formatBRL(Number(assinatura.valorMensal ?? 0)),
@@ -221,6 +235,7 @@ export default function AssinaturaPage() {
                 devolve o endereço da cobrança configurado no servidor. Se não
                 houver cobrança configurada, o backend responde 503 e a tela
                 mostra a verdade, em vez de simular sucesso. */}
+            {!assinatura.cobrancaAutomatica && (
             <div className="mt-4 border-t border-white/[0.06] pt-4">
               <button
                 type="button"
@@ -253,6 +268,7 @@ export default function AssinaturaPage() {
                 </p>
               )}
             </div>
+            )}
             <p className="mt-4 text-[11px] text-white/25 leading-relaxed">
               A confirmação de pagamento é feita pela integração oficial de
               cobrança — o acesso nunca é liberado por clique manual.
@@ -261,14 +277,17 @@ export default function AssinaturaPage() {
         </div>
       )}
 
-      <Panel>
-        <SectionTitle>Planos • Start • Pro • Enterprise</SectionTitle>
-        <EmptyState
-          className="mt-4"
-          title="Comparativo de planos em preparação"
-          description="A comparação detalhada entre planos (recursos e limites) será publicada junto com a integração de cobrança."
+      {assinatura && (
+        <PlanosContratar
+          planos={assinatura.planos ?? []}
+          planoAtual={assinatura.plano}
+          formaAtual={assinatura.cobrancaForma}
+          cobrancaAutomatica={Boolean(assinatura.cobrancaAutomatica)}
+          temCobranca={Boolean(assinatura.temCobrancaRecorrente)}
+          pagamentos={assinatura.pagamentos ?? []}
+          aoMudar={() => setVersao((v) => v + 1)}
         />
-      </Panel>
+      )}
     </main>
   );
 }

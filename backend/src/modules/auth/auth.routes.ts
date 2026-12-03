@@ -15,6 +15,8 @@ import { diagnosticoCadeiaIp, ipDoCliente } from '../../lib/client-ip.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { comoSistema, definirSistemaDaRequisicao } from '../../lib/tenant-context.js';
 import { doisFatoresRoutes, emitirDesafio } from './dois-fatores.js';
+import { PLANOS, RAMOS, precoDoPlano } from '../assinatura/planos.js';
+import { criarCategoriasDoRamo } from '../assinatura/guia.js';
 
 // Tempo de validade de um token de recuperação de senha (Seção 5).
 const VALIDADE_TOKEN_RECUPERACAO_MS = 60 * 60 * 1000; // 1 hora
@@ -45,6 +47,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       nome: z.string().min(2),
       email: z.string().email(),
       senha: z.string().min(8),
+      // Etapa B (SaaS): ramo e plano escolhidos no cadastro. Opcionais para não quebrar quem já integra.
+      ramo: z.enum(RAMOS).optional(),
+      plano: z.enum(PLANOS).optional(),
     });
     const d = schema.parse(req.body);
     const email = d.email.toLowerCase().trim();
@@ -82,9 +87,11 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
           endereco: d.endereco,
           cidade: d.cidade,
           estado: d.estado,
+          ramo: d.ramo,
           origem,
         },
       });
+      if (d.ramo) await criarCategoriasDoRamo(tx, empresa.id, d.ramo);
       const filial = await tx.filial.create({
         data: { empresaId: empresa.id, nome: d.nomeEmpresa, cnpj, cidade: d.cidade, estado: d.estado, origem },
       });
@@ -104,7 +111,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
           status: 'TRIAL',
           trialInicio: agora,
           trialFim,
-          valorMensal: Number(process.env.SUBSCRIPTION_PRICE || 19.9),
+          plano: d.plano,
+          valorMensal: d.plano ? precoDoPlano(d.plano) : Number(process.env.SUBSCRIPTION_PRICE || 19.9),
           checkoutUrl: process.env.INFINITEPAY_CHECKOUT_URL,
         },
       });

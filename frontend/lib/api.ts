@@ -354,6 +354,8 @@ export async function registerCompany(input: any) {
         senha:
           input.password ??
           input.senha,
+
+        ramo: input.ramo || undefined,
       }),
     },
   );
