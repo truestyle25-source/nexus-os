@@ -677,6 +677,10 @@ model SessaoInventario {
   concluidoPor   Usuario?               @relation("SessaoInventarioConclusor", fields: [concluidoPorId], references: [id])
   concluidoEm    DateTime?
   observacoes    String?
+  /// Grupos de produto escolhidos na abertura (contagem parcial). Vazio =
+  /// a filial inteira. `grupoNomes` é a cópia legível, como na contagem.
+  grupoIds       String[]               @default([])
+  grupoNomes     String[]               @default([])
   createdAt      DateTime               @default(now())
   updatedAt      DateTime               @updatedAt
 
@@ -704,6 +708,9 @@ model ContagemInventario {
   produtoNome       String
   unidade           String?
   local             String?
+  /// Grupo do produto (categoria de nível 0) copiado na abertura. NULL =
+  /// produto sem categoria.
+  grupo             String?
   /// Saldo do sistema NO MOMENTO DA ABERTURA. Congelado, nunca recalculado.
   quantidadeSistema Decimal   @db.Decimal(14, 3)
   /// NULL enquanto ninguém contou. É o que distingue "não contado" de

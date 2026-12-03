@@ -67,7 +67,9 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
               estoqueMaximo: true,
               validade: true,
               ...(podeVerCusto ? { custo: true, precoVenda: true } : { custo: false, precoVenda: false }),
-              categoria: { select: { id: true, nome: true } },
+              // Pais até o grupo (nível 0): a tela agrupa e filtra por grupo,
+              // e o produto aponta para o subgrupo mais específico.
+              categoria: { select: { id: true, nome: true, categoriaPai: { select: { id: true, nome: true, categoriaPai: { select: { id: true, nome: true, categoriaPai: { select: { id: true, nome: true } } } } } } } },
               fornecedor: { select: { id: true, nome: true } },
             },
           },

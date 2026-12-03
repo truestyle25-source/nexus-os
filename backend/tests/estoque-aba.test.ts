@@ -258,6 +258,38 @@ async function main() {
     ok('a folha aparece no historico', hist.json().sessoes.some((s: any) => s.id === sessao.id));
     const semItens = await req('POST', '/estoque/inventarios', { nome: 'Sem itens', filialId: filialB.id, cegas: true });
     ok('filial sem nenhum item em estoque -> recusada', semItens.statusCode >= 400, `status=${semItens.statusCode}`);
+
+    console.log('\n5b. Inventario por grupo de produto');
+    const gBeb = await prisma.categoria.create({ data: { empresaId: empresa.id, nome: 'Bebidas', nivel: 0 } });
+    const gRef = await prisma.categoria.create({ data: { empresaId: empresa.id, nome: 'Refrigerantes', nivel: 1, categoriaPaiId: gBeb.id } });
+    const gLim = await prisma.categoria.create({ data: { empresaId: empresa.id, nome: 'Limpeza', nivel: 0 } });
+    for (const [nome, categoriaId] of [['Refri', gRef.id], ['Detergente', gLim.id]] as const) {
+      const p = await prisma.produto.create({ data: {
+        empresaId: empresa.id, nome, sku: `${nome}-${SUFIXO}`, custo: 1, precoVenda: 2, unidade: 'UN', status: 'ATIVO', origem: 'MANUAL', categoriaId,
+      } });
+      await prisma.estoque.create({ data: { empresaId: empresa.id, filialId: filial2.id, produtoId: p.id, quantidade: 7, valorTotal: 7 } });
+    }
+    const grupos = (await req('GET', `/estoque/inventarios/grupos?filialId=${filial2.id}`)).json().grupos;
+    ok('GET /grupos lista o grupo raiz com o item do subgrupo',
+      grupos.some((g: any) => g.id === gBeb.id && g.itens === 1), JSON.stringify(grupos));
+    ok('GET /grupos lista "Sem grupo" para produto sem categoria',
+      grupos.some((g: any) => g.id === 'SEM_GRUPO' && g.itens === 1), JSON.stringify(grupos));
+    const soBebidas = await req('POST', '/estoque/inventarios', { nome: 'Bebidas', filialId: filial2.id, grupoIds: [gBeb.id] });
+    ok('abrir folha so de Bebidas -> 200', soBebidas.statusCode === 200, soBebidas.body.slice(0, 200));
+    const sb = soBebidas.json().sessao;
+    ok('a folha de Bebidas so tem o item do grupo (subgrupo incluso)',
+      sb.contagens.length === 1 && sb.contagens[0].produtoNome === 'Refri' && sb.contagens[0].grupo === 'Bebidas',
+      JSON.stringify(sb.contagens.map((c: any) => [c.produtoNome, c.grupo])));
+    ok('a folha guarda o nome do grupo', JSON.stringify(sb.grupoNomes) === '["Bebidas"]', JSON.stringify(sb.grupoNomes));
+    const soLimpeza = await req('POST', '/estoque/inventarios', { nome: 'Limpeza', filialId: filial2.id, grupoIds: [gLim.id] });
+    ok('outro grupo na MESMA filial pode ser contado ao mesmo tempo', soLimpeza.statusCode === 200, soLimpeza.body.slice(0, 200));
+    const repetida = await req('POST', '/estoque/inventarios', { nome: 'Refri', filialId: filial2.id, grupoIds: [gRef.id] });
+    ok('subgrupo de um grupo em contagem -> recusado', repetida.statusCode === 422, `status=${repetida.statusCode}`);
+    const inteira = await req('POST', '/estoque/inventarios', { nome: 'Tudo', filialId: filial2.id });
+    ok('filial inteira com grupo em contagem -> recusada', inteira.statusCode === 422, `status=${inteira.statusCode}`);
+    const alheio = await req('POST', '/estoque/inventarios', { nome: 'Grupo fantasma', filialId: filial2.id, grupoIds: ['nao-existe'] });
+    ok('grupo inexistente -> recusado', alheio.statusCode === 422, `status=${alheio.statusCode} ${alheio.body.slice(0, 160)}`);
+    for (const s2 of [sb, soLimpeza.json().sessao]) await req('POST', `/estoque/inventarios/${s2.id}/fechar`, { status: 'CANCELADA' });
     console.log('\n6. Isolamento multi-tenant e permissoes');
     const listaB = await req('GET', '/estoque', undefined, H2);
     ok('empresa B responde 200', listaB.statusCode === 200);
@@ -302,6 +334,8 @@ async function main() {
     await prisma.estoqueSnapshotDiario.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.estoque.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.produto.deleteMany({ where: { empresaId: { in: todas } } });
+    await prisma.categoria.deleteMany({ where: { empresaId: { in: todas }, categoriaPaiId: { not: null } } });
+    await prisma.categoria.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.permissao.deleteMany({ where: { usuarioId: { in: ids } } });
     await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
     await prisma.filial.deleteMany({ where: { empresaId: { in: todas } } });

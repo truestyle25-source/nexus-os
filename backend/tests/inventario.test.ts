@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   aceitaContagem, podeMudarStatus, classificarDivergencia,
   resumirSessao, validarContagem, validarAbertura,
+  expandirGrupos, grupoRaiz,
 } from '../src/modules/rh/inventario.js';
 
 /**
@@ -131,12 +132,12 @@ test('validarContagem: inteiro valido passa', () => {
 
 // ═══ ABERTURA ════════════════════════════════════════════════════════════
 test('abertura: nome e filial sao obrigatorios', () => {
-  const r = validarAbertura({ nome: 'a', filialId: '', itensNaFilial: 10, sessoesAbertasNaFilial: 0 });
+  const r = validarAbertura({ nome: 'a', filialId: '', itensNaFilial: 10, itensEmOutraContagem: 0 });
   assert.equal(r.length, 2);
 });
 
 test('abertura: filial sem estoque nao abre folha', () => {
-  const r = validarAbertura({ nome: 'Inventario', filialId: 'f1', itensNaFilial: 0, sessoesAbertasNaFilial: 0 });
+  const r = validarAbertura({ nome: 'Inventario', filialId: 'f1', itensNaFilial: 0, itensEmOutraContagem: 0 });
   assert.equal(r.length, 1);
   assert.match(r[0], /nenhum item/i);
 });
@@ -144,12 +145,52 @@ test('abertura: filial sem estoque nao abre folha', () => {
 test('abertura: uma sessao aberta por filial, e para retomar a existente', () => {
   // Duas folhas abertas na mesma filial seriam duas medicoes incompativeis do
   // mesmo deposito — e o estoque congelado ficaria congelado duas vezes.
-  const r = validarAbertura({ nome: 'Inventario', filialId: 'f1', itensNaFilial: 10, sessoesAbertasNaFilial: 1 });
+  const r = validarAbertura({ nome: 'Inventario', filialId: 'f1', itensNaFilial: 10, itensEmOutraContagem: 10 });
   assert.equal(r.length, 1);
   assert.match(r[0], /retome/i);
 });
 
 test('abertura: sessao fechada nao bloqueia a proxima', () => {
-  const r = validarAbertura({ nome: 'Inventario', filialId: 'f1', itensNaFilial: 10, sessoesAbertasNaFilial: 0 });
+  const r = validarAbertura({ nome: 'Inventario', filialId: 'f1', itensNaFilial: 10, itensEmOutraContagem: 0 });
   assert.deepEqual(r, []);
+});
+
+// ═══ INVENTÁRIO POR GRUPO ════════════════════════════════════════════════
+const ARVORE = [
+  { id: 'beb', nome: 'Bebidas', categoriaPaiId: null },
+  { id: 'ref', nome: 'Refrigerantes', categoriaPaiId: 'beb' },
+  { id: 'cola', nome: 'Colas', categoriaPaiId: 'ref' },
+  { id: 'lim', nome: 'Limpeza', categoriaPaiId: null },
+];
+
+test('grupo: escolher o grupo traz todos os subgrupos', () => {
+  assert.deepEqual([...expandirGrupos(ARVORE, ['beb'])].sort(), ['beb', 'cola', 'ref']);
+  assert.deepEqual([...expandirGrupos(ARVORE, ['lim'])], ['lim']);
+});
+
+test('grupo: id de outra empresa ou inexistente e ignorado', () => {
+  assert.equal(expandirGrupos(ARVORE, ['xyz']).size, 0);
+});
+
+test('grupo: a raiz de um subgrupo e o grupo', () => {
+  assert.equal(grupoRaiz(ARVORE, 'cola')?.nome, 'Bebidas');
+  assert.equal(grupoRaiz(ARVORE, 'lim')?.nome, 'Limpeza');
+  assert.equal(grupoRaiz(ARVORE, null), null);
+});
+
+test('grupo: cadastro com ciclo nao trava', () => {
+  const ciclo = [{ id: 'a', nome: 'A', categoriaPaiId: 'b' }, { id: 'b', nome: 'B', categoriaPaiId: 'a' }];
+  assert.ok(grupoRaiz(ciclo, 'a'));
+  assert.deepEqual([...expandirGrupos(ciclo, ['a'])].sort(), ['a', 'b']);
+});
+
+test('abertura por grupo: item ja em outra folha aberta e recusado com o motivo', () => {
+  const r = validarAbertura({ nome: 'Bebidas', filialId: 'f1', itensNaFilial: 5, itensEmOutraContagem: 2, porGrupo: true });
+  assert.equal(r.length, 1);
+  assert.match(r[0], /outra contagem aberta/i);
+});
+
+test('abertura por grupo: grupo sem item na filial explica o motivo', () => {
+  const r = validarAbertura({ nome: 'Bebidas', filialId: 'f1', itensNaFilial: 0, itensEmOutraContagem: 0, porGrupo: true });
+  assert.match(r[0], /grupos escolhidos/i);
 });

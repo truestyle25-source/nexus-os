@@ -7,10 +7,11 @@ import { ErroDeNegocio } from '../../lib/erros.js';
 import {
   aceitaContagem, podeMudarStatus, classificarDivergencia,
   resumirSessao, validarContagem, validarAbertura,
+  expandirGrupos, grupoRaiz, SEM_GRUPO, type CategoriaArvore,
 } from './inventario.js';
 
 /**
- * ROTAS � SESS�O DE INVENT�RIO (Ciclo 6)
+ * ROTAS — SESSÃO DE INVENTÁRIO (Ciclo 6)
  * ========================================
  *
  * O QUE ESTAS ROTAS FAZEM
@@ -19,39 +20,53 @@ import {
  * 2. guardam a contagem item a item, com QUEM e QUANDO;
  * 3. permitem retomar uma folha aberta em outro dia;
  * 4. fecham a folha, recusando se sobrar item sem contar;
- * 5. listam o hist�rico, com autor e data de cada uma.
+ * 5. listam o histórico, com autor e data de cada uma.
  *
- * O QUE ELAS N�O FAZEM � E POR QU�
+ * O QUE ELAS NÃO FAZEM — E POR QUÊ
  * ---------------------------------
- * N�o aplicam a diferen�a no estoque. Um invent�rio acha desvio; corrigir o
- * saldo � decis�o da empresa, e ela passa por um movimento de invent�rio no
- * bot�o de a��es, com motivo e auditoria. Se a rota ajustasse o estoque sozinha,
- * fechar a folha viraria um ajuste em massa sem que ningu�m tivesse olhado a
- * diferen�a.
+ * Não aplicam a diferença no estoque. Um inventário acha desvio; corrigir o
+ * saldo é decisão da empresa, e ela passa por um movimento de inventário no
+ * botão de ações, com motivo e auditoria. Se a rota ajustasse o estoque sozinha,
+ * fechar a folha viraria um ajuste em massa sem que ninguém tivesse olhado a
+ * diferença.
  *
  * MULTI-TENANT
  * ------------
  * `empresaDoRequisicao(req)` na primeira linha e `empresaId` em toda consulta.
  *
- * PERMISS�O
+ * PERMISSÃO
  * ---------
  * Ler: `estoque:visualizar`. Abrir e contar: `estoque:criar`. Fechar ou
- * cancelar: `estoque:administrar` � encerrar uma folha muda o hist�rico e n�o
- * � a mesma coisa que preench�-la.
+ * cancelar: `estoque:administrar` — encerrar uma folha muda o histórico e não
+ * é a mesma coisa que preenchê-la.
  */
 
 function empresaDoRequisicao(req: FastifyRequest): string {
   const empresaId = (req as any).user?.empresaId;
-  if (!empresaId) throw new ErroDeNegocio('Empresa n�o identificada.', 401);
+  if (!empresaId) throw new ErroDeNegocio('Empresa não identificada.', 401);
   return empresaId;
 }
 
 const criarSchema = z.object({
-  nome: z.string().min(2, 'D� um nome � contagem.').max(160),
+  nome: z.string().min(2, 'Dê um nome à contagem.').max(160),
   filialId: z.string().min(1, 'Escolha a filial.'),
   cegas: z.boolean().default(true),
   observacoes: z.string().max(2000).optional().nullable(),
+  /**
+   * Contagem parcial: só os produtos destes grupos (e dos subgrupos deles).
+   * Vazio ou ausente = a filial inteira, como antes. `SEM_GRUPO` pega os
+   * produtos sem categoria.
+   */
+  grupoIds: z.array(z.string().min(1)).max(200).optional().default([]),
 });
+
+/** Categorias da empresa, para descer e subir a árvore de grupos. */
+async function categoriasDaEmpresa(empresaId: string): Promise<CategoriaArvore[]> {
+  return prisma.categoria.findMany({
+    where: { empresaId },
+    select: { id: true, nome: true, categoriaPaiId: true },
+  });
+}
 
 const contarSchema = z.object({
   contagens: z.array(z.object({
@@ -66,7 +81,7 @@ const fecharSchema = z.object({
   observacoes: z.string().max(2000).optional().nullable(),
 });
 
-/** Carrega a sess�o com a folha, sempre filtrada pela empresa do token. */
+/** Carrega a sessão com a folha, sempre filtrada pela empresa do token. */
 async function carregarSessao(empresaId: string, id: string) {
   return prisma.sessaoInventario.findFirst({
     where: { id, empresaId },
@@ -105,6 +120,7 @@ function paraSessaoDTO(s: any) {
     contadoPor: c.contadoPor?.nome ?? null,
     contadoEm: c.contadoEm ? c.contadoEm.toISOString() : null,
     observacoes: c.observacoes,
+    grupo: c.grupo ?? null,
     divergencia: classificarDivergencia(quantidadesNumericas(c).quantidadeSistema, quantidadesNumericas(c).quantidadeContada),
   }));
   return {
@@ -118,6 +134,8 @@ function paraSessaoDTO(s: any) {
     concluidoPor: s.concluidoPor?.nome ?? null,
     concluidoEm: s.concluidoEm ? s.concluidoEm.toISOString() : null,
     observacoes: s.observacoes,
+    grupoIds: s.grupoIds ?? [],
+    grupoNomes: s.grupoNomes ?? [],
     contagens,
     resumo: resumirSessao((s.contagens ?? []).map(quantidadesNumericas)),
   };
@@ -134,7 +152,7 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
     preHandler: [(app as any).authenticate, await permissaoMiddleware('estoque', 'administrar')],
   };
 
-  /** GET /estoque/inventarios � hist�rico, com as abertas em destaque. */
+  /** GET /estoque/inventarios — histórico, com as abertas em destaque. */
   app.get('/estoque/inventarios', leitura, async (req: any) => {
     const empresaId = empresaDoRequisicao(req);
     const sessoes = await prisma.sessaoInventario.findMany({
@@ -160,6 +178,7 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
         concluidoPor: s.concluidoPor?.nome ?? null,
         concluidoEm: s.concluidoEm ? s.concluidoEm.toISOString() : null,
         observacoes: s.observacoes,
+        grupoNomes: s.grupoNomes ?? [],
         resumo: resumirSessao((s.contagens ?? []).map(quantidadesNumericas)),
       })),
       abertas: sessoes.filter((s: any) => s.status === 'ABERTA').length,
@@ -167,13 +186,47 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /**
-   * POST /estoque/inventarios � abre a folha.
+   * POST /estoque/inventarios — abre a folha.
    *
-   * O saldo � lido e gravado CONGELADO em `quantidadeSistema`. � o que permite
-   * retomar a contagem amanh�: a folha carrega o n�mero daquele dia, e a
-   * diverg�ncia continua significando a mesma coisa mesmo que o estoque mude
+   * O saldo é lido e gravado CONGELADO em `quantidadeSistema`. É o que permite
+   * retomar a contagem amanhã: a folha carrega o número daquele dia, e a
+   * divergência continua significando a mesma coisa mesmo que o estoque mude
    * no meio do caminho.
    */
+  /**
+   * GET /estoque/inventarios/grupos?filialId= - os grupos que a tela oferece
+   * na abertura, com quantos itens cada um tem na filial e quantos já estão
+   * em uma contagem aberta (esses não entram numa folha nova).
+   */
+  app.get('/estoque/inventarios/grupos', leitura, async (req: any) => {
+    const empresaId = empresaDoRequisicao(req);
+    const filialId = String(req.query?.filialId ?? '');
+    if (!filialId) return { grupos: [] };
+    const filial = await prisma.filial.findFirst({ where: { id: filialId, empresaId }, select: { id: true } });
+    if (!filial) throw new ErroDeNegocio('Filial nao encontrada nesta empresa.', 404);
+    const categorias = await categoriasDaEmpresa(empresaId);
+    const estoques = await prisma.estoque.findMany({
+      where: { empresaId, filialId },
+      select: { id: true, produto: { select: { categoriaId: true } } },
+    });
+    const emAberto = new Set((await prisma.contagemInventario.findMany({
+      where: { empresaId, sessao: { filialId, status: 'ABERTA' } },
+      select: { estoqueId: true },
+    })).map((c) => c.estoqueId));
+    const porGrupo = new Map<string, { id: string; nome: string; itens: number; emContagem: number }>();
+    for (const e of estoques) {
+      const raiz = grupoRaiz(categorias, e.produto.categoriaId);
+      const id = raiz?.id ?? SEM_GRUPO;
+      const g = porGrupo.get(id) ?? { id, nome: raiz?.nome ?? 'Sem grupo', itens: 0, emContagem: 0 };
+      g.itens++;
+      if (emAberto.has(e.id)) g.emContagem++;
+      porGrupo.set(id, g);
+    }
+    const grupos = [...porGrupo.values()].sort((a, b) =>
+      a.id === SEM_GRUPO ? 1 : b.id === SEM_GRUPO ? -1 : a.nome.localeCompare(b.nome, 'pt-BR'));
+    return { grupos };
+  });
+
   app.post('/estoque/inventarios', escrita, async (req: any) => {
     const empresaId = empresaDoRequisicao(req);
     const b = criarSchema.parse(req.body ?? {});
@@ -182,18 +235,36 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
       where: { id: b.filialId, empresaId },
       select: { id: true, nome: true },
     });
-    if (!filial) throw new ErroDeNegocio('Filial n�o encontrada nesta empresa.', 404);
+    if (!filial) throw new ErroDeNegocio('Filial não encontrada nesta empresa.', 404);
 
-    const estoques = await prisma.estoque.findMany({
+    const categorias = await categoriasDaEmpresa(empresaId);
+    const porGrupo = b.grupoIds.length > 0;
+    const semGrupo = b.grupoIds.includes(SEM_GRUPO);
+    const escolhidas = expandirGrupos(categorias, b.grupoIds.filter((id) => id !== SEM_GRUPO));
+    if (porGrupo && escolhidas.size === 0 && !semGrupo) {
+      throw new ErroDeNegocio('Nenhum dos grupos escolhidos existe nesta empresa.', 422);
+    }
+    const estoquesFilial = await prisma.estoque.findMany({
       where: { empresaId, filialId: filial.id },
-      include: { produto: { select: { id: true, nome: true, unidade: true } } },
+      include: { produto: { select: { id: true, nome: true, unidade: true, categoriaId: true } } },
       orderBy: { produto: { nome: 'asc' } },
     });
-    const abertas = await prisma.sessaoInventario.count({
-      where: { empresaId, filialId: filial.id, status: 'ABERTA' },
+    const estoques = porGrupo
+      ? estoquesFilial.filter((e) => e.produto.categoriaId
+        ? escolhidas.has(e.produto.categoriaId)
+        : semGrupo)
+      : estoquesFilial;
+    // A trava é por ITEM: o mesmo item em duas folhas abertas teria o saldo
+    // congelado duas vezes. Grupos diferentes podem ser contados juntos.
+    const itensEmOutraContagem = estoques.length === 0 ? 0 : await prisma.contagemInventario.count({
+      where: {
+        empresaId,
+        estoqueId: { in: estoques.map((e) => e.id) },
+        sessao: { filialId: filial.id, status: 'ABERTA' },
+      },
     });
     const erros = validarAbertura({
-      nome: b.nome, filialId: b.filialId, itensNaFilial: estoques.length, sessoesAbertasNaFilial: abertas,
+      nome: b.nome, filialId: b.filialId, itensNaFilial: estoques.length, itensEmOutraContagem, porGrupo,
     });
     if (erros.length > 0) throw new ErroDeNegocio(erros[0], 422);
 
@@ -204,10 +275,14 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
           empresaId, nome: b.nome.trim(), filialId: filial.id,
           cegas: b.cegas, criadoPorId: req.user.id, criadoEm: agora,
           observacoes: b.observacoes ?? null,
+          grupoIds: porGrupo ? b.grupoIds : [],
+          grupoNomes: porGrupo
+            ? b.grupoIds.map((id) => id === SEM_GRUPO ? 'Sem grupo' : categorias.find((c) => c.id === id)?.nome).filter((n): n is string => !!n)
+            : [],
         },
       });
-      // createMany e n�o um create por item: a folha de um dep�sito grande
-      // passa de mil linhas, e abrir transa��o por linha � lent�ssimo.
+      // createMany e não um create por item: a folha de um depósito grande
+      // passa de mil linhas, e abrir transação por linha é lentíssimo.
       if (estoques.length > 0) {
         await tx.contagemInventario.createMany({
           data: estoques.map((e) => ({
@@ -218,6 +293,7 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
             produtoNome: e.produto.nome,
             unidade: e.produto.unidade ?? null,
             local: e.local ?? null,
+            grupo: grupoRaiz(categorias, e.produto.categoriaId)?.nome ?? null,
             quantidadeSistema: e.quantidade,
           })),
         });
@@ -227,9 +303,9 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
 
     await registrarAuditoria({
       usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: 'SessaoInventario', entidadeId: sessao.id,
-      valorNovo: { nome: sessao.nome, filial: filial.nome, cegas: sessao.cegas, itens: estoques.length },
+      valorNovo: { nome: sessao.nome, filial: filial.nome, cegas: sessao.cegas, itens: estoques.length, grupos: sessao.grupoNomes },
       origem: 'MANUAL', ip: req.ip,
-      contexto: `Inventario "${sessao.nome}" aberto em ${filial.nome} com ${estoques.length} item(ns)${sessao.cegas ? ' em visao cega' : ''}.`,
+      contexto: `Inventario "${sessao.nome}" aberto em ${filial.nome} com ${estoques.length} item(ns)${sessao.grupoNomes.length ? ` dos grupos ${sessao.grupoNomes.join(', ')}` : ''}${sessao.cegas ? ' em visao cega' : ''}.`,
     });
 
     const completa = await carregarSessao(empresaId, sessao.id);
