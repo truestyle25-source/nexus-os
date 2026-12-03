@@ -1,0 +1,175 @@
+/**
+ * Plano por ramo, etapa B (SaaS) — planos, módulos por plano e bloqueio gradual.
+ *
+ * Tudo aqui é função pura (sem banco), para ser testado sem servidor.
+ *
+ * PREÇOS: valores iniciais sugeridos; o dono da plataforma troca pelo ambiente
+ * (PLANO_ESSENCIAL_PRECO, PLANO_COMPLETO_PRECO, PLANO_REDE_PRECO) sem mexer no código.
+ */
+
+export const RAMOS = ['MERCADO', 'ROUPAS', 'ALIMENTACAO', 'OUTRO'] as const;
+export type Ramo = (typeof RAMOS)[number];
+export const NOME_RAMO: Record<Ramo, string> = {
+  MERCADO: 'Mercado, mercearia ou padaria',
+  ROUPAS: 'Loja de roupas ou calçados',
+  ALIMENTACAO: 'Restaurante, lanchonete ou delivery',
+  OUTRO: 'Outro tipo de loja',
+};
+
+export const PLANOS = ['ESSENCIAL', 'COMPLETO', 'REDE'] as const;
+export type Plano = (typeof PLANOS)[number];
+
+/**
+ * Módulos = os endereços do menu (sem a barra). Dashboard, Assinatura, Plataforma e
+ * Configurações ficam sempre visíveis e não entram nesta lista.
+ */
+const MODULOS_ESSENCIAL = [
+  'pdv', 'vendas', 'produtos', 'estoque', 'gondola', 'moda', 'compras', 'fornecedores', 'clientes',
+  'financeiro', 'fluxo', 'dre', 'fiscal', 'relatorios', 'importacao', 'alertas',
+] as const;
+const MODULOS_COMPLETO = [
+  ...MODULOS_ESSENCIAL, 'mesas', 'cozinha', 'ia', 'metas', 'indicadores', 'central-integracoes', 'rh', 'ponto', 'radar-organizacional',
+] as const;
+
+export interface DefinicaoPlano {
+  id: Plano;
+  nome: string;
+  resumo: string;
+  precoPadrao: number;
+  limiteFiliais: number | null;
+  limiteUsuarios: number | null;
+  modulos: readonly string[];
+  destaques: string[];
+}
+
+export const CATALOGO_PLANOS: Record<Plano, DefinicaoPlano> = {
+  ESSENCIAL: {
+    id: 'ESSENCIAL', nome: 'Essencial', resumo: 'Uma loja: caixa, estoque, compras, financeiro e notas fiscais.',
+    precoPadrao: 149.9, limiteFiliais: 1, limiteUsuarios: 5, modulos: MODULOS_ESSENCIAL,
+    destaques: ['PDV que vende sem internet', 'NFC-e e NF-e', 'Estoque e compras (com XML do fornecedor)', 'Financeiro e DRE'],
+  },
+  COMPLETO: {
+    id: 'COMPLETO', nome: 'Completo', resumo: 'Tudo do Essencial + Clube de fidelidade, IA, metas, RH e integrações.',
+    precoPadrao: 249.9, limiteFiliais: 2, limiteUsuarios: 15, modulos: MODULOS_COMPLETO,
+    destaques: ['NEXUS CLUB com loja e entrega', 'IA NEXUS', 'Metas, RH e ponto', 'Mercado Livre, Shopee e WooCommerce'],
+  },
+  REDE: {
+    id: 'REDE', nome: 'Rede', resumo: 'Tudo do Completo para redes com várias lojas.',
+    precoPadrao: 449.9, limiteFiliais: null, limiteUsuarios: null, modulos: MODULOS_COMPLETO,
+    destaques: ['Lojas e usuários sem limite', 'Transferência entre filiais', 'Relatórios consolidados', 'Atendimento prioritário'],
+  },
+};
+
+export function precoDoPlano(plano: Plano, env: NodeJS.ProcessEnv = process.env): number {
+  const v = Number(String(env[`PLANO_${plano}_PRECO`] ?? '').replace(',', '.'));
+  return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : CATALOGO_PLANOS[plano].precoPadrao;
+}
+
+export function catalogoPublico(env: NodeJS.ProcessEnv = process.env) {
+  return PLANOS.map((p) => ({ ...CATALOGO_PLANOS[p], preco: precoDoPlano(p, env) }));
+}
+
+export function ehPlano(v: unknown): v is Plano {
+  return typeof v === 'string' && (PLANOS as readonly string[]).includes(v);
+}
+export function ehRamo(v: unknown): v is Ramo {
+  return typeof v === 'string' && (RAMOS as readonly string[]).includes(v);
+}
+
+/** Telas próprias de um ramo: só aparecem para empresas desse ramo (ou sem ramo escolhido). */
+export const MODULOS_DO_RAMO: Record<string, Ramo[]> = {
+  gondola: ['MERCADO', 'ALIMENTACAO', 'OUTRO'],
+  mesas: ['ALIMENTACAO'],
+  cozinha: ['ALIMENTACAO'],
+  moda: ['ROUPAS'],
+};
+
+/**
+ * Módulos visíveis. Empresa sem plano e sem ramo (as que já existiam) vê tudo: nenhuma
+ * empresa antiga perde tela por causa desta mudança. `null` = sem restrição.
+ * Mesas e cozinha entram no Essencial para quem é do ramo alimentação (é o básico dele).
+ */
+export function modulosDoPlano(plano: string | null | undefined, ramo?: string | null): string[] | null {
+  if (!ehPlano(plano) && !ehRamo(ramo)) return null;
+  const base = ehPlano(plano)
+    ? [...CATALOGO_PLANOS[plano].modulos, ...(ramo === 'ALIMENTACAO' ? ['mesas', 'cozinha'] : [])]
+    : [...MODULOS_COMPLETO];
+  return [...new Set(base)].filter((m) => !MODULOS_DO_RAMO[m] || !ehRamo(ramo) || MODULOS_DO_RAMO[m].includes(ramo));
+}
+
+// ---------------------------------------------------------------------------
+// Bloqueio gradual
+// ---------------------------------------------------------------------------
+
+export type NivelAcesso = 'LIVRE' | 'AVISO' | 'SOMENTE_LEITURA' | 'BLOQUEADO';
+
+export interface EstadoAssinatura {
+  status: string;
+  trialFim: Date | string;
+  atrasadaDesde?: Date | string | null;
+  isenta?: boolean | null;
+}
+
+const DIA = 86_400_000;
+/** Decisão do dono (03/12/2026): bloqueia depois de 3 dias de atraso, avisando antes. */
+export const CARENCIA_DIAS = 3;
+
+export interface Acesso {
+  nivel: NivelAcesso;
+  motivo: string;
+  diasAtraso: number;
+  diasRestantesTeste: number | null;
+}
+
+/**
+ * Regra (explicada ao cliente na tela Assinatura):
+ *  - teste grátis no prazo ou assinatura em dia → LIVRE (AVISO nos 3 últimos dias do teste);
+ *  - pagamento atrasado até 3 dias → AVISO (tudo funciona, com faixa dizendo que está
+ *    atrasado e em que dia será bloqueado);
+ *  - atrasado há mais de 3 dias → BLOQUEADO (só assinatura, suporte e exportação LGPD);
+ *  - teste vencido ou assinatura cancelada → SOMENTE_LEITURA (consulta e exporta, não vende).
+ */
+export function nivelDeAcesso(a: EstadoAssinatura, agora: Date = new Date()): Acesso {
+  const base = { diasAtraso: 0, diasRestantesTeste: null as number | null };
+  if (a.isenta) return { ...base, nivel: 'LIVRE', motivo: 'Empresa isenta de cobrança.' };
+  const trialFim = new Date(a.trialFim);
+  switch (a.status) {
+    case 'ATIVA':
+      return { ...base, nivel: 'LIVRE', motivo: 'Assinatura em dia.' };
+    case 'TRIAL': {
+      const restante = trialFim.getTime() - agora.getTime();
+      if (restante < 0) return { ...base, nivel: 'SOMENTE_LEITURA', motivo: 'O teste grátis terminou. Escolha um plano para continuar vendendo.' };
+      const dias = Math.ceil(restante / DIA);
+      return { ...base, diasRestantesTeste: dias, nivel: dias <= 3 ? 'AVISO' : 'LIVRE', motivo: `Teste grátis: ${dias} dia(s) restante(s).` };
+    }
+    case 'ATRASADA': {
+      const desde = a.atrasadaDesde ? new Date(a.atrasadaDesde) : agora;
+      const dias = Math.max(0, Math.floor((agora.getTime() - desde.getTime()) / DIA));
+      if (dias <= CARENCIA_DIAS) {
+        const falta = CARENCIA_DIAS - dias + 1;
+        const quando = new Date(desde.getTime() + (CARENCIA_DIAS + 1) * DIA).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+        return { ...base, diasAtraso: dias, nivel: 'AVISO', motivo: `Pagamento em atraso${dias ? ` há ${dias} dia(s)` : ''}. Pague até ${quando} para não ter o acesso bloqueado (faltam ${falta} dia(s)).` };
+      }
+      return { ...base, diasAtraso: dias, nivel: 'BLOQUEADO', motivo: `Pagamento em atraso há ${dias} dia(s). Acesso bloqueado até o pagamento.` };
+    }
+    case 'EXPIRADA':
+      return { ...base, nivel: 'SOMENTE_LEITURA', motivo: 'O teste grátis terminou. Escolha um plano para continuar vendendo.' };
+    case 'CANCELADA':
+      return { ...base, nivel: 'SOMENTE_LEITURA', motivo: 'Assinatura cancelada. Os dados continuam disponíveis para consulta e exportação.' };
+    default:
+      return { ...base, nivel: 'LIVRE', motivo: '' };
+  }
+}
+
+/** Endereços que continuam abertos mesmo bloqueado: pagar, sair, entrar, exportar dados (LGPD). */
+const SEMPRE_LIBERADOS = [/^\/assinatura(\/|$|\?)/, /^\/auth(\/|$|\?)/, /^\/plataforma(\/|$|\?)/, /^\/lgpd(\/|$|\?)/, /^\/health/, /^\/suporte(\/|$|\?)/, /^\/empresa\/guia(\/|$|\?)/];
+const LEITURA = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** A requisição pode seguir com este nível de acesso? */
+export function requisicaoPermitida(nivel: NivelAcesso, metodo: string, url: string): boolean {
+  if (nivel === 'LIVRE' || nivel === 'AVISO') return true;
+  const caminho = url.split('?')[0];
+  if (SEMPRE_LIBERADOS.some((r) => r.test(caminho))) return true;
+  if (nivel === 'SOMENTE_LEITURA') return LEITURA.has(metodo.toUpperCase());
+  return false;
+}

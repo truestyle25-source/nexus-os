@@ -115,7 +115,7 @@ export interface CarrinhoLocal {
   descontoGeral: number;
   valorRecebido?: string | null;
   /** Pagamentos já registrados na venda em andamento (inclui PIX já pago: não pode se perder num recarregamento). */
-  pagamentos?: Array<{ id: string; forma: "DINHEIRO" | "PIX" | "CARTAO_CREDITO" | "CARTAO_DEBITO"; valor: number; recebido?: number; referencia?: string }>;
+  pagamentos?: Array<{ id: string; forma: "DINHEIRO" | "PIX" | "CARTAO_CREDITO" | "CARTAO_DEBITO" | "OUTRO"; valor: number; recebido?: number; referencia?: string }>;
   parcelas?: number;
   itens: Array<{
     produtoId: string;

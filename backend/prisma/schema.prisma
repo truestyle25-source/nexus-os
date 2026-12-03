@@ -86,12 +86,24 @@ model Empresa {
   // pertence uma marcação: às 23h30 em São Paulo a batida é do dia 27, e o
   // mesmo instante em UTC seria do dia 28. Ausente => `America/Sao_Paulo`.
   fusoHorario                String?                    @default("America/Sao_Paulo")
+  // Plano SaaS (S3): MERCADO | ROUPAS | ALIMENTACAO | OUTRO. Escolhido no cadastro; decide
+  // os módulos sugeridos e o passo a passo do primeiro acesso. Ausente = empresa antiga (tudo ligado).
+  ramo                       String?
+  // Primeiro acesso guiado: passos concluídos (ids) e quando o guia foi encerrado.
+  guiaPassosConcluidos       String[]                   @default([])
+  guiaEncerradoEm            DateTime?
+  // Etapa C (mercados): formato da etiqueta da balança (prefixo, dígitos do código, preço ou peso).
+  balancaConfig              Json?
   status                     StatusGeral                @default(ATIVO)
   createdAt                  DateTime                   @default(now())
   updatedAt                  DateTime                   @updatedAt
   origem                     Origem                     @default(MANUAL)
   filiais                    Filial[]
   usuarios                   Usuario[]
+  estoqueLotes               EstoqueLote[]
+  comandas                   Comanda[]
+  valesTroca                 ValeTroca[]
+  chamadosSuporte            ChamadoSuporte[]
   setores                    Setor[]
   produtos                   Produto[]
   fornecedores               Fornecedor[]
@@ -485,6 +497,15 @@ model Produto {
   vendaFracionada              Boolean                    @default(false)
   controlaBalanca              Boolean                    @default(false)
   enviaCozinha                 Boolean                    @default(false)
+  /// Etapa D (alimentação): escolhas do preparo. [{ grupo, obrigatorio, maximo, opcoes: [{ nome, produtoId? }] }].
+  /// Opção com produtoId (ex.: "+ bacon") vira uma linha cobrada na conta; sem produtoId é só instrução (ex.: "ao ponto").
+  opcoesPreparo                Json?
+  /// Etapa E (roupas) — grade: cada tamanho/cor é um produto próprio (estoque, código de barras e
+  /// nota funcionam sem mudança) ligado ao produto-modelo por gradePaiId.
+  gradePaiId                   String?
+  gradeTamanho                 String?
+  gradeCor                     String?
+  colecao                      String?
   produtoGlp                   Boolean                    @default(false)
   imprimeFichaExpedicao        Boolean                    @default(false)
   // Estoque
@@ -538,6 +559,7 @@ model Produto {
   consumosInternos             ConsumoInterno[]
   fatoresConversao             FatorConversao[]
   promocoesClube               Promocao[]
+  lotes                        EstoqueLote[]
 
   @@unique([empresaId, sku])
   @@unique([empresaId, codigoBarras])
@@ -545,6 +567,7 @@ model Produto {
   @@index([sku])
   @@index([empresaId, tipoProdutoId])
   @@index([empresaId, referencia])
+  @@index([empresaId, gradePaiId])
 }
 
 model ComposicaoKit {
@@ -1322,6 +1345,8 @@ model Venda {
   clienteId             String?
   cliente               Cliente?            @relation(fields: [clienteId], references: [id])
   funcionarioId         String? // Usuario que vendeu
+  /// Etapa E (roupas): vendedor(a) que atendeu, para a comissão (pode ser diferente de quem operou o caixa).
+  vendedorId            String?
   formaPagamento        FormaPagamento      @default(DINHEIRO)
   /// Em quantas parcelas o cliente pagou (1 = à vista). O PDV oferecia 1x a 6x
   /// e o cupom imprimia "3x", mas o número não era gravado em lugar nenhum:
@@ -2236,6 +2261,18 @@ model Assinatura {
   proximaCobranca DateTime?
   valorMensal     Decimal          @default(19.90) @db.Decimal(10, 2)
   checkoutUrl     String?
+  // SaaS S1: plano contratado (ESSENCIAL | COMPLETO | REDE). Ausente = plano antigo (tudo ligado).
+  plano                String?
+  // Empresa que nunca é bloqueada por cobrança (a do dono da plataforma, parceiros, cortesias).
+  isenta               Boolean   @default(false)
+  // Cobrança recorrente no Asaas da PLATAFORMA (não o Asaas da empresa cliente).
+  cobrancaProvedor     String?
+  cobrancaClienteId    String?
+  cobrancaAssinaturaId String?
+  cobrancaForma        String?
+  // Primeiro vencimento em aberto: base do bloqueio gradual (carência → só leitura → bloqueio).
+  atrasadaDesde        DateTime?
+  canceladaEm          DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   pagamentos      Pagamento[]
@@ -2257,11 +2294,14 @@ model Pagamento {
   orderNsu     String?
   externalId   String?
   pagoEm       DateTime?
+  vencimento   DateTime?
+  linkPagamento String?
   origem       Origem          @default(INTEGRACAO)
   createdAt    DateTime        @default(now())
 
   @@index([assinaturaId, status])
   @@index([orderNsu])
+  @@index([externalId])
 }
 
 // ===== Relatórios gerados pela IA (Seção 33 + IA NEXUS) =====
@@ -4749,4 +4789,155 @@ model PromocaoFilial {
 
   @@unique([promocaoId, filialId])
   @@index([empresaId])
+}
+
+// =============================================================================
+// Etapa C (mercados) — lote e validade. Cada entrada com validade vira um lote.
+// O saldo de cada lote é DEDUZIDO do estoque da filial pela regra "vence primeiro,
+// sai primeiro": o que sobra no estoque são os lotes que vencem por último. Assim a
+// venda no caixa não precisa escolher lote (e não fica mais lenta).
+// =============================================================================
+model EstoqueLote {
+  id          String    @id @default(cuid())
+  empresaId   String
+  empresa     Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId    String
+  produtoId   String
+  produto     Produto   @relation(fields: [produtoId], references: [id], onDelete: Restrict)
+  numero      String?
+  fabricacao  DateTime?
+  validade    DateTime
+  quantidade  Decimal   @db.Decimal(14, 3)
+  // XML (veio do rastro da NF-e do fornecedor) | MANUAL
+  origem      String    @default("MANUAL")
+  compraId    String?
+  notaChave   String?
+  // Lote retirado (descartado/vencido) — sai da conta do saldo por lote.
+  baixadoEm   DateTime?
+  baixaMotivo String?
+  usuarioId   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([empresaId, filialId, produtoId, validade])
+  @@index([empresaId, validade])
+}
+
+// =============================================================================
+// Etapa D (alimentação) — mesas, comandas e cozinha.
+// A comanda junta os pedidos ao longo do tempo; os itens marcados "envia para a
+// cozinha" aparecem na tela da cozinha. Ao fechar, os itens vão para o caixa (PDV),
+// que faz a venda, o pagamento e a nota como qualquer outra venda.
+// =============================================================================
+model Comanda {
+  id             String        @id @default(cuid())
+  empresaId      String
+  empresa        Empresa       @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId       String
+  // MESA | COMANDA | BALCAO | ENTREGA
+  tipo           String        @default("MESA")
+  identificacao  String
+  // ABERTA | FECHANDO | PAGA | CANCELADA
+  status         String        @default("ABERTA")
+  pessoas        Int?
+  clienteNome    String?
+  observacao     String?
+  taxaServicoPct Decimal       @default(0) @db.Decimal(5, 2)
+  abertaPorId    String
+  abertaEm       DateTime      @default(now())
+  fechadaEm      DateTime?
+  vendaId        String?
+  updatedAt      DateTime      @updatedAt
+  itens          ComandaItem[]
+
+  @@index([empresaId, filialId, status])
+}
+
+model ComandaItem {
+  id            String    @id @default(cuid())
+  empresaId     String
+  comandaId     String
+  comanda       Comanda   @relation(fields: [comandaId], references: [id], onDelete: Cascade)
+  produtoId     String
+  nome          String
+  quantidade    Decimal   @db.Decimal(14, 3)
+  precoUnit     Decimal   @db.Decimal(10, 2)
+  // [{ grupo, nome, produtoId?, preco }]
+  escolhas      Json?
+  observacao    String?
+  // null = não vai para a cozinha. PENDENTE | PREPARANDO | PRONTO | ENTREGUE
+  statusCozinha String?
+  lancadoPorId  String
+  lancadoEm     DateTime  @default(now())
+  prontoEm      DateTime?
+  canceladoEm   DateTime?
+  canceladoPor  String?
+  motivoCancel  String?
+
+  @@index([empresaId, statusCozinha])
+  @@index([comandaId])
+}
+
+// =============================================================================
+// Etapa E (roupas) — troca e devolução com vale-troca.
+// A devolução põe a peça de volta no estoque e gera um vale com o valor pago por ela
+// (descontos proporcionais). O vale paga uma venda futura como forma OUTRO com a
+// referência VT-xxxx, conferido e baixado dentro da mesma transação da venda.
+// =============================================================================
+model ValeTroca {
+  id            String    @id @default(cuid())
+  empresaId     String
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  codigo        String
+  clienteId     String?
+  valorOriginal Decimal   @db.Decimal(12, 2)
+  saldo         Decimal   @db.Decimal(12, 2)
+  // ATIVO | USADO | CANCELADO
+  status        String    @default("ATIVO")
+  validade      DateTime?
+  vendaOrigemId String?
+  criadoPorId   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([empresaId, codigo])
+}
+
+model DevolucaoVenda {
+  id          String   @id @default(cuid())
+  empresaId   String
+  vendaId     String
+  // [{ produtoId, nome, quantidade, valor }]
+  itens       Json
+  valor       Decimal  @db.Decimal(12, 2)
+  motivo      String
+  // VALE_TROCA | DINHEIRO (dinheiro sai do caixa como estorno — só com o caixa aberto)
+  destino     String   @default("VALE_TROCA")
+  valeTrocaId String?
+  usuarioId   String
+  createdAt   DateTime @default(now())
+
+  @@index([empresaId, vendaId])
+}
+
+// Etapa F · S7 — chamados de suporte do cliente para a plataforma.
+model ChamadoSuporte {
+  id           String    @id @default(cuid())
+  empresaId    String
+  empresa      Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  usuarioId    String
+  // DUVIDA | PROBLEMA | FISCAL | COBRANCA | SUGESTAO
+  categoria    String
+  assunto      String
+  mensagem     String
+  tela         String?
+  // ABERTO | RESPONDIDO | FECHADO
+  status       String    @default("ABERTO")
+  resposta     String?
+  respondidoEm DateTime?
+  prazo        DateTime
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([empresaId, createdAt])
+  @@index([status, prazo])
 }

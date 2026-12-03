@@ -1,0 +1,188 @@
+/**
+ * Etapa D (alimentação): mesas e comandas, escolhas do preparo, cozinha e custo do prato.
+ *
+ * O caixa continua sendo o único lugar que vende: ao fechar a conta, os itens da comanda
+ * (e os adicionais cobrados, que são produtos) vão para o carrinho do PDV. Assim pagamento,
+ * estoque, ficha técnica e NFC-e seguem exatamente o caminho de qualquer venda.
+ */
+import { prisma } from '../../lib/prisma.js';
+import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
+
+const arred2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+export interface GrupoOpcoes { grupo: string; obrigatorio: boolean; maximo: number; opcoes: Array<{ nome: string; produtoId?: string | null }> }
+export interface EscolhaFeita { grupo: string; nome: string; produtoId?: string | null; preco: number }
+
+export function normalizarOpcoes(v: unknown): GrupoOpcoes[] {
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, 10).map((g: any) => ({
+    grupo: String(g?.grupo ?? '').trim().slice(0, 40),
+    obrigatorio: Boolean(g?.obrigatorio),
+    maximo: Math.max(1, Math.min(20, Number(g?.maximo) || 1)),
+    opcoes: Array.isArray(g?.opcoes) ? g.opcoes.slice(0, 30).map((o: any) => ({ nome: String(o?.nome ?? '').trim().slice(0, 40), produtoId: o?.produtoId ? String(o.produtoId) : null })).filter((o: any) => o.nome) : [],
+  })).filter((g) => g.grupo && g.opcoes.length);
+}
+
+/**
+ * Confere as escolhas do cliente contra o cadastro do prato: grupo obrigatório escolhido,
+ * máximo respeitado, só opções que existem. O preço de cada adicional é o do produto dele.
+ */
+export function validarEscolhas(grupos: GrupoOpcoes[], escolhidas: Array<{ grupo: string; nome: string }>, precos: Map<string, number>): EscolhaFeita[] {
+  const r: EscolhaFeita[] = [];
+  for (const g of grupos) {
+    const doGrupo = escolhidas.filter((e) => e.grupo === g.grupo);
+    if (g.obrigatorio && doGrupo.length === 0) throw new ErroDeNegocio(`Escolha "${g.grupo}".`, 422);
+    if (doGrupo.length > g.maximo) throw new ErroDeNegocio(`"${g.grupo}": no máximo ${g.maximo}.`, 422);
+    for (const e of doGrupo) {
+      const op = g.opcoes.find((o) => o.nome === e.nome);
+      if (!op) throw new ErroDeNegocio(`Opção "${e.nome}" não existe em "${g.grupo}".`, 422);
+      r.push({ grupo: g.grupo, nome: op.nome, produtoId: op.produtoId ?? null, preco: op.produtoId ? precos.get(op.produtoId) ?? 0 : 0 });
+    }
+  }
+  const desconhecida = escolhidas.find((e) => !grupos.some((g) => g.grupo === e.grupo));
+  if (desconhecida) throw new ErroDeNegocio(`Grupo "${desconhecida.grupo}" não existe neste produto.`, 422);
+  return r;
+}
+
+async function comandaDaEmpresa(empresaId: string, id: string) {
+  const c = await prisma.comanda.findFirst({ where: { id, empresaId } });
+  if (!c) throw NaoEncontrado('Comanda não encontrada.');
+  return c;
+}
+
+export async function abrirComanda(p: { empresaId: string; usuarioId: string; filialId: string; tipo: string; identificacao: string; pessoas?: number | null; clienteNome?: string | null; taxaServicoPct?: number }) {
+  const filial = await prisma.filial.findFirst({ where: { id: p.filialId, empresaId: p.empresaId }, select: { id: true } });
+  if (!filial) throw NaoEncontrado('Filial inválida.');
+  const ident = p.identificacao.trim().slice(0, 30);
+  const aberta = await prisma.comanda.findFirst({ where: { empresaId: p.empresaId, filialId: p.filialId, tipo: p.tipo, identificacao: ident, status: { in: ['ABERTA', 'FECHANDO'] } }, select: { id: true } });
+  if (aberta) throw Conflito(`${p.tipo === 'MESA' ? 'A mesa' : 'A comanda'} ${ident} já está aberta.`);
+  return prisma.comanda.create({
+    data: { empresaId: p.empresaId, filialId: p.filialId, tipo: p.tipo, identificacao: ident, pessoas: p.pessoas ?? null, clienteNome: p.clienteNome?.slice(0, 80) ?? null, taxaServicoPct: p.taxaServicoPct ?? 0, abertaPorId: p.usuarioId },
+  });
+}
+
+export async function lancarItem(p: { empresaId: string; usuarioId: string; comandaId: string; produtoId: string; quantidade: number; escolhas: Array<{ grupo: string; nome: string }>; observacao?: string | null }) {
+  const c = await comandaDaEmpresa(p.empresaId, p.comandaId);
+  if (c.status !== 'ABERTA') throw Conflito('Esta comanda não está aberta para novos pedidos.');
+  const prod = await prisma.produto.findFirst({ where: { id: p.produtoId, empresaId: p.empresaId, status: 'ATIVO' }, select: { id: true, nome: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true, enviaCozinha: true, opcoesPreparo: true, vendaFracionada: true } });
+  if (!prod) throw NaoEncontrado('Produto não encontrado.');
+  if (!(p.quantidade > 0) || (!prod.vendaFracionada && !Number.isInteger(p.quantidade))) throw new ErroDeNegocio('Quantidade inválida.', 422);
+  const grupos = normalizarOpcoes(prod.opcoesPreparo);
+  const idsAdic = grupos.flatMap((g) => g.opcoes.map((o) => o.produtoId)).filter((x): x is string => Boolean(x));
+  const adicionais = idsAdic.length ? await prisma.produto.findMany({ where: { id: { in: idsAdic }, empresaId: p.empresaId }, select: { id: true, precoVenda: true } }) : [];
+  const escolhas = validarEscolhas(grupos, p.escolhas, new Map(adicionais.map((a) => [a.id, Number(a.precoVenda)])));
+  const agora = new Date();
+  const emPromo = prod.precoPromocional != null && (!prod.promocaoInicio || prod.promocaoInicio <= agora) && (!prod.promocaoFim || prod.promocaoFim >= agora);
+  const preco = Number(emPromo ? prod.precoPromocional : prod.precoVenda);
+  return prisma.comandaItem.create({
+    data: {
+      empresaId: p.empresaId, comandaId: c.id, produtoId: prod.id, nome: prod.nome, quantidade: p.quantidade,
+      precoUnit: arred2(preco + escolhas.reduce((s, e) => s + e.preco, 0)), escolhas: escolhas as any,
+      observacao: p.observacao?.trim().slice(0, 140) || null, statusCozinha: prod.enviaCozinha ? 'PENDENTE' : null, lancadoPorId: p.usuarioId,
+    },
+  });
+}
+
+export async function cancelarItem(p: { empresaId: string; usuarioId: string; itemId: string; motivo: string }) {
+  const item = await prisma.comandaItem.findFirst({ where: { id: p.itemId, empresaId: p.empresaId, canceladoEm: null }, include: { comanda: { select: { status: true } } } });
+  if (!item) throw NaoEncontrado('Item não encontrado.');
+  if (item.comanda.status !== 'ABERTA') throw Conflito('A conta já foi fechada.');
+  return prisma.comandaItem.update({ where: { id: item.id }, data: { canceladoEm: new Date(), canceladoPor: p.usuarioId, motivoCancel: p.motivo.slice(0, 140) } });
+}
+
+/** Passa itens de uma comanda para outra (troca de mesa ou junção de contas). */
+export async function transferirItens(p: { empresaId: string; deId: string; paraId: string; itemIds?: string[] }) {
+  const [de, para] = await Promise.all([comandaDaEmpresa(p.empresaId, p.deId), comandaDaEmpresa(p.empresaId, p.paraId)]);
+  if (de.status !== 'ABERTA' || para.status !== 'ABERTA') throw Conflito('As duas comandas precisam estar abertas.');
+  if (de.filialId !== para.filialId) throw new ErroDeNegocio('As comandas são de lojas diferentes.', 422);
+  const r = await prisma.comandaItem.updateMany({ where: { empresaId: p.empresaId, comandaId: de.id, canceladoEm: null, ...(p.itemIds?.length ? { id: { in: p.itemIds } } : {}) }, data: { comandaId: para.id } });
+  return { transferidos: r.count };
+}
+
+export function totaisDaConta(itens: Array<{ quantidade: unknown; precoUnit: unknown; canceladoEm: Date | null }>, taxaPct: number, pessoas?: number | null) {
+  const subtotal = arred2(itens.filter((i) => !i.canceladoEm).reduce((s, i) => s + Number(i.quantidade) * Number(i.precoUnit), 0));
+  const taxa = arred2(subtotal * (taxaPct / 100));
+  const total = arred2(subtotal + taxa);
+  return { subtotal, taxaServico: taxa, total, porPessoa: pessoas && pessoas > 1 ? arred2(total / pessoas) : null };
+}
+
+export async function detalharComanda(empresaId: string, id: string) {
+  const c = await prisma.comanda.findFirst({ where: { id, empresaId }, include: { itens: { orderBy: { lancadoEm: 'asc' } } } });
+  if (!c) throw NaoEncontrado('Comanda não encontrada.');
+  return { ...c, totais: totaisDaConta(c.itens, Number(c.taxaServicoPct), c.pessoas) };
+}
+
+/**
+ * Fechar a conta: devolve as linhas para o carrinho do PDV. Cada prato entra pelo produto
+ * dele; cada adicional cobrado entra como linha do produto do adicional (estoque e nota certos).
+ */
+export async function fecharParaCaixa(empresaId: string, id: string) {
+  const c = await detalharComanda(empresaId, id);
+  if (c.status !== 'ABERTA' && c.status !== 'FECHANDO') throw Conflito('Esta comanda já foi paga ou cancelada.');
+  const linhas = new Map<string, number>();
+  for (const i of c.itens.filter((x) => !x.canceladoEm)) {
+    const q = Number(i.quantidade);
+    linhas.set(i.produtoId, (linhas.get(i.produtoId) ?? 0) + q);
+    for (const e of (Array.isArray(i.escolhas) ? i.escolhas : []) as unknown as EscolhaFeita[]) {
+      if (e.produtoId) linhas.set(e.produtoId, (linhas.get(e.produtoId) ?? 0) + q);
+    }
+  }
+  if (!linhas.size) throw new ErroDeNegocio('A comanda está vazia.', 422);
+  await prisma.comanda.update({ where: { id: c.id }, data: { status: 'FECHANDO' } });
+  return {
+    comandaId: c.id, filialId: c.filialId, identificacao: c.identificacao, totais: c.totais,
+    itens: [...linhas.entries()].map(([produtoId, quantidade]) => ({ produtoId, quantidade: Math.round(quantidade * 1000) / 1000 })),
+  };
+}
+
+/** O caixa avisa que a venda da comanda foi concluída. */
+export async function concluirComanda(empresaId: string, id: string, vendaId: string | null) {
+  const c = await comandaDaEmpresa(empresaId, id);
+  if (c.status === 'PAGA') return c;
+  if (vendaId) {
+    const v = await prisma.venda.findFirst({ where: { id: vendaId, empresaId }, select: { id: true } });
+    if (!v) throw NaoEncontrado('Venda não encontrada.');
+  }
+  return prisma.comanda.update({ where: { id: c.id }, data: { status: 'PAGA', fechadaEm: new Date(), vendaId } });
+}
+
+export async function reabrirComanda(empresaId: string, id: string) {
+  const c = await comandaDaEmpresa(empresaId, id);
+  if (c.status !== 'FECHANDO') throw Conflito('Só dá para reabrir uma conta que está fechando.');
+  return prisma.comanda.update({ where: { id: c.id }, data: { status: 'ABERTA' } });
+}
+
+// ---- Cozinha ----
+const PROXIMO: Record<string, string> = { PENDENTE: 'PREPARANDO', PREPARANDO: 'PRONTO', PRONTO: 'ENTREGUE' };
+
+export async function filaCozinha(empresaId: string, filialId?: string) {
+  const itens = await prisma.comandaItem.findMany({
+    where: { empresaId, canceladoEm: null, statusCozinha: { in: ['PENDENTE', 'PREPARANDO', 'PRONTO'] }, comanda: { status: { in: ['ABERTA', 'FECHANDO'] }, ...(filialId ? { filialId } : {}) } },
+    include: { comanda: { select: { id: true, tipo: true, identificacao: true } } }, orderBy: { lancadoEm: 'asc' },
+  });
+  return itens.map((i) => ({
+    id: i.id, comandaId: i.comanda.id, mesa: `${i.comanda.tipo === 'MESA' ? 'Mesa' : i.comanda.tipo === 'COMANDA' ? 'Comanda' : i.comanda.tipo === 'ENTREGA' ? 'Entrega' : 'Balcão'} ${i.comanda.identificacao}`,
+    nome: i.nome, quantidade: Number(i.quantidade), escolhas: ((i.escolhas ?? []) as unknown as EscolhaFeita[]).map((e) => e.nome), observacao: i.observacao,
+    status: i.statusCozinha, lancadoEm: i.lancadoEm, prontoEm: i.prontoEm,
+  }));
+}
+
+export async function avancarCozinha(empresaId: string, itemId: string, status?: string) {
+  const item = await prisma.comandaItem.findFirst({ where: { id: itemId, empresaId, canceladoEm: null } });
+  if (!item || !item.statusCozinha) throw NaoEncontrado('Pedido não encontrado na cozinha.');
+  const novo = status ?? PROXIMO[item.statusCozinha];
+  if (!novo || !['PENDENTE', 'PREPARANDO', 'PRONTO', 'ENTREGUE'].includes(novo)) throw new ErroDeNegocio('Situação inválida.', 422);
+  return prisma.comandaItem.update({ where: { id: item.id }, data: { statusCozinha: novo, ...(novo === 'PRONTO' ? { prontoEm: new Date() } : {}) } });
+}
+
+// ---- Custo do prato (ficha técnica) ----
+export async function margensDoCardapio(empresaId: string) {
+  const kits = await prisma.produto.findMany({
+    where: { empresaId, status: 'ATIVO', composicaoComoKit: { some: {} } },
+    select: { id: true, nome: true, custo: true, precoVenda: true, categoria: { select: { nome: true } } }, orderBy: { nome: 'asc' },
+  });
+  return kits.map((k) => {
+    const preco = Number(k.precoVenda); const custo = Number(k.custo);
+    return { produtoId: k.id, nome: k.nome, categoria: k.categoria?.nome ?? null, custo: arred2(custo), preco, margem: arred2(preco - custo), cmvPct: preco > 0 ? Math.round((custo / preco) * 1000) / 10 : null };
+  }).sort((a, b) => (b.cmvPct ?? 0) - (a.cmvPct ?? 0));
+}

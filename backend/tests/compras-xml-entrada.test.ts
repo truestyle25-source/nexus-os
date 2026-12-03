@@ -73,7 +73,7 @@ test('xml da NF-e — análise e entrada no estoque', { skip: !BANCO_DE_TESTE &&
   const oleo = await prisma.produto.create({ data: { empresaId: A.empresa.id, nome: 'Óleo de soja 900ml', unidade: 'UN', custo: 6, precoVenda: 9.9, status: 'ATIVO' } });
   const cnpjEmit = generateRandomValidCnpj().replace(/\D/g, '');
   const chave = chaveFake();
-  const xml = xmlNotaFornecedor({ chave, cnpjEmit, cnpjDest: A.empresa.cnpj!.replace(/\D/g, ''), ean });
+  const xml = xmlNotaFornecedor({ chave, cnpjEmit, cnpjDest: A.empresa.cnpj!.replace(/\D/g, ''), ean, rastro: true });
   const call = async (url: string, H: any, payload: any) => {
     const r = await app.inject({ method: 'POST', url, headers: H, payload });
     return { s: r.statusCode, b: r.json() as any };
@@ -113,6 +113,9 @@ test('xml da NF-e — análise e entrada no estoque', { skip: !BANCO_DE_TESTE &&
   const est = async (produtoId: string) => Number((await prisma.estoque.findUnique({ where: { filialId_produtoId: { filialId: A.filial.id, produtoId } } }))?.quantidade ?? 0);
   assert.equal(await est(arroz.id), 10);
   assert.equal(await est(oleo.id), 24);
+  // Etapa C: os lotes da nota (grupo rastro) viraram lotes com validade.
+  const lotes = await prisma.estoqueLote.findMany({ where: { empresaId: A.empresa.id, produtoId: arroz.id }, orderBy: { validade: 'asc' } });
+  assert.deepEqual(lotes.map((l) => [l.numero, Number(l.quantidade), l.validade.toISOString().slice(0, 10), l.origem]), [['L2026-11', 6, '2027-01-10', 'XML'], ['L2026-12', 4, '2027-03-01', 'XML']]);
   const compra = await prisma.compra.findUniqueOrThrow({ where: { id: imp.b.compraId }, include: { notasFiscais: true, fornecedor: true } });
   assert.equal(compra.status, 'RECEBIDA');
   assert.equal(Number(compra.valorTotal), 445);
