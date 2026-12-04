@@ -47,7 +47,7 @@ export async function comandasRoutes(app: FastifyInstance) {
   app.post('/comandas', lancar, async (req: any, reply) => {
     const d = z.object({
       filialId: z.string().min(1), tipo: z.enum(['MESA', 'COMANDA', 'BALCAO', 'ENTREGA']).default('MESA'), identificacao: z.string().trim().min(1).max(30),
-      pessoas: z.number().int().min(1).max(100).optional().nullable(), clienteNome: z.string().max(80).optional().nullable(), taxaServicoPct: z.number().min(0).max(20).default(0),
+      pessoas: z.number().int().min(1).max(100).optional().nullable(), clienteNome: z.string().max(80).optional().nullable(), taxaServicoPct: z.number().min(0).max(10).default(0),
     }).parse(req.body);
     exigirFilialPermitida(await limite(req), d.filialId);
     return reply.status(201).send(await abrirComanda({ empresaId: req.user.empresaId, usuarioId: req.user.id, ...d }));
@@ -60,7 +60,7 @@ export async function comandasRoutes(app: FastifyInstance) {
   });
 
   app.patch('/comandas/:id', lancar, async (req: any) => {
-    const d = z.object({ pessoas: z.number().int().min(1).max(100).nullable().optional(), taxaServicoPct: z.number().min(0).max(20).optional(), clienteNome: z.string().max(80).nullable().optional() }).parse(req.body);
+    const d = z.object({ pessoas: z.number().int().min(1).max(100).nullable().optional(), taxaServicoPct: z.number().min(0).max(10).optional(), clienteNome: z.string().max(80).nullable().optional() }).parse(req.body);
     const cid = id.parse(req.params).id;
     await naFilial(req, cid);
     await detalharComanda(req.user.empresaId, cid);
