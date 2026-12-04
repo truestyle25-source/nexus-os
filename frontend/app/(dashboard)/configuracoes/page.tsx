@@ -316,9 +316,9 @@ const MODAIS_FECHADOS: Record<ModalKey, boolean> = {
  * e a tela usa `empresa.id` — mandar id digitado seria permitir tentar criar
  * filial em outra empresa (o servidor recusa com 403, mas nem precisa chegar lá).
  */
-type FormFilial = { nome: string; cnpj: string; cidade: string; estado: string };
+type FormFilial = { nome: string; cnpj: string; cidade: string; estado: string; deposito?: boolean };
 
-const FORM_FILIAL_VAZIO: FormFilial = { nome: '', cnpj: '', cidade: '', estado: '' };
+const FORM_FILIAL_VAZIO: FormFilial = { nome: '', cnpj: '', cidade: '', estado: '', deposito: false };
 
 /** id estável para aria-controls/aria-labelledby das abas. */
 function slugTab(valor: string): string {
@@ -1449,6 +1449,8 @@ export default function ConfiguracoesPage() {
           cnpj: formFilial.cnpj.trim() || undefined,
           cidade: formFilial.cidade.trim() || undefined,
           estado: uf || undefined,
+          // 04/12: depósito não abre caixa e não entra na cobrança por loja.
+          deposito: Boolean(formFilial.deposito),
           origem: 'MANUAL',
         });
         addToast(
@@ -2910,6 +2912,18 @@ export default function ConfiguracoesPage() {
               )}
             </label>
           ))}
+          <label className="md:col-span-2 flex items-start gap-2 text-[12.5px] text-white/75">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={Boolean(formFilial.deposito)}
+              onChange={(e) => setFormFilial((prev) => ({ ...prev, deposito: e.target.checked }))}
+            />
+            <span>
+              É um depósito (não vende)
+              <span className="block text-[10.5px] text-white/35">Depósito não abre caixa e não entra na mensalidade. Loja que vende além das incluídas no plano soma à mensalidade; o valor aparece antes de confirmar.</span>
+            </span>
+          </label>
         </form>
       </Modal>
 

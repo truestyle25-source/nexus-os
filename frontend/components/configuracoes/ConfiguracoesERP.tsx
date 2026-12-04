@@ -427,7 +427,7 @@ export function PainelPerfis({ aviso, usuarios, aoMudar }: { aviso: Aviso; usuar
 
 /* ============================== Filiais e fiscal ============================== */
 
-type FichaFilial = { id: string; nome: string; cnpj: string | null; inscricaoEstadual: string | null; endereco: string | null; cep: string | null; cidade: string | null; estado: string | null; telefone: string | null; fusoHorario: string | null; status: string };
+type FichaFilial = { id: string; nome: string; cnpj: string | null; inscricaoEstadual: string | null; endereco: string | null; cep: string | null; cidade: string | null; estado: string | null; telefone: string | null; fusoHorario: string | null; deposito?: boolean; status: string };
 const FUSOS = ['America/Sao_Paulo', 'America/Bahia', 'America/Fortaleza', 'America/Recife', 'America/Belem', 'America/Manaus', 'America/Cuiaba', 'America/Campo_Grande', 'America/Porto_Velho', 'America/Boa_Vista', 'America/Rio_Branco', 'America/Noronha'];
 const ROTULO_FUSO: Record<string, string> = {
   'America/Sao_Paulo': 'Brasília (SP, RJ, MG, Sul, GO, DF)', 'America/Bahia': 'Bahia', 'America/Fortaleza': 'Nordeste (CE, RN, PB, MA, PI)', 'America/Recife': 'Pernambuco',
@@ -449,7 +449,7 @@ export function PainelFiliais({ aviso, podeEditar, fusoEmpresa, aoSalvarFusoEmpr
     if (!ficha) return;
     try {
       const { id, ...resto } = ficha;
-      await api.put(`/filiais/${id}`, { nome: resto.nome, cnpj: resto.cnpj || null, inscricaoEstadual: resto.inscricaoEstadual || null, endereco: resto.endereco || null, cep: resto.cep || null, cidade: resto.cidade || null, estado: resto.estado || null, telefone: resto.telefone || null, fusoHorario: resto.fusoHorario || 'America/Sao_Paulo', status: resto.status === 'INATIVO' ? 'INATIVO' : 'ATIVO' });
+      await api.put(`/filiais/${id}`, { nome: resto.nome, cnpj: resto.cnpj || null, inscricaoEstadual: resto.inscricaoEstadual || null, endereco: resto.endereco || null, cep: resto.cep || null, cidade: resto.cidade || null, estado: resto.estado || null, telefone: resto.telefone || null, fusoHorario: resto.fusoHorario || 'America/Sao_Paulo', status: resto.status === 'INATIVO' ? 'INATIVO' : 'ATIVO', deposito: Boolean(resto.deposito) });
       aviso('Filial salva.', 'success'); setFicha(null); recarregar(); aoMudar?.();
     } catch (e) { aviso(mensagemDeErroApi(e, 'Não foi possível salvar a filial.'), 'error'); }
   }
@@ -483,12 +483,18 @@ export function PainelFiliais({ aviso, podeEditar, fusoEmpresa, aoSalvarFusoEmpr
                   <option value="ATIVO">Ativa</option><option value="INATIVO">Inativa</option>
                 </select>
               </label>
+              <label className="flex flex-col gap-1 text-[10px] uppercase tracking-[0.12em] text-[var(--label)]">
+                Tipo
+                <select disabled={!podeEditar} className={`${campo} normal-case tracking-normal`} value={ficha.deposito ? 'DEPOSITO' : 'LOJA'} onChange={(e) => setFicha((f) => (f ? { ...f, deposito: e.target.value === 'DEPOSITO' } : f))}>
+                  <option value="LOJA">Loja (vende)</option><option value="DEPOSITO">Depósito (não vende)</option>
+                </select>
+              </label>
             </div>
             <div className="mt-3 flex gap-2">
               {podeEditar && <button type="button" className={botaoPrimario} onClick={salvar}>Salvar filial</button>}
               <button type="button" className={botao} onClick={() => setFicha(null)}>Fechar</button>
             </div>
-            <p className="mt-3 text-[11px] text-white/35">O fuso decide o dia do caixa e do ponto da filial. Inativar exige pelo menos outra filial ativa e nenhum caixa aberto.</p>
+            <p className="mt-3 text-[11px] text-white/35">O fuso decide o dia do caixa e do ponto da filial. Inativar exige pelo menos outra filial ativa e nenhum caixa aberto. Depósito não abre caixa e não entra na mensalidade; reativar uma loja ou transformar um depósito em loja pode somar à mensalidade (o valor aparece antes de confirmar).</p>
           </div>
         )}
       </Cartao>

@@ -271,6 +271,8 @@ export async function pdvRoutes(app: FastifyInstance) {
       if (aberto) throw new ErroDeNegocio('Você já tem um caixa aberto. Feche-o antes de abrir outro.', 409);
       const filial = await tx.filial.findFirst({ where: { id: data.filialId, empresaId: req.user.empresaId } });
       if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
+      // 04/12 — depósito não é cobrado como loja, então não vende: não abre caixa.
+      if (filial.deposito) throw new ErroDeNegocio('Esta filial está marcada como depósito e não abre caixa. Para vender aqui, desmarque "depósito" em Configurações › Empresa e filiais.', 409);
       // P15 — Número do caixa: sequência por filial (1, 2, 3…), um por turno.
       // Antes nenhum código preenchia `numero`. A trava por filial impede que
       // duas aberturas simultâneas peguem o mesmo número; o UNIQUE

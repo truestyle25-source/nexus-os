@@ -119,6 +119,17 @@ async function requestFull<T>(
     if (res.status === 403 && data?.codigo === 'EXIGE_DOIS_FATORES' && typeof window !== 'undefined' && window.location.pathname !== '/duas-etapas') {
       window.location.assign('/duas-etapas');
     }
+    // 04/12 — cobrança por loja/usuário: o servidor pergunta antes de subir a mensalidade.
+    // Mostra a pergunta com o valor e, se a pessoa confirmar, repete o mesmo pedido confirmado.
+    if (res.status === 409 && data?.codigo === 'CONFIRMAR_VALOR_EXTRA' && typeof window !== 'undefined') {
+      const jaConfirmado = new Headers(options.headers as HeadersInit | undefined).get('x-confirmar-valor-extra') === '1';
+      if (!jaConfirmado) {
+        if (window.confirm(String(data.error || 'A mensalidade vai subir. Confirma?'))) {
+          return requestFull<T>(path, { ...options, headers: { ...((options.headers as Record<string, string>) || {}), 'x-confirmar-valor-extra': '1' } });
+        }
+        throw new ApiHttpError(409, 'Cancelado: nada foi alterado e a mensalidade continua a mesma.', data);
+      }
+    }
     // Configurações › Segurança: senha vencida só deixa trocar a senha (Minha Conta).
     if (res.status === 403 && data?.codigo === 'SENHA_VENCIDA' && typeof window !== 'undefined' && !window.location.search.includes('aba=minha-conta')) {
       window.location.assign('/configuracoes?aba=minha-conta');

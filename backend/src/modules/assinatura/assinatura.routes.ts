@@ -7,6 +7,9 @@ import { acessoDaEmpresa, bloqueioLigado, esquecerAcesso } from './acesso.servic
 import { cancelarAssinatura, cobrancaConfigurada, contratarPlano, receberAvisoAsaas, tokenWebhookConfere } from './cobranca-plataforma.service.js';
 import { catalogoPublico, ehRamo, modulosDoPlano, PLANOS, RAMOS, NOME_RAMO } from './planos.js';
 import { passosDoGuia } from './guia.js';
+import { avisosAtivos } from './avisos.service.js';
+import { ErroDeNegocio } from '../../lib/erros.js';
+import { mensalidadeDaEmpresa, ramoTravado, tabelaDePrecos, contarLojasCobradas } from './licenca.service.js';
 
 export async function assinaturaRoutes(app: FastifyInstance) {
   const autenticado = { preHandler: [(app as any).authenticate] };
@@ -25,7 +28,14 @@ export async function assinaturaRoutes(app: FastifyInstance) {
       select: { id: true, valor: true, status: true, vencimento: true, pagoEm: true, linkPagamento: true },
     });
     const acesso = await acessoDaEmpresa(req.user.empresaId);
-    const { cobrancaClienteId: _c, cobrancaAssinaturaId: _s, ...publico } = assinatura;
+    const { cobrancaClienteId: _c, cobrancaAssinaturaId: _s, bloqueioMotivo: _bm, ...publico } = assinatura;
+    const empresa = await prisma.empresa.findUnique({ where: { id: req.user.empresaId }, select: { ramo: true } });
+    const [mensalidade, tabela, lojas, depositos] = await Promise.all([
+      mensalidadeDaEmpresa(req.user.empresaId),
+      tabelaDePrecos(),
+      contarLojasCobradas(req.user.empresaId),
+      prisma.filial.count({ where: { empresaId: req.user.empresaId, status: 'ATIVO', deposito: true } }),
+    ]);
     return {
       ...publico, status,
       checkoutUrl: assinatura.checkoutUrl || process.env.INFINITEPAY_CHECKOUT_URL || null,
@@ -33,19 +43,25 @@ export async function assinaturaRoutes(app: FastifyInstance) {
       cobrancaAutomatica: cobrancaConfigurada(),
       bloqueioLigado: bloqueioLigado(),
       acesso, pagamentos,
-      planos: catalogoPublico(),
-      modulos: modulosDoPlano(assinatura.plano, (await prisma.empresa.findUnique({ where: { id: req.user.empresaId }, select: { ramo: true } }))?.ramo),
+      planos: catalogoPublico().map((p) => ({ ...p, preco: tabela.planos[p.id].preco, lojasIncluidas: tabela.planos[p.id].lojasIncluidas, maxLojas: tabela.planos[p.id].maxLojas, limiteUsuarios: tabela.planos[p.id].usuarios, lojaExtra: tabela.planos[p.id].lojaExtra })),
+      precosExtras: { ramoExtra: tabela.ramoExtra, usuarioExtra: tabela.usuarioExtra, adicionais: tabela.adicionais, anualMesesPagos: tabela.anualMesesPagos },
+      ramo: empresa?.ramo ?? null,
+      ramoTravado: ramoTravado(assinatura),
+      lojas, depositos,
+      // 04/12 — o que a empresa paga, item por item (null = ainda sem plano escolhido).
+      mensalidade,
+      modulos: modulosDoPlano(assinatura.plano, empresa?.ramo, { ramosExtras: assinatura.ramosExtras, adicionais: assinatura.adicionais }),
     };
   });
 
   /** Resumo leve para o menu (faixa de aviso e módulos do plano). */
   app.get('/assinatura/acesso', autenticado, async (req: any) => {
     const [a, e] = await Promise.all([
-      prisma.assinatura.findUnique({ where: { empresaId: req.user.empresaId }, select: { plano: true } }),
+      prisma.assinatura.findUnique({ where: { empresaId: req.user.empresaId }, select: { plano: true, ramosExtras: true, adicionais: true } }),
       prisma.empresa.findUnique({ where: { id: req.user.empresaId }, select: { ramo: true } }),
     ]);
     const acesso = await acessoDaEmpresa(req.user.empresaId);
-    return { acesso, bloqueioLigado: bloqueioLigado(), ramo: e?.ramo ?? null, modulos: modulosDoPlano(a?.plano, e?.ramo) };
+    return { acesso, bloqueioLigado: bloqueioLigado() || Boolean(acesso.manual), ramo: e?.ramo ?? null, modulos: modulosDoPlano(a?.plano, e?.ramo, { ramosExtras: a?.ramosExtras, adicionais: a?.adicionais }) };
   });
 
   // Mantido para quem ainda usa o link fixo da InfinitePay (não libera acesso por clique).
@@ -57,11 +73,11 @@ export async function assinaturaRoutes(app: FastifyInstance) {
     return { checkoutUrl, valorMensal: Number(assinatura.valorMensal), aviso: 'O acesso não é liberado por clique. A ativação depende de confirmação oficial do pagamento.' };
   });
 
-  const esquemaContratar = z.object({ plano: z.enum(PLANOS), forma: z.enum(['PIX', 'BOLETO', 'CREDIT_CARD', 'UNDEFINED']).default('UNDEFINED') });
+  const esquemaContratar = z.object({ plano: z.enum(PLANOS), forma: z.enum(['PIX', 'BOLETO', 'CREDIT_CARD', 'UNDEFINED']).default('UNDEFINED'), ciclo: z.enum(['MENSAL', 'ANUAL']).default('MENSAL') });
   app.post('/assinatura/contratar', { preHandler: [(app as any).authenticate, await permissaoMiddleware('empresa', 'editar')] }, async (req: any) => {
     const d = esquemaContratar.parse(req.body);
-    const r = await contratarPlano(req.user.empresaId, req.user.id, d.plano, d.forma);
-    await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'Assinatura', valorNovo: { plano: d.plano, forma: d.forma, valor: r.valor }, origem: 'MANUAL', ip: req.ip, contexto: 'Contratar/trocar plano' });
+    const r = await contratarPlano(req.user.empresaId, req.user.id, d.plano, d.forma, d.ciclo);
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'Assinatura', valorNovo: { plano: d.plano, forma: d.forma, ciclo: d.ciclo, valor: r.valor }, origem: 'MANUAL', ip: req.ip, contexto: 'Contratar/trocar plano' });
     return r;
   });
 
@@ -85,7 +101,12 @@ export async function assinaturaRoutes(app: FastifyInstance) {
   const esquemaGuia = z.object({ ramo: z.enum(RAMOS).optional(), concluir: z.string().max(40).optional(), encerrar: z.boolean().optional() });
   app.patch('/empresa/guia', { preHandler: [(app as any).authenticate, await permissaoMiddleware('empresa', 'editar')] }, async (req: any) => {
     const d = esquemaGuia.parse(req.body);
-    const atual = await prisma.empresa.findUnique({ where: { id: req.user.empresaId }, select: { guiaPassosConcluidos: true } });
+    const atual = await prisma.empresa.findUnique({ where: { id: req.user.empresaId }, select: { guiaPassosConcluidos: true, ramo: true } });
+    // 04/12 — o ramo faz parte do que foi contratado: depois de contratar, só o NEXUS troca.
+    if (d.ramo && atual?.ramo && d.ramo !== atual.ramo) {
+      const a = await prisma.assinatura.findUnique({ where: { empresaId: req.user.empresaId }, select: { status: true, cobrancaAssinaturaId: true } });
+      if (ramoTravado(a)) throw new ErroDeNegocio('O ramo faz parte do plano contratado. Para trocar ou somar outro ramo, abra um chamado em Ajuda.', 403, { codigo: 'RAMO_TRAVADO' });
+    }
     await prisma.empresa.update({
       where: { id: req.user.empresaId },
       data: {
@@ -94,6 +115,16 @@ export async function assinaturaRoutes(app: FastifyInstance) {
         ...(d.encerrar !== undefined ? { guiaEncerradoEm: d.encerrar ? new Date() : null } : {}),
       },
     });
+    if (d.ramo) esquecerAcesso(req.user.empresaId);
     return passosDoGuia(req.user.empresaId);
+  });
+
+  // 04/12 — avisos do NEXUS para esta empresa (faixa no topo). Montado pelo servidor.
+  app.get('/assinatura/avisos', autenticado, async (req: any) => avisosAtivos(req.user.empresaId));
+
+  // Prévia do valor de um plano para esta empresa (lojas de hoje + extras), antes de contratar.
+  app.get('/assinatura/previa', autenticado, async (req: any) => {
+    const q = z.object({ plano: z.enum(PLANOS), ciclo: z.enum(['MENSAL', 'ANUAL']).default('MENSAL') }).parse(req.query);
+    return mensalidadeDaEmpresa(req.user.empresaId, { plano: q.plano, ciclo: q.ciclo });
   });
 }

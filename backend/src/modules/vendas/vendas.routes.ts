@@ -329,6 +329,10 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
 
       // P3 — usuário limitado à filial só vende na própria filial.
       exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), data.filialId);
+      // 04/12 — depósito não é cobrado como loja, então não vende.
+      if ((await prisma.filial.findFirst({ where: { id: data.filialId, empresaId: user.empresaId }, select: { deposito: true } }))?.deposito) {
+        throw new ErroDeNegocio('Esta filial está marcada como depósito e não vende. Desmarque "depósito" em Configurações › Empresa e filiais.', 409);
+      }
       // Configurações › PDV: limites de desconto desta filial (lidos fora da transação da venda).
       const faixasDaVenda = await alcadasDaEmpresa(user.empresaId, data.filialId);
 

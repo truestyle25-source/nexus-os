@@ -57,7 +57,7 @@ const menuSistema = [
   { name: 'Alertas', href: '/alertas', icon: Bell },
   { name: 'Integrações', href: '/central-integracoes', icon: Plug },
   { name: 'Assinatura', href: '/assinatura', icon: CreditCard },
-  { name: 'Plataforma', href: '/plataforma', icon: Building2 },
+  { name: 'NEXUS Admin', href: '/plataforma', icon: Building2 },
   { name: 'Ajuda', href: '/ajuda', icon: LifeBuoy },
   { name: 'Configurações', href: '/configuracoes', icon: Settings },
 ];
@@ -142,9 +142,16 @@ export default function DashboardLayout({
   // `modulos` null = sem restrição (empresas antigas e quem não escolheu plano).
   const [assin, setAssin] = useState<{ nivel: string; motivo: string; modulos: string[] | null } | null>(null);
   const [adminPlataforma, setAdminPlataforma] = useState(false);
+  // 04/12 — avisos do NEXUS (manutenção, novidade, cobrança) publicados no NEXUS Admin.
+  const [avisos, setAvisos] = useState<Array<{ id: string; titulo: string; texto: string; nivel: string }>>([]);
+  const [avisosFechados, setAvisosFechados] = useState<string[]>([]);
   useEffect(() => {
     if (!getToken()) return;
     let vivo = true;
+    try { setAvisosFechados(JSON.parse(sessionStorage.getItem('nexus_avisos_fechados') || '[]')); } catch { /* sem armazenamento */ }
+    api.get<Array<{ id: string; titulo: string; texto: string; nivel: string }>>('/assinatura/avisos')
+      .then(({ data }) => { if (vivo && Array.isArray(data)) setAvisos(data); })
+      .catch(() => {});
     api.get<{ acesso: { nivel: string; motivo: string }; modulos: string[] | null }>('/assinatura/acesso')
       .then(({ data }) => { if (vivo && data?.acesso) setAssin({ nivel: data.acesso.nivel, motivo: data.acesso.motivo, modulos: data.modulos ?? null }); })
       .catch(() => {});
@@ -655,6 +662,27 @@ export default function DashboardLayout({
               )}
             </div>
           )}
+          {avisos.filter((a) => !avisosFechados.includes(a.id)).map((a) => (
+            <div
+              key={a.id}
+              role="status"
+              className={`mx-4 mt-3 md:mx-8 rounded-[12px] border px-4 py-2.5 text-[13px] flex items-start justify-between gap-3 ${a.nivel === 'ALERTA' ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-[var(--nx-accent)]/30 bg-[var(--nx-accent)]/10 text-[var(--nx-ink)]'}`}
+            >
+              <span><b className="font-semibold">{a.titulo}.</b> {a.texto}</span>
+              <button
+                type="button"
+                aria-label="Fechar aviso"
+                className="opacity-60 hover:opacity-100"
+                onClick={() => {
+                  const lista = [...avisosFechados, a.id];
+                  setAvisosFechados(lista);
+                  try { sessionStorage.setItem('nexus_avisos_fechados', JSON.stringify(lista)); } catch { /* sem armazenamento */ }
+                }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
           {semAcesso ? (
             <div className="nx-card" style={{ maxWidth: 520, margin: '48px auto', padding: 28, textAlign: 'center' }}>
               <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>Sem acesso a esta área</h2>

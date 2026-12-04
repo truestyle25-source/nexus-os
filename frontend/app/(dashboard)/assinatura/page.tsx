@@ -11,6 +11,7 @@ import {
 import { formatBRL, formatDate } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 import PlanosContratar, { type PlanoInfo, type PagamentoInfo } from '@/components/assinatura/PlanosContratar';
+import MensalidadeDetalhe, { NOME_RAMO, type MensalidadeInfo } from '@/components/assinatura/MensalidadeDetalhe';
 
 /**
  * Assinatura — dados REAIS do endpoint existente (GET /assinatura).
@@ -32,20 +33,32 @@ interface Assinatura {
   acesso?: { nivel: string; motivo: string };
   planos?: PlanoInfo[];
   pagamentos?: PagamentoInfo[];
+  // 04/12 — cobrança por loja, ramo e adicional.
+  mensalidade?: MensalidadeInfo | null;
+  lojas?: number;
+  depositos?: number;
+  ramo?: string | null;
+  ramosExtras?: string[];
+  ramoTravado?: boolean;
+  ciclo?: string;
+  precosExtras?: { ramoExtra: number; usuarioExtra: number; anualMesesPagos: number };
 }
 
 const ROTULO_STATUS: Record<string, string> = {
   TRIAL: 'Teste grátis', ATIVA: 'Em dia', ATRASADA: 'Em atraso', EXPIRADA: 'Teste encerrado', CANCELADA: 'Cancelada',
 };
 
-const RECURSOS = [
-  'Usuários ilimitados',
-  'Produtos',
-  'PDV',
-  'Fiscal',
-  'IA',
-  'Relatórios',
-];
+/** Resumo do que o plano dá, com os números reais da empresa (sem promessa genérica). */
+function recursosDoPlano(a: Assinatura): string[] {
+  const m = a.mensalidade;
+  return [
+    a.ramo ? NOME_RAMO[a.ramo] ?? a.ramo : 'Ramo a escolher',
+    ...(a.ramosExtras ?? []).map((r) => `+ ${NOME_RAMO[r] ?? r}`),
+    `${a.lojas ?? 0} loja(s)`,
+    ...(a.depositos ? [`${a.depositos} depósito(s)`] : []),
+    m ? (m.limiteUsuarios ? `até ${m.limiteUsuarios} usuários` : 'usuários sem limite') : 'PDV, estoque e fiscal',
+  ];
+}
 
 export default function AssinaturaPage() {
   const [assinatura, setAssinatura] = useState<Assinatura | null>(null);
@@ -120,7 +133,7 @@ export default function AssinaturaPage() {
       <ModuleHeader
         kicker="Sistema"
         title="Assinatura"
-        subtitle="Status real do plano da empresa, cobrança e recursos — sincronizado com o backend."
+        subtitle="Seu plano, o que você paga item por item e as cobranças."
       />
 
       {erro && (
@@ -177,7 +190,7 @@ export default function AssinaturaPage() {
                   Recursos inclusos
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {RECURSOS.map((r) => (
+                  {recursosDoPlano(assinatura).map((r) => (
                     <span
                       key={r}
                       className="px-2.5 py-1 rounded-full bg-white/15 border border-white/15 text-[11px]"
@@ -200,7 +213,7 @@ export default function AssinaturaPage() {
                 { k: 'Status', v: ROTULO_STATUS[assinatura.status] ?? assinatura.status },
                 { k: 'Plano', v: assinatura.planos?.find((p) => p.id === assinatura.plano)?.nome ?? 'Plano inicial' },
                 {
-                  k: 'Valor mensal',
+                  k: 'Mensalidade',
                   v: formatBRL(Number(assinatura.valorMensal ?? 0)),
                 },
                 {
@@ -278,7 +291,21 @@ export default function AssinaturaPage() {
       )}
 
       {assinatura && (
+        <MensalidadeDetalhe
+          mensalidade={assinatura.mensalidade ?? null}
+          lojas={assinatura.lojas ?? 0}
+          depositos={assinatura.depositos ?? 0}
+          ramo={assinatura.ramo ?? null}
+          ramosExtras={assinatura.ramosExtras ?? []}
+          ramoTravado={Boolean(assinatura.ramoTravado)}
+        />
+      )}
+
+      {assinatura && (
         <PlanosContratar
+          lojas={assinatura.lojas ?? 0}
+          cicloAtual={assinatura.ciclo}
+          anualMesesPagos={assinatura.precosExtras?.anualMesesPagos ?? 10}
           planos={assinatura.planos ?? []}
           planoAtual={assinatura.plano}
           formaAtual={assinatura.cobrancaForma}

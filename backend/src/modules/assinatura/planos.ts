@@ -28,7 +28,7 @@ const MODULOS_ESSENCIAL = [
   'financeiro', 'fluxo', 'dre', 'fiscal', 'relatorios', 'importacao', 'alertas',
 ] as const;
 const MODULOS_COMPLETO = [
-  ...MODULOS_ESSENCIAL, 'mesas', 'cozinha', 'ia', 'metas', 'indicadores', 'central-integracoes', 'rh', 'ponto', 'radar-organizacional',
+  ...MODULOS_ESSENCIAL, 'mesas', 'cozinha', 'ia', 'metas', 'indicadores', 'central-integracoes', 'rh', 'ponto', 'radar-organizacional', 'clube',
 ] as const;
 
 export interface DefinicaoPlano {
@@ -45,18 +45,18 @@ export interface DefinicaoPlano {
 export const CATALOGO_PLANOS: Record<Plano, DefinicaoPlano> = {
   ESSENCIAL: {
     id: 'ESSENCIAL', nome: 'Essencial', resumo: 'Uma loja: caixa, estoque, compras, financeiro e notas fiscais.',
-    precoPadrao: 149.9, limiteFiliais: 1, limiteUsuarios: 5, modulos: MODULOS_ESSENCIAL,
+    precoPadrao: 149.9, limiteFiliais: 3, limiteUsuarios: 5, modulos: MODULOS_ESSENCIAL,
     destaques: ['PDV que vende sem internet', 'NFC-e e NF-e', 'Estoque e compras (com XML do fornecedor)', 'Financeiro e DRE'],
   },
   COMPLETO: {
     id: 'COMPLETO', nome: 'Completo', resumo: 'Tudo do Essencial + Clube de fidelidade, IA, metas, RH e integrações.',
-    precoPadrao: 249.9, limiteFiliais: 2, limiteUsuarios: 15, modulos: MODULOS_COMPLETO,
+    precoPadrao: 249.9, limiteFiliais: 5, limiteUsuarios: 15, modulos: MODULOS_COMPLETO,
     destaques: ['NEXUS CLUB com loja e entrega', 'IA NEXUS', 'Metas, RH e ponto', 'Mercado Livre, Shopee e WooCommerce'],
   },
   REDE: {
     id: 'REDE', nome: 'Rede', resumo: 'Tudo do Completo para redes com várias lojas.',
     precoPadrao: 449.9, limiteFiliais: null, limiteUsuarios: null, modulos: MODULOS_COMPLETO,
-    destaques: ['Lojas e usuários sem limite', 'Transferência entre filiais', 'Relatórios consolidados', 'Atendimento prioritário'],
+    destaques: ['3 lojas incluídas, mais lojas com desconto por faixa', 'Usuários sem limite', 'Transferência entre filiais', 'Relatórios consolidados', 'Atendimento prioritário'],
   },
 };
 
@@ -84,17 +84,32 @@ export const MODULOS_DO_RAMO: Record<string, Ramo[]> = {
   moda: ['ROUPAS'],
 };
 
+/** Extras contratados que mudam os módulos: ramos a mais e adicionais (no Essencial). */
+export interface ExtrasPlano {
+  ramosExtras?: string[] | null;
+  adicionais?: string[] | null;
+}
+/** Telas que cada adicional libera no Essencial (Completo e Rede já incluem). */
+const MODULOS_ADICIONAL: Record<string, string[]> = { ia: ['ia'], clube: ['clube'], canais: ['central-integracoes'] };
+
 /**
  * Módulos visíveis. Empresa sem plano e sem ramo (as que já existiam) vê tudo: nenhuma
  * empresa antiga perde tela por causa desta mudança. `null` = sem restrição.
  * Mesas e cozinha entram no Essencial para quem é do ramo alimentação (é o básico dele).
+ * Ramo extra (comprado à parte) libera as telas daquele ramo também.
  */
-export function modulosDoPlano(plano: string | null | undefined, ramo?: string | null): string[] | null {
+export function modulosDoPlano(plano: string | null | undefined, ramo?: string | null, extras: ExtrasPlano = {}): string[] | null {
   if (!ehPlano(plano) && !ehRamo(ramo)) return null;
+  const ramos = [ramo, ...(extras.ramosExtras ?? [])].filter(ehRamo);
+  const alimentacao = ramos.includes('ALIMENTACAO');
   const base = ehPlano(plano)
-    ? [...CATALOGO_PLANOS[plano].modulos, ...(ramo === 'ALIMENTACAO' ? ['mesas', 'cozinha'] : [])]
+    ? [
+        ...CATALOGO_PLANOS[plano].modulos,
+        ...(alimentacao ? ['mesas', 'cozinha'] : []),
+        ...(plano === 'ESSENCIAL' ? (extras.adicionais ?? []).flatMap((a) => MODULOS_ADICIONAL[a] ?? []) : []),
+      ]
     : [...MODULOS_COMPLETO];
-  return [...new Set(base)].filter((m) => !MODULOS_DO_RAMO[m] || !ehRamo(ramo) || MODULOS_DO_RAMO[m].includes(ramo));
+  return [...new Set(base)].filter((m) => !MODULOS_DO_RAMO[m] || ramos.length === 0 || MODULOS_DO_RAMO[m].some((r) => ramos.includes(r)));
 }
 
 /**
@@ -106,7 +121,7 @@ export function modulosDoPlano(plano: string | null | undefined, ramo?: string |
  * planos (o Essencial promete NFC-e e PIX). Fora do plano ficam só os canais do Completo:
  * marketplaces, WooCommerce, WhatsApp e Google Maps (entrega por km do Clube).
  */
-const ROTAS_DO_MODULO: Array<[RegExp, string]> = [
+const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   [/^\/(comandas|cozinha|cardapio)(\/|$)/, 'mesas'],
   [/^\/produtos\/[^/]+\/opcoes-preparo(\/|$)/, 'mesas'],
   [/^\/(ia|api\/v1\/nexus-ai)(\/|$)/, 'ia'],
@@ -117,25 +132,38 @@ const ROTAS_DO_MODULO: Array<[RegExp, string]> = [
   [/^\/radar(\/|$)/, 'radar-organizacional'],
   [/^\/integracoes\/(mercadolivre|shopee|whatsapp)(\/|$)/, 'central-integracoes'],
   [/^\/integracoes\/central\/(woocommerce|whatsapp|google-maps)(\/|$)/, 'central-integracoes'],
+  // 04/12 — telas de ramo barradas também no servidor (antes só sumiam do menu).
+  // Gôndola: validade e lote, sugestão de compra, etiquetas e balança. A leitura do formato
+  // da balança (GET /empresa/balanca) fica livre porque o PDV usa ao abrir.
+  [/^\/estoque\/(lotes|validade)(\/|$)/, 'gondola'],
+  [/^\/compras\/sugestao(\/|$)/, 'gondola'],
+  [/^\/produtos\/(etiquetas-alteradas|carga-balanca)(\/|$)/, 'gondola'],
+  [/^\/empresa\/balanca(\/|$)/, 'gondola', ['PUT', 'POST', 'PATCH', 'DELETE']],
+  // Moda: grade de tamanho e cor. Troca, vale-troca e comissão valem para todos os ramos.
+  [/^\/produtos\/[^/]+\/grade(\/|$)/, 'moda'],
+  // NEXUS CLUB (painel da loja): Completo, Rede ou adicional no Essencial.
+  [/^\/clientes\/clube(\/|$)/, 'clube'],
 ];
 
 /** Módulo do menu que esta rota usa (sem a query), ou null quando a rota não depende do plano. */
-export function moduloDaRota(url: string): string | null {
+export function moduloDaRota(url: string, metodo?: string): string | null {
   const caminho = url.split('?')[0];
-  for (const [re, modulo] of ROTAS_DO_MODULO) if (re.test(caminho)) return modulo;
+  const m = (metodo ?? 'GET').toUpperCase();
+  for (const [re, modulo, metodos] of ROTAS_DO_MODULO) if (re.test(caminho) && (!metodos || metodos.includes(m))) return modulo;
   return null;
 }
 
 /** A rota pode ser usada com esta lista de módulos? (`null` = empresa sem restrição.) */
-export function rotaNoPlano(modulos: string[] | null, url: string): boolean {
+export function rotaNoPlano(modulos: string[] | null, url: string, metodo?: string): boolean {
   if (!modulos) return true;
-  const m = moduloDaRota(url);
+  const m = moduloDaRota(url, metodo);
   return !m || modulos.includes(m);
 }
 
 export const NOME_MODULO: Record<string, string> = {
   mesas: 'Mesas e cozinha', ia: 'IA NEXUS', metas: 'Metas', rh: 'RH', ponto: 'Ponto', 'radar-organizacional': 'Radar organizacional',
   'central-integracoes': 'Marketplaces, WhatsApp e entrega por km',
+  gondola: 'Gôndola (validade, lote, balança e etiquetas)', moda: 'Grade de tamanho e cor', clube: 'NEXUS CLUB',
 };
 
 /**
@@ -157,6 +185,9 @@ export interface EstadoAssinatura {
   trialFim: Date | string;
   atrasadaDesde?: Date | string | null;
   isenta?: boolean | null;
+  /** Bloqueio feito à mão pelo dono no NEXUS Admin: BLOQUEADO ou SOMENTE_LEITURA. */
+  bloqueioManual?: string | null;
+  bloqueioMensagem?: string | null;
 }
 
 const DIA = 86_400_000;
@@ -168,6 +199,8 @@ export interface Acesso {
   motivo: string;
   diasAtraso: number;
   diasRestantesTeste: number | null;
+  /** true = bloqueio feito à mão no Admin (vale mesmo sem ASSINATURA_BLOQUEIO=1). */
+  manual?: boolean;
 }
 
 /**
@@ -180,6 +213,13 @@ export interface Acesso {
  */
 export function nivelDeAcesso(a: EstadoAssinatura, agora: Date = new Date()): Acesso {
   const base = { diasAtraso: 0, diasRestantesTeste: null as number | null };
+  // O bloqueio à mão vence tudo, até a isenção: foi uma decisão do dono para esta empresa.
+  if (a.bloqueioManual === 'BLOQUEADO' || a.bloqueioManual === 'SOMENTE_LEITURA') {
+    const padrao = a.bloqueioManual === 'BLOQUEADO'
+      ? 'Acesso suspenso pelo NEXUS. Fale com o suporte para liberar.'
+      : 'Acesso só para consulta, por decisão do NEXUS. Fale com o suporte para liberar.';
+    return { ...base, nivel: a.bloqueioManual, motivo: a.bloqueioMensagem?.trim() || padrao, manual: true };
+  }
   if (a.isenta) return { ...base, nivel: 'LIVRE', motivo: 'Empresa isenta de cobrança.' };
   const trialFim = new Date(a.trialFim);
   switch (a.status) {

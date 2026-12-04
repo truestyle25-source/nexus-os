@@ -161,6 +161,21 @@ DROP POLICY IF EXISTS nexus_termo_leitura ON public."TermoVersao";
 CREATE POLICY nexus_termo_leitura ON public."TermoVersao" AS PERMISSIVE FOR SELECT TO PUBLIC
   USING ("empresaId" IS NULL OR public.app_consumidor_id() IS NOT NULL);
 
+-- 4c) NEXUS Admin (04/12/2026): dados da plataforma, sem "empresaId", só sistema.
+--     Mesmo texto da migração 202701230000_admin_plataforma_licencas.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['ConfigPlataforma', 'ConfigPlataformaHistorico', 'NotaPlataforma', 'AvisoPlataforma']
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS nexus_sistema ON public.%I', t);
+    EXECUTE format(
+      'CREATE POLICY nexus_sistema ON public.%I FOR ALL TO PUBLIC
+         USING (public.app_escopo_sistema()) WITH CHECK (public.app_escopo_sistema())', t);
+  END LOOP;
+END $$;
+
 -- 5) Controle: nenhuma tabela de public pode ficar sem RLS (exceto o histórico
 --    de migrações do Prisma, que só o dono acessa).
 DO $$

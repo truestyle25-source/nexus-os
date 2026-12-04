@@ -122,6 +122,8 @@ model Empresa {
   fornecedorAvaliacoes       FornecedorAvaliacao[]
   clientes                   Cliente[]
   assinatura                 Assinatura?
+  notasPlataforma            NotaPlataforma[]
+  avisosPlataforma           AvisoPlataforma[]
   importacoes                Importacao[]
   sincronizacoesML           SincronizacaoTarefa[]
   notificacoesMercadoLivre   NotificacaoMercadoLivre[]
@@ -271,6 +273,8 @@ model Filial {
   endereco             String?
   cep                  String?
   telefone             String?
+  // 04/12 (cobrança por loja): depósito/centro de distribuição. Não abre caixa e não é cobrado.
+  deposito             Boolean                 @default(false)
   status               StatusGeral             @default(ATIVO)
   origem               Origem                  @default(MANUAL)
   createdAt            DateTime                @default(now())
@@ -2282,6 +2286,17 @@ model Assinatura {
   // Primeiro vencimento em aberto: base do bloqueio gradual (carência → só leitura → bloqueio).
   atrasadaDesde        DateTime?
   canceladaEm          DateTime?
+  // 04/12 — cobrança por loja, ramo e adicional (valores na tabela de preços do NEXUS Admin).
+  ramosExtras          String[]  @default([])
+  adicionais           String[]  @default([])
+  usuariosExtras       Int       @default(0)
+  descontoPercentual   Int       @default(0)
+  ciclo                String    @default("MENSAL")
+  // Bloqueio feito à mão pelo dono no NEXUS Admin (BLOQUEADO | SOMENTE_LEITURA). Vale mesmo sem ASSINATURA_BLOQUEIO=1.
+  bloqueioManual       String?
+  bloqueioMotivo       String?
+  bloqueioMensagem     String?
+  bloqueadoEm          DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   pagamentos      Pagamento[]
@@ -5017,4 +5032,60 @@ model SessaoLogin {
 
   @@index([empresaId, usuarioId])
   @@index([usuarioId, expiraEm])
+}
+
+// ---------------------------------------------------------------------------
+// NEXUS Admin (04/12/2026): dados da PLATAFORMA, fora do isolamento por empresa.
+// Só o servidor lê e grava (escopo sistema); nenhuma rota de cliente devolve estas tabelas,
+// exceto os avisos ativos, montados pelo servidor. Sem coluna "empresaId" de propósito:
+// a RLS dá a elas a regra "só sistema" (ver 01_rls_policies.sql).
+// ---------------------------------------------------------------------------
+
+/// Configuração da plataforma por chave (ex.: "precos" = tabela de preços).
+model ConfigPlataforma {
+  chave         String   @id
+  valor         Json
+  atualizadoPor String?
+  updatedAt     DateTime @updatedAt
+}
+
+model ConfigPlataformaHistorico {
+  id            String   @id @default(cuid())
+  chave         String
+  valorAnterior Json?
+  valorNovo     Json
+  usuarioId     String?
+  motivo        String?
+  createdAt     DateTime @default(now())
+
+  @@index([chave, createdAt])
+}
+
+/// Anotação interna do dono sobre um cliente. O cliente nunca vê.
+model NotaPlataforma {
+  id               String   @id @default(cuid())
+  empresaClienteId String
+  empresaCliente   Empresa  @relation(fields: [empresaClienteId], references: [id], onDelete: Cascade)
+  texto            String
+  autorId          String?
+  createdAt        DateTime @default(now())
+
+  @@index([empresaClienteId, createdAt])
+}
+
+/// Faixa de aviso no sistema: para um cliente (empresaClienteId) ou para todos (nulo).
+model AvisoPlataforma {
+  id               String    @id @default(cuid())
+  empresaClienteId String?
+  empresaCliente   Empresa?  @relation(fields: [empresaClienteId], references: [id], onDelete: Cascade)
+  titulo           String
+  texto            String
+  nivel            String    @default("INFO")
+  inicio           DateTime  @default(now())
+  fim              DateTime?
+  ativo            Boolean   @default(true)
+  criadoPor        String?
+  createdAt        DateTime  @default(now())
+
+  @@index([ativo, inicio])
 }

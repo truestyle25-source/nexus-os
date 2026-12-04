@@ -1,4 +1,5 @@
 import { exigirLimiteDoPlano } from '../assinatura/acesso.service.js';
+import { atualizarMensalidade, valorExtraConfirmado } from '../assinatura/licenca.service.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
@@ -297,15 +298,17 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
         cnpj: z.string().optional(),
         cidade: z.string().optional(),
         estado: z.string().optional(),
+        // 04/12: depósito/centro de distribuição — não abre caixa e não é cobrado.
+        deposito: z.boolean().optional(),
         origem: origemSchema.default('MANUAL'),
       });
       const data = schema.parse(req.body);
       if (data.empresaId !== req.user.empresaId) throw NaoAutorizado('Empresa inválida para esta sessão.');
-      // D8 (SIM-C) — limite de lojas do plano.
-      await exigirLimiteDoPlano(req.user.empresaId, 'filiais');
+      // D8 (SIM-C), 04/12 — limite de lojas do plano e confirmação do valor da loja a mais.
+      const depois = data.deposito ? null : await exigirLimiteDoPlano(req.user.empresaId, 'filiais', valorExtraConfirmado(req as any));
       const filial = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const nova = await tx.filial.create({
-          data: { empresaId: data.empresaId, nome: data.nome, cnpj: data.cnpj, cidade: data.cidade, estado: data.estado, origem: data.origem },
+          data: { empresaId: data.empresaId, nome: data.nome, cnpj: data.cnpj, cidade: data.cidade, estado: data.estado, deposito: Boolean(data.deposito), origem: data.origem },
         });
         // Mantém o invariante Produto×Filial (ver estoque.service.ts):
         // uma filial nova precisa de uma linha de Estoque (quantidade 0)
@@ -323,6 +326,7 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
         origem: data.origem,
         ip: req.ip,
       });
+      if (depois) await depois();
       return filial;
     },
   );
@@ -335,7 +339,7 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
       const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
       const f = await prisma.filial.findFirst({
         where: { id, empresaId: req.user.empresaId },
-        select: { id: true, nome: true, cnpj: true, inscricaoEstadual: true, endereco: true, cep: true, cidade: true, estado: true, telefone: true, fusoHorario: true, status: true, createdAt: true },
+        select: { id: true, nome: true, cnpj: true, inscricaoEstadual: true, endereco: true, cep: true, cidade: true, estado: true, telefone: true, fusoHorario: true, deposito: true, status: true, createdAt: true },
       });
       if (!f) throw NaoEncontrado('Filial não encontrada nesta empresa.');
       return f;
@@ -359,9 +363,20 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
         telefone: z.string().max(30).nullable().optional(),
         fusoHorario: z.string().max(60).refine(fusoValido, 'Fuso horário inválido.').optional(),
         status: z.enum(['ATIVO', 'INATIVO']).optional(),
+        deposito: z.boolean().optional(),
       }).parse(req.body ?? {});
       const atual = await prisma.filial.findFirst({ where: { id, empresaId: req.user.empresaId } });
       if (!atual) throw NaoEncontrado('Filial não encontrada nesta empresa.');
+      // 04/12 — cobrança por loja: reativar uma loja ou deixar de ser depósito é abrir uma loja que vende.
+      const vendiaAntes = atual.status === 'ATIVO' && !atual.deposito;
+      const vendeDepois = (d.status ?? atual.status) === 'ATIVO' && !(d.deposito ?? atual.deposito);
+      if (d.deposito === true && !atual.deposito) {
+        const caixaAberto = await prisma.caixa.count({ where: { filialId: id, status: 'ABERTO' } });
+        if (caixaAberto) throw new ErroDeNegocio('Feche os caixas abertos desta loja antes de marcá-la como depósito.', 409);
+      }
+      const depoisCobranca = !vendiaAntes && vendeDepois
+        ? await exigirLimiteDoPlano(req.user.empresaId, 'filiais', valorExtraConfirmado(req as any))
+        : vendiaAntes !== vendeDepois ? async () => { await atualizarMensalidade(req.user.empresaId); } : null;
       const cnpj = digitosOuNulo(d.cnpj);
       if (cnpj && !isValidCnpj(cnpj)) throw new ErroDeNegocio('CNPJ da filial inválido — confira os dígitos.', 422);
       if (d.estado && !/^[A-Za-z]{2}$/.test(d.estado.trim())) throw new ErroDeNegocio('UF inválida: use as duas letras do estado (ex.: SP).', 422);
@@ -379,7 +394,9 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
       if (d.estado !== undefined) data.estado = d.estado ? d.estado.trim().toUpperCase() : null;
       if (d.fusoHorario !== undefined) data.fusoHorario = d.fusoHorario;
       if (d.status !== undefined) data.status = d.status;
+      if (d.deposito !== undefined) data.deposito = d.deposito;
       const nova = await prisma.filial.update({ where: { id }, data });
+      if (depoisCobranca) await depoisCobranca();
       await registrarAuditoria({
         usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'Filial', entidadeId: id,
         valorAnterior: { nome: atual.nome, cnpj: atual.cnpj, inscricaoEstadual: atual.inscricaoEstadual, cidade: atual.cidade, estado: atual.estado, fusoHorario: atual.fusoHorario, status: atual.status },

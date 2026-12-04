@@ -1,4 +1,5 @@
 import { exigirLimiteDoPlano } from '../assinatura/acesso.service.js';
+import { valorExtraConfirmado } from '../assinatura/licenca.service.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
@@ -54,8 +55,8 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
         origem: origemSchema.default('MANUAL'),
       });
       const data = schema.parse(req.body);
-      // D8 (SIM-C) — limite de usuários do plano.
-      await exigirLimiteDoPlano(req.user.empresaId, 'usuarios');
+      // D8 (SIM-C), 04/12 — limite de usuários do plano; acima dele, confirma o valor do usuário extra.
+      const depoisCobranca = await exigirLimiteDoPlano(req.user.empresaId, 'usuarios', valorExtraConfirmado(req as any));
       if (data.filialId) {
         const filial = await prisma.filial.findFirst({ where: { id: data.filialId, empresaId: req.user.empresaId } });
         if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
@@ -96,6 +97,7 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
         origem: data.origem,
         ip: req.ip,
       });
+      await depoisCobranca();
       return { id: usuario.id, nome: usuario.nome, email: usuario.email, cargo: usuario.cargo, filialId: usuario.filialId };
     },
   );
