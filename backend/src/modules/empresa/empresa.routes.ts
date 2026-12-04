@@ -5,10 +5,11 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { NaoAutorizado, NaoEncontrado, Conflito } from '../../lib/erros.js';
+import { NaoAutorizado, NaoEncontrado, Conflito, ErroDeNegocio } from '../../lib/erros.js';
 import { comoSistema } from '../../lib/tenant-context.js';
 import { criarEstoqueParaFilial } from '../estoque/estoque.service.js';
 import { isValidCnpj } from '../../domain/cnpj.js';
+import { limparCacheParametros } from '../parametros/parametros.service.js';
 
 const origemSchema = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO']);
 
@@ -38,8 +39,15 @@ const empresaEditableSchema = z
     endereco: z.string().max(200).nullable().optional(),
     cidade: z.string().max(120).nullable().optional(),
     estado: z.string().max(2).nullable().optional(),
+    // Configurações › Empresa e filiais: fuso usado no ponto, no dia do caixa e no horário de acesso.
+    fusoHorario: z.string().max(60).refine(fusoValido, 'Fuso horário inválido.').optional(),
   })
   .refine((d) => Object.keys(d).length > 0, { message: 'Nenhum campo para atualizar.' });
+
+/** Fuso IANA que o Node reconhece (ex.: America/Manaus). */
+function fusoValido(f: string): boolean {
+  try { new Intl.DateTimeFormat('pt-BR', { timeZone: f }); return true; } catch { return false; }
+}
 
 /** Vazio -> null: o banco guarda "não informado" como NULL, não como ''. */
 const vazioParaNulo = (v?: string | null): string | null | undefined => {
@@ -129,6 +137,7 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
       if (cnpj !== undefined) data.cnpj = cnpj;
       if (corpo.inscricaoEstadual !== undefined) data.inscricaoEstadual = vazioParaNulo(corpo.inscricaoEstadual);
       if (corpo.regimeTributario !== undefined) data.regimeTributario = corpo.regimeTributario;
+      if (corpo.fusoHorario !== undefined) data.fusoHorario = corpo.fusoHorario;
       if (corpo.responsavelCpf !== undefined) data.responsavelCpf = digitosOuNulo(corpo.responsavelCpf);
       if (corpo.responsavelRg !== undefined) data.responsavelRg = vazioParaNulo(corpo.responsavelRg);
       if (corpo.cep !== undefined) data.cep = digitosOuNulo(corpo.cep);
@@ -150,6 +159,7 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
       if (!anterior) throw NaoEncontrado('Empresa não encontrada.');
 
       const empresa = await prisma.empresa.update({ where: { id: req.user.empresaId }, data });
+      limparCacheParametros(req.user.empresaId);
 
       // Auditoria só com os campos que de fato mudaram de valor — evita
       // poluir o histórico com "cidade: mesma cidade".
@@ -314,6 +324,68 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
         ip: req.ip,
       });
       return filial;
+    },
+  );
+
+  /** Ficha completa de uma filial (Configurações › Empresa e filiais). */
+  app.get(
+    '/filiais/:id/ficha',
+    { preHandler: [app.authenticate, await permissaoMiddleware('empresa', 'visualizar')] },
+    async (req: FastifyRequest) => {
+      const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
+      const f = await prisma.filial.findFirst({
+        where: { id, empresaId: req.user.empresaId },
+        select: { id: true, nome: true, cnpj: true, inscricaoEstadual: true, endereco: true, cep: true, cidade: true, estado: true, telefone: true, fusoHorario: true, status: true, createdAt: true },
+      });
+      if (!f) throw NaoEncontrado('Filial não encontrada nesta empresa.');
+      return f;
+    },
+  );
+
+  /** Edita a filial. Inativar a última filial ativa é recusado (a loja ficaria sem balcão). */
+  app.put(
+    '/filiais/:id',
+    { preHandler: [app.authenticate, await permissaoMiddleware('empresa', 'editar')] },
+    async (req: FastifyRequest) => {
+      const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
+      const d = z.object({
+        nome: z.string().trim().min(2).max(120).optional(),
+        cnpj: z.string().max(20).nullable().optional(),
+        inscricaoEstadual: z.string().max(32).nullable().optional(),
+        endereco: z.string().max(200).nullable().optional(),
+        cep: z.string().max(12).nullable().optional(),
+        cidade: z.string().max(120).nullable().optional(),
+        estado: z.string().max(2).nullable().optional(),
+        telefone: z.string().max(30).nullable().optional(),
+        fusoHorario: z.string().max(60).refine(fusoValido, 'Fuso horário inválido.').optional(),
+        status: z.enum(['ATIVO', 'INATIVO']).optional(),
+      }).parse(req.body ?? {});
+      const atual = await prisma.filial.findFirst({ where: { id, empresaId: req.user.empresaId } });
+      if (!atual) throw NaoEncontrado('Filial não encontrada nesta empresa.');
+      const cnpj = digitosOuNulo(d.cnpj);
+      if (cnpj && !isValidCnpj(cnpj)) throw new ErroDeNegocio('CNPJ da filial inválido — confira os dígitos.', 422);
+      if (d.estado && !/^[A-Za-z]{2}$/.test(d.estado.trim())) throw new ErroDeNegocio('UF inválida: use as duas letras do estado (ex.: SP).', 422);
+      if (d.status === 'INATIVO' && atual.status === 'ATIVO') {
+        const ativas = await prisma.filial.count({ where: { empresaId: req.user.empresaId, status: 'ATIVO' } });
+        if (ativas <= 1) throw new ErroDeNegocio('Esta é a única filial ativa: a empresa precisa de pelo menos uma.', 409);
+        const caixaAberto = await prisma.caixa.count({ where: { filialId: id, status: 'ABERTO' } });
+        if (caixaAberto) throw new ErroDeNegocio('Feche os caixas abertos desta filial antes de inativá-la.', 409);
+      }
+      const data: Record<string, unknown> = {};
+      if (d.nome !== undefined) data.nome = d.nome;
+      if (cnpj !== undefined) data.cnpj = cnpj;
+      for (const k of ['inscricaoEstadual', 'endereco', 'cidade', 'telefone'] as const) if (d[k] !== undefined) data[k] = vazioParaNulo(d[k]);
+      if (d.cep !== undefined) data.cep = digitosOuNulo(d.cep);
+      if (d.estado !== undefined) data.estado = d.estado ? d.estado.trim().toUpperCase() : null;
+      if (d.fusoHorario !== undefined) data.fusoHorario = d.fusoHorario;
+      if (d.status !== undefined) data.status = d.status;
+      const nova = await prisma.filial.update({ where: { id }, data });
+      await registrarAuditoria({
+        usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'Filial', entidadeId: id,
+        valorAnterior: { nome: atual.nome, cnpj: atual.cnpj, inscricaoEstadual: atual.inscricaoEstadual, cidade: atual.cidade, estado: atual.estado, fusoHorario: atual.fusoHorario, status: atual.status },
+        valorNovo: data as Prisma.InputJsonValue, origem: 'MANUAL', ip: req.ip, contexto: `Filial ${nova.nome} editada em Configurações`,
+      });
+      return nova;
     },
   );
 

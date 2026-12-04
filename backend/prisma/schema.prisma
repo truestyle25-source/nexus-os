@@ -266,6 +266,11 @@ model Filial {
   // para data operacional do caixa/vendas. Ausente => America/Sao_Paulo.
   // UTC continua sendo o instante absoluto (createdAt); o fuso só deriva o DIA operacional.
   fusoHorario          String?                 @default("America/Sao_Paulo")
+  // Configurações › Empresa e filiais: dados da loja usados no cadastro fiscal.
+  inscricaoEstadual    String?
+  endereco             String?
+  cep                  String?
+  telefone             String?
   status               StatusGeral             @default(ATIVO)
   origem               Origem                  @default(MANUAL)
   createdAt            DateTime                @default(now())
@@ -333,6 +338,10 @@ model Usuario {
   status                    StatusGeral                @default(ATIVO)
   origem                    Origem                     @default(MANUAL)
   cargo                     String?
+  /// Configurações › Perfis de acesso: perfil personalizado aplicado (null = só o cargo).
+  perfilAcessoId            String?
+  /// Configurações › Segurança: quando a senha foi trocada (base da validade da senha).
+  senhaAlteradaEm           DateTime?
   ultimoLogin               DateTime?
   permissoes                Permissao[]
   caixas                    Caixa[]
@@ -4940,4 +4949,72 @@ model ChamadoSuporte {
 
   @@index([empresaId, createdAt])
   @@index([status, prazo])
+}
+
+// ============================================================================
+// Configurações nível ERP (04/12/2026): parâmetros por empresa e por filial,
+// histórico de mudanças, perfis de acesso personalizados e sessões abertas.
+// ============================================================================
+
+/// Valor de um parâmetro. filialId "" = vale para a empresa inteira; com id = só naquela filial.
+/// Sem linha, vale o padrão do catálogo (backend/src/modules/parametros/catalogo.ts).
+model Parametro {
+  id             String   @id @default(cuid())
+  empresaId      String
+  filialId       String   @default("")
+  chave          String
+  valor          Json
+  atualizadoPor  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([empresaId, filialId, chave])
+  @@index([empresaId])
+}
+
+/// Quem mudou qual parâmetro, quando, de quanto para quanto.
+model ParametroHistorico {
+  id            String   @id @default(cuid())
+  empresaId     String
+  filialId      String   @default("")
+  chave         String
+  valorAnterior Json?
+  valorNovo     Json?
+  usuarioId     String?
+  usuarioNome   String?
+  origem        String   @default("MANUAL") // MANUAL | COPIA | IMPORTACAO | MODELO | PADRAO
+  createdAt     DateTime @default(now())
+
+  @@index([empresaId, createdAt])
+}
+
+/// Perfil de acesso criado pela empresa (além dos 4 cargos prontos).
+model PerfilAcesso {
+  id          String   @id @default(cuid())
+  empresaId   String
+  nome        String
+  descricao   String?
+  /// Lista de { modulo, acao }.
+  permissoes  Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([empresaId, nome])
+  @@index([empresaId])
+}
+
+/// Uma sessão aberta (login). Encerrar = revogar o jti.
+model SessaoLogin {
+  id          String    @id @default(cuid())
+  empresaId   String
+  usuarioId   String
+  jti         String    @unique
+  ip          String?
+  navegador   String?
+  criadaEm    DateTime  @default(now())
+  expiraEm    DateTime
+  encerradaEm DateTime?
+
+  @@index([empresaId, usuarioId])
+  @@index([usuarioId, expiraEm])
 }

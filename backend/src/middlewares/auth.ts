@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma.js'
 import { abrirContextoRequisicao, comoSistema, definirTenantDaRequisicao } from '../lib/tenant-context.js'
 import { acessoDaEmpresa, bloqueioLigado, planoDaEmpresa } from '../modules/assinatura/acesso.service.js'
 import { modulosDoPlano, moduloDaRota, NOME_MODULO, requisicaoPermitida } from '../modules/assinatura/planos.js'
+import { regraDeAcesso } from '../modules/parametros/acesso-regras.js'
 
 /**
  * Valida o identificador do usuário extraído do JWT.
@@ -14,7 +15,7 @@ import { modulosDoPlano, moduloDaRota, NOME_MODULO, requisicaoPermitida } from '
  - O usuário está ativo (status = 'ATIVO')
  - Retorna também a empresaId para validação de contexto (empresa diferente)
  */
-async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs?: unknown } | null | undefined): Promise<{ id: string; empresaId: string; cargo: string | null; doisFatores: boolean } | null> {
+async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs?: unknown } | null | undefined): Promise<{ id: string; empresaId: string; cargo: string | null; doisFatores: boolean; senhaDesde: Date | null } | null> {
   const rawId = user?.id
 
   // 1. Verificar se o ID existe e é do tipo string
@@ -35,7 +36,7 @@ async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs
   const usuarioExistente = await comoSistema('auth:validar-usuario', () =>
     prisma.usuario.findFirst({
       where: { id },
-      select: { id: true, status: true, empresaId: true, sessoesValidasDesde: true, cargo: true, doisFatoresAtivoEm: true },
+      select: { id: true, status: true, empresaId: true, sessoesValidasDesde: true, cargo: true, doisFatoresAtivoEm: true, senhaAlteradaEm: true, createdAt: true },
     }),
   )
 
@@ -68,6 +69,8 @@ async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs
     empresaId: usuarioExistente.empresaId,
     cargo: usuarioExistente.cargo ?? null,
     doisFatores: Boolean(usuarioExistente.doisFatoresAtivoEm),
+    // Base da validade da senha (Configurações › Segurança): última troca, ou a criação da conta.
+    senhaDesde: usuarioExistente.senhaAlteradaEm ?? usuarioExistente.createdAt ?? null,
   }
 }
 
@@ -168,6 +171,10 @@ export const registerAuthentication = fp(async (app: any) => {
     if (precisaLigarDoisFatores(usuarioValidado, request.url)) {
       return reply.status(403).send({ error: 'Gerentes precisam ligar o login em duas etapas antes de continuar.', codigo: 'EXIGE_DOIS_FATORES' })
     }
+
+    // Configurações › Segurança: senha vencida e horário de acesso da equipe.
+    const regra = await regraDeAcesso(usuarioValidado.empresaId, usuarioValidado, request.url)
+    if (regra) return reply.status(403).send(regra)
 
     // D7 (SIM-C): módulo fora do plano (ou do ramo) fica fechado também no servidor, não só no menu.
     const moduloPedido = moduloDaRota(request.url)

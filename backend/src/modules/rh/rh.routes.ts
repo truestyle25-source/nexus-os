@@ -49,6 +49,7 @@ import { montarVerbas, devePagarMulta, diasDeContrato, TIPOS_DESLIGAMENTO } from
 import { dataBr, valorBr, empresaDoUsuario } from './rh.utils.js';
 import { gerarPdf, type Bloco } from '../../lib/pdf.js';
 import type { TipoAviso } from './verbas.js';
+import { parametroNumero } from '../parametros/parametros.service.js';
 
 /**
  * Gerador de PDF mínimo, sem dependência externa.
@@ -680,6 +681,9 @@ export async function rhRoutes(app: FastifyInstance) {
   app.post('/rh/advertencias', { preHandler: [(app as any).authenticate, await permissaoMiddleware('rh', 'criar')] }, async (req:any, reply:any) => {
     const { funcionarioId, tipo, motivo, descricao, data, aplicadaPor } = req.body as any;
     if (!funcionarioId || !motivo) return reply.status(400).send({ error: 'Informe funcionário e motivo.' });
+    const motivoMinimo = await parametroNumero(req.user.empresaId, 'rh.advertenciaMotivoMinimo');
+    const textoMotivo = `${String(motivo).trim()} ${String(descricao ?? '').trim()}`.trim();
+    if (motivoMinimo > 0 && textoMotivo.length < motivoMinimo) return reply.status(422).send({ error: `Descreva o motivo com pelo menos ${motivoMinimo} caracteres (Configurações › RH).` });
     if (tipo && !['VERBAL', 'ESCRITA'].includes(tipo)) return reply.status(400).send({ error: 'Tipo de advertência inválido (Verbal ou Escrita).' });
     const func = await prisma.funcionario.findFirst({ where: { id: funcionarioId, empresaId: req.user.empresaId } });
     if (!func) return reply.status(404).send({ error: 'Funcionário não encontrado.' });
@@ -716,7 +720,9 @@ export async function rhRoutes(app: FastifyInstance) {
     // anos — dado de RH irreal que ninguém corrigiria depois. 365 dias é o
     // limite máximo razoável para um período aquisitivo inteiro.
     // CLT art. 474: suspensão acima de 30 dias consecutivos equivale a rescisão injusta.
-    if (!Number.isInteger(Number(dias)) || Number(dias) > 30) return reply.status(422).send({ error: 'A suspensão é de 1 a 30 dias (CLT, art. 474).' });
+    // Configurações › RH pode baixar o teto da empresa (nunca passar de 30).
+    const maxDias = Math.min(30, await parametroNumero(req.user.empresaId, 'rh.suspensaoMaximaDias'));
+    if (!Number.isInteger(Number(dias)) || Number(dias) > maxDias) return reply.status(422).send({ error: maxDias < 30 ? `A suspensão nesta empresa é de 1 a ${maxDias} dias (Configurações › RH).` : 'A suspensão é de 1 a 30 dias (CLT, art. 474).' });
     const func = await prisma.funcionario.findFirst({ where: { id: funcionarioId, empresaId: req.user.empresaId } });
     if (!func) return reply.status(404).send({ error: 'Funcionário não encontrado.' });
     if (estaForaDaEmpresa(func.status)) return reply.status(409).send({ error: 'Funcionário desligado não recebe suspensão.' });

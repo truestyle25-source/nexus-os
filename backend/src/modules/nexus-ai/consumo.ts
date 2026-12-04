@@ -8,6 +8,7 @@
  *   NEXUS_AI_EXECUCOES_MES (padrão 500) · NEXUS_AI_CUSTO_MES_CENTAVOS (padrão 5000 = R$ 50,00)
  */
 import { prisma } from '../../lib/prisma.js';
+import { parametroNumero } from '../parametros/parametros.service.js';
 
 const num = (v: string | undefined, padrao: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : padrao; };
 
@@ -26,9 +27,14 @@ export async function usoDoMes(empresaId: string, agora = new Date()) {
 }
 
 export async function limitesDaEmpresa(empresaId: string) {
-  const l = await prisma.aILimite.findUnique({ where: { empresaId } });
+  const [l, daEmpresa] = await Promise.all([
+    prisma.aILimite.findUnique({ where: { empresaId } }),
+    // Configurações › IA: a empresa pode pôr um teto MENOR que o do plano (nunca maior).
+    parametroNumero(empresaId, 'ia.limitePerguntasMes').catch(() => 0),
+  ]);
+  const doPlano = l?.execucoesMes ?? num(process.env.NEXUS_AI_EXECUCOES_MES, 500);
   return {
-    execucoesMes: l?.execucoesMes ?? num(process.env.NEXUS_AI_EXECUCOES_MES, 500),
+    execucoesMes: daEmpresa > 0 && (doPlano === 0 || daEmpresa < doPlano) ? daEmpresa : doPlano,
     custoMesCentavos: l?.custoMesCentavos ?? num(process.env.NEXUS_AI_CUSTO_MES_CENTAVOS, 5000),
     bloqueadoManualmente: l?.bloqueadoManualmente ?? false,
   };

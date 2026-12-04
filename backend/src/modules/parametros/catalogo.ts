@@ -1,0 +1,236 @@
+/**
+ * Configurações nível ERP — catálogo único dos parâmetros da empresa.
+ *
+ * Cada parâmetro diz: em que aba aparece, o tipo, o padrão (que é exatamente o
+ * comportamento que o sistema tinha antes de existir o parâmetro), os limites,
+ * se pode ter valor próprio por filial e ONDE o servidor aplica a regra.
+ * Só entra aqui o que o servidor realmente aplica: a tela nunca mostra uma
+ * chave que não muda nada.
+ *
+ * Arquivo puro (sem Prisma), para ser testado com node:test.
+ */
+
+export const GRUPOS_PARAMETRO = ['SEGURANCA', 'PDV', 'ESTOQUE', 'FINANCEIRO', 'RH', 'IA'] as const;
+export type GrupoParametro = (typeof GRUPOS_PARAMETRO)[number];
+
+type Base = {
+  chave: string;
+  grupo: GrupoParametro;
+  rotulo: string;
+  ajuda: string;
+  /** Onde o servidor aplica (aparece na tela, para ninguém achar que é enfeite). */
+  ondeVale: string;
+  /** true = cada filial pode ter valor próprio; false = só da empresa. */
+  porFilial: boolean;
+};
+export type DefNumero = Base & { tipo: 'numero'; padrao: number; min: number; max: number; unidade?: string; inteiro?: boolean };
+export type DefBooleano = Base & { tipo: 'booleano'; padrao: boolean };
+/** Faixa de horário "HH:MM-HH:MM"; vazio = sem restrição. */
+export type DefHorario = Base & { tipo: 'horario'; padrao: string };
+export type DefParametro = DefNumero | DefBooleano | DefHorario;
+export type ValorParametro = number | boolean | string;
+
+export const PARAMETROS: DefParametro[] = [
+  // ------------------------------ Segurança ------------------------------
+  {
+    chave: 'seguranca.senhaTamanhoMinimo', grupo: 'SEGURANCA', tipo: 'numero', padrao: 8, min: 8, max: 32, inteiro: true, unidade: 'caracteres',
+    rotulo: 'Tamanho mínimo da senha', ajuda: 'Vale ao criar usuário, trocar e redefinir a senha.',
+    ondeVale: 'Servidor: criar usuário, trocar senha e redefinir senha.', porFilial: false,
+  },
+  {
+    chave: 'seguranca.senhaValidadeDias', grupo: 'SEGURANCA', tipo: 'numero', padrao: 0, min: 0, max: 365, inteiro: true, unidade: 'dias',
+    rotulo: 'Trocar a senha a cada', ajuda: '0 = a senha não vence. Vencida, a pessoa entra mas só consegue trocar a senha.',
+    ondeVale: 'Servidor: toda requisição confere a data da última troca.', porFilial: false,
+  },
+  {
+    chave: 'seguranca.sessaoHoras', grupo: 'SEGURANCA', tipo: 'numero', padrao: 8, min: 1, max: 24, inteiro: true, unidade: 'horas',
+    rotulo: 'Tempo da sessão', ajuda: 'Depois disso a pessoa precisa entrar de novo.',
+    ondeVale: 'Servidor: validade do login emitido.', porFilial: false,
+  },
+  {
+    chave: 'seguranca.horarioAcessoEquipe', grupo: 'SEGURANCA', tipo: 'horario', padrao: '',
+    rotulo: 'Horário de acesso da equipe', ajuda: 'Operadores e supervisores só entram neste horário (ex.: 06:00-23:00). Vazio = qualquer hora. Gestores não têm restrição.',
+    ondeVale: 'Servidor: login e toda requisição de operador/supervisor.', porFilial: false,
+  },
+
+  // --------------------------------- PDV ---------------------------------
+  {
+    chave: 'pdv.descontoMaxOperadorPct', grupo: 'PDV', tipo: 'numero', padrao: 10, min: 0, max: 100, unidade: '%',
+    rotulo: 'Desconto máximo do operador', ajuda: 'Acima disso o PDV pede a autorização de um supervisor.',
+    ondeVale: 'Servidor: registro da venda (alçada de desconto).', porFilial: true,
+  },
+  {
+    chave: 'pdv.descontoMaxSupervisorPct', grupo: 'PDV', tipo: 'numero', padrao: 30, min: 0, max: 100, unidade: '%',
+    rotulo: 'Desconto máximo do supervisor', ajuda: 'Acima disso só o gerente autoriza.',
+    ondeVale: 'Servidor: registro da venda (alçada de desconto).', porFilial: true,
+  },
+  {
+    chave: 'pdv.motivoCancelamentoMinimo', grupo: 'PDV', tipo: 'numero', padrao: 10, min: 3, max: 200, inteiro: true, unidade: 'caracteres',
+    rotulo: 'Motivo do cancelamento com pelo menos', ajuda: 'Tamanho mínimo do motivo ao cancelar uma venda.',
+    ondeVale: 'Servidor: cancelamento de venda.', porFilial: true,
+  },
+
+  // ------------------------------- Estoque -------------------------------
+  {
+    chave: 'estoque.motivoAjusteObrigatorio', grupo: 'ESTOQUE', tipo: 'booleano', padrao: false,
+    rotulo: 'Motivo obrigatório em ajuste e saída manual', ajuda: 'A movimentação manual sem motivo é recusada.',
+    ondeVale: 'Servidor: entrada, saída e ajuste manual de estoque.', porFilial: true,
+  },
+  {
+    chave: 'estoque.divergenciaMaximaInventarioPct', grupo: 'ESTOQUE', tipo: 'numero', padrao: 0, min: 0, max: 100, unidade: '%',
+    rotulo: 'Divergência máxima do inventário', ajuda: '0 = sem limite. Acima disso, só quem administra o estoque conclui a contagem.',
+    ondeVale: 'Servidor: concluir folha de inventário.', porFilial: true,
+  },
+
+  // ------------------------------ Financeiro -----------------------------
+  {
+    chave: 'financeiro.centroCustoObrigatorio', grupo: 'FINANCEIRO', tipo: 'booleano', padrao: false,
+    rotulo: 'Centro de custo obrigatório em despesas', ajuda: 'Despesa sem centro de custo é recusada.',
+    ondeVale: 'Servidor: novo lançamento financeiro.', porFilial: false,
+  },
+  {
+    chave: 'financeiro.limiteDespesaSemAprovacao', grupo: 'FINANCEIRO', tipo: 'numero', padrao: 0, min: 0, max: 10_000_000, unidade: 'R$',
+    rotulo: 'Despesa acima deste valor precisa de quem administra o financeiro', ajuda: '0 = sem limite.',
+    ondeVale: 'Servidor: novo lançamento financeiro.', porFilial: false,
+  },
+  {
+    chave: 'financeiro.vencimentoPadraoDias', grupo: 'FINANCEIRO', tipo: 'numero', padrao: 0, min: 0, max: 120, inteiro: true, unidade: 'dias',
+    rotulo: 'Vencimento padrão', ajuda: 'Conta em aberto lançada sem vencimento vence esta quantidade de dias depois. 0 = fica sem vencimento, como hoje.',
+    ondeVale: 'Servidor: novo lançamento financeiro.', porFilial: false,
+  },
+
+  // ---------------------------------- RH ---------------------------------
+  {
+    chave: 'rh.suspensaoMaximaDias', grupo: 'RH', tipo: 'numero', padrao: 30, min: 1, max: 30, inteiro: true, unidade: 'dias',
+    rotulo: 'Suspensão máxima', ajuda: 'A CLT (art. 474) não deixa passar de 30 dias.',
+    ondeVale: 'Servidor: registrar suspensão.', porFilial: false,
+  },
+  {
+    chave: 'rh.advertenciaMotivoMinimo', grupo: 'RH', tipo: 'numero', padrao: 0, min: 0, max: 500, inteiro: true, unidade: 'caracteres',
+    rotulo: 'Motivo da advertência com pelo menos', ajuda: '0 = sem mínimo.',
+    ondeVale: 'Servidor: registrar advertência.', porFilial: false,
+  },
+
+  // ---------------------------------- IA ---------------------------------
+  {
+    chave: 'ia.limitePerguntasMes', grupo: 'IA', tipo: 'numero', padrao: 0, min: 0, max: 100_000, inteiro: true, unidade: 'por mês',
+    rotulo: 'Limite de perguntas à IA no mês', ajuda: '0 = usa o limite do seu plano. Nunca passa do limite do plano.',
+    ondeVale: 'Servidor: cada pergunta à NEXUS AI.', porFilial: false,
+  },
+];
+
+export const PARAMETRO_POR_CHAVE: ReadonlyMap<string, DefParametro> = new Map(PARAMETROS.map((p) => [p.chave, p]));
+
+export function padroes(): Record<string, ValorParametro> {
+  return Object.fromEntries(PARAMETROS.map((p) => [p.chave, p.padrao]));
+}
+
+const HORARIO = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Valida e normaliza um valor. Devolve { ok:false, erro } com texto para a pessoa. */
+export function validarValor(def: DefParametro, bruto: unknown): { ok: true; valor: ValorParametro } | { ok: false; erro: string } {
+  if (def.tipo === 'booleano') {
+    if (typeof bruto !== 'boolean') return { ok: false, erro: `${def.rotulo}: escolha sim ou não.` };
+    return { ok: true, valor: bruto };
+  }
+  if (def.tipo === 'horario') {
+    const s = typeof bruto === 'string' ? bruto.replace(/\s/g, '') : '';
+    if (s === '') return { ok: true, valor: '' };
+    if (!HORARIO.test(s)) return { ok: false, erro: `${def.rotulo}: use o formato 06:00-23:00.` };
+    const [a, b] = s.split('-');
+    if (a === b) return { ok: false, erro: `${def.rotulo}: início e fim iguais.` };
+    return { ok: true, valor: s };
+  }
+  const n = typeof bruto === 'number' ? bruto : typeof bruto === 'string' && bruto.trim() !== '' ? Number(bruto.replace(',', '.')) : NaN;
+  if (!Number.isFinite(n)) return { ok: false, erro: `${def.rotulo}: digite um número.` };
+  if (def.inteiro && !Number.isInteger(n)) return { ok: false, erro: `${def.rotulo}: use um número inteiro.` };
+  if (n < def.min || n > def.max) return { ok: false, erro: `${def.rotulo}: use um valor de ${def.min} a ${def.max}.` };
+  return { ok: true, valor: n };
+}
+
+/** Minutos desde 00:00 de "HH:MM". */
+const minutos = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/** A hora local (HH:MM) está dentro da faixa? Faixa vazia = sempre. Aceita virar a meia-noite (22:00-06:00). */
+export function dentroDoHorario(faixa: string, horaLocal: string): boolean {
+  if (!faixa) return true;
+  const [ini, fim] = faixa.split('-').map(minutos);
+  const h = minutos(horaLocal);
+  return ini < fim ? h >= ini && h < fim : h >= ini || h < fim;
+}
+
+/** Hora local "HH:MM" num fuso IANA. */
+export function horaNoFuso(fuso: string, agora = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(agora);
+  } catch {
+    return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(agora);
+  }
+}
+
+/**
+ * Resolve o valor efetivo: filial > empresa > padrão do catálogo.
+ * `linhas` vem do banco ({ filialId, chave, valor }); valor inválido é ignorado
+ * (cai no nível de cima), para um dado antigo nunca derrubar uma venda.
+ */
+export function resolverValores(
+  linhas: Array<{ filialId: string; chave: string; valor: unknown }>,
+  filialId?: string | null,
+): Record<string, { valor: ValorParametro; origem: 'padrao' | 'empresa' | 'filial' }> {
+  const out: Record<string, { valor: ValorParametro; origem: 'padrao' | 'empresa' | 'filial' }> = {};
+  for (const def of PARAMETROS) {
+    out[def.chave] = { valor: def.padrao, origem: 'padrao' };
+    const daEmpresa = linhas.find((l) => l.chave === def.chave && l.filialId === '');
+    if (daEmpresa) {
+      const v = validarValor(def, daEmpresa.valor);
+      if (v.ok) out[def.chave] = { valor: v.valor, origem: 'empresa' };
+    }
+    if (filialId && def.porFilial) {
+      const daFilial = linhas.find((l) => l.chave === def.chave && l.filialId === filialId);
+      if (daFilial) {
+        const v = validarValor(def, daFilial.valor);
+        if (v.ok) out[def.chave] = { valor: v.valor, origem: 'filial' };
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Modelos prontos por ramo (aplicados pelo botão "Usar modelo do ramo").
+ * Só mudam o que faz sentido para o ramo; o resto fica no padrão.
+ */
+export const MODELOS_POR_RAMO: Record<string, { nome: string; descricao: string; valores: Record<string, ValorParametro> }> = {
+  MERCADO: {
+    nome: 'Mercado', descricao: 'Caixa rápido, desconto curto no caixa e inventário com limite de divergência.',
+    valores: { 'pdv.descontoMaxOperadorPct': 5, 'pdv.descontoMaxSupervisorPct': 20, 'estoque.motivoAjusteObrigatorio': true, 'estoque.divergenciaMaximaInventarioPct': 5, 'seguranca.sessaoHoras': 12 },
+  },
+  ROUPAS: {
+    nome: 'Loja de roupas', descricao: 'Vendedor negocia mais, ajustes de estoque sempre com motivo.',
+    valores: { 'pdv.descontoMaxOperadorPct': 10, 'pdv.descontoMaxSupervisorPct': 30, 'estoque.motivoAjusteObrigatorio': true, 'estoque.divergenciaMaximaInventarioPct': 2 },
+  },
+  ALIMENTACAO: {
+    nome: 'Alimentação', descricao: 'Turnos longos e sem desconto livre no caixa.',
+    valores: { 'pdv.descontoMaxOperadorPct': 0, 'pdv.descontoMaxSupervisorPct': 15, 'seguranca.sessaoHoras': 14, 'estoque.motivoAjusteObrigatorio': true },
+  },
+};
+
+/**
+ * Divergência de uma contagem, em %: soma das diferenças (para mais e para
+ * menos) sobre a soma do saldo do sistema. Sistema zerado com diferença = 100%.
+ */
+export function divergenciaPct(itens: Array<{ sistema: number; contada: number | null }>): number {
+  let base = 0;
+  let dif = 0;
+  for (const i of itens) {
+    if (i.contada === null) continue;
+    base += Math.abs(i.sistema);
+    dif += Math.abs(i.contada - i.sistema);
+  }
+  if (dif === 0) return 0;
+  if (base === 0) return 100;
+  return Math.round((dif / base) * 10000) / 100;
+}
+
+/** Arquivo de exportação: versão + valores da empresa e de cada filial (por nome, para importar em outra conta). */
+export const VERSAO_EXPORTACAO = 1;
