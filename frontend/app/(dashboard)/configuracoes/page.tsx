@@ -12,12 +12,15 @@ import PixSettingsTab from '@/components/PixSettingsTab';
 import { Badge, EmptyState, toneForStatus } from '@/components/ui';
 import { formatDate } from '@/lib/format';
 import { podeVerAbaConfig } from '@/lib/acessoMenu';
+import { PainelFerramentas, PainelFiliais, PainelParametros, PainelPerfis, PainelSessoes } from '@/components/configuracoes/ConfiguracoesERP';
 import {
   CHAVE_PREFS as CHAVE_PREFS_COMPARTILHADA,
   gravarPrefs as gravarPrefsCompartilhado,
   lerPrefs as lerPrefsCompartilhado,
   PREFS_PADRAO as PREFS_PADRAO_COMPARTILHADA,
   normalizarPrefs,
+  IDIOMAS_DISPONIVEIS,
+  MOEDAS_DISPONIVEIS,
   type Prefs as PrefsCompartilhada,
 } from '@/lib/prefs';
 import {
@@ -52,6 +55,7 @@ const TABS = [
   'Aparência',
   'Minha Conta',
   'Usuários e Permissões',
+  'Perfis de Acesso',
   'Segurança',
   'PDV',
   'PIX / Recebimentos',
@@ -60,6 +64,7 @@ const TABS = [
   'RH',
   'IA',
   'App & API',
+  'Saúde e Ferramentas',
 ] as const;
 
 type Tab = (typeof TABS)[number];
@@ -78,8 +83,9 @@ const GRUPOS_IDIOMA: Array<{
   key: keyof Prefs;
   opts: string[];
 }> = [
-  { label: 'Idioma', key: 'idioma', opts: ['pt-BR', 'en-US', 'es-ES'] },
-  { label: 'Moeda', key: 'moeda', opts: ['BRL', 'USD', 'EUR'] },
+  // Só o que funciona em todas as telas (ver IDIOMAS_DISPONIVEIS em lib/prefs).
+  { label: 'Idioma', key: 'idioma', opts: IDIOMAS_DISPONIVEIS },
+  { label: 'Moeda', key: 'moeda', opts: MOEDAS_DISPONIVEIS },
   { label: 'Fuso horário', key: 'fuso', opts: ['America/Sao_Paulo'] },
   {
     label: 'Formato data',
@@ -213,6 +219,8 @@ interface Empresa {
   estado?: string | null;
   responsavelCpf?: string | null;
   responsavelRg?: string | null;
+  /** Fuso IANA da empresa (Configurações › Empresa › Fuso horário). */
+  fusoHorario?: string | null;
   status?: string;
   /** Data de cadastro devolvida pela API. */
   createdAt?: string | null;
@@ -822,6 +830,16 @@ export default function ConfiguracoesPage() {
     return () => { vivo = false; };
   }, []);
   const abas = useMemo(() => TABS.filter((t) => podeVerAbaConfig(t, permissoesMe)), [permissoesMe]);
+  const podeEditarEmpresa = (permissoesMe ?? []).includes('empresa:editar');
+  // Filial aberta para edição (clique na lista de filiais da aba Empresa).
+  const [filialParaEditar, setFilialParaEditar] = useState<{ id: string; vez: number } | null>(null);
+  // Link direto para uma aba (?aba=minha-conta), usado quando a senha vence.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const pedida = new URLSearchParams(window.location.search).get('aba');
+    const achada = pedida ? abas.find((a) => slugTab(a) === pedida) : undefined;
+    if (achada) setTab(achada);
+  }, [abas]);
   useEffect(() => { if (!abas.includes(tab)) setTab(abas[0] ?? 'Idioma e Região'); }, [abas, tab]);
 
   /* --------------------- navegação das abas por teclado --------------------- */
@@ -1718,8 +1736,10 @@ export default function ConfiguracoesPage() {
               <Card span>
                 <CardHead kicker={traduzir('kicker_persistencia', 'Persistência')} title={traduzir('title_onde_estas_preferencias_vivem', 'Onde estas preferências vivem')} />
                 <p className="text-[12.5px] text-white/40 leading-relaxed">
-                  As escolhas são salvas neste navegador (chave nexus_prefs no localStorage).
-                  Moeda e datas seguem pt-BR / BRL em toda a interface, aplicados por @/lib/format.
+                  As escolhas são salvas neste navegador. Por enquanto o sistema funciona em
+                  português (Brasil) e em reais: inglês, espanhol e outras moedas voltam quando
+                  todas as telas estiverem traduzidas. O formato de data e de hora vale para os
+                  números e datas mostrados nas telas.
                 </p>
               </Card>
             </div>
@@ -1832,7 +1852,8 @@ export default function ConfiguracoesPage() {
                     <Row
                       key={f.id}
                       label={f.nome}
-                      hint={[f.cidade, f.estado].filter(Boolean).join(' / ') || undefined}
+                      hint={[f.cidade, f.estado].filter(Boolean).join(' / ') || 'clique para completar os dados'}
+                      onClick={() => setFilialParaEditar({ id: f.id, vez: Date.now() })}
                       value={f.cnpj || undefined}
                       badge={<Badge tone={toneForStatus(f.status ?? 'ATIVO')} dot>{f.status ?? 'ATIVO'}</Badge>}
                     />
@@ -1856,6 +1877,26 @@ export default function ConfiguracoesPage() {
                 </p>
               )}
             </Card>
+          )}
+
+          {tab === 'Empresa' && (
+            <PainelFiliais
+              aviso={addToast}
+              podeEditar={podeEditarEmpresa}
+              abrirId={filialParaEditar}
+              aoMudar={() => { void carregarTudo(true); }}
+              fusoEmpresa={empresa?.fusoHorario ?? null}
+              aoSalvarFusoEmpresa={async (fuso) => {
+                if (!empresa) return;
+                try {
+                  const { data } = await api.put<Empresa>(`/empresas/${empresa.id}`, { fusoHorario: fuso });
+                  setEmpresa((e) => (e ? { ...e, ...data, filiais: e.filiais } : e));
+                  addToast('Fuso horário da empresa salvo.', 'success');
+                } catch (e) {
+                  addToast(e instanceof Error ? e.message : 'Não foi possível salvar o fuso.', 'error');
+                }
+              }}
+            />
           )}
 
           {tab === 'Aparência' && (
@@ -1985,6 +2026,7 @@ export default function ConfiguracoesPage() {
 
           {tab === 'Minha Conta' && (
             <div className="grid grid-cols-1 gap-4">
+              <PainelSessoes aviso={addToast} verEquipe={false} />
               <Card>
                 <CardHead
                   kicker={traduzir('kicker_minha_conta', 'Minha Conta')}
@@ -2290,6 +2332,7 @@ export default function ConfiguracoesPage() {
 
           {tab === 'PDV' && (
             <div className="space-y-4">
+              <PainelParametros grupo="PDV" titulo="PDV" aviso={addToast} podeEditar={podeEditarEmpresa} />
               <Card>
                 <CardHead
                   kicker={traduzir('kicker_pdv', 'PDV')}
@@ -2324,7 +2367,7 @@ export default function ConfiguracoesPage() {
               <Card>
                 <CardHead
                   kicker={traduzir('kicker_pdv', 'PDV')}
-                  title={traduzir('title_preferencias_deste_navegador', 'Preferências deste navegador')}
+                  title={traduzir('title_preferencias_deste_navegador', 'Preferências deste computador (caixa)')}
                   badge={
                     <Badge tone="accent">
                       {pdvAtivos}/{PDV_TOGGLES.length} ativas
@@ -2416,41 +2459,34 @@ export default function ConfiguracoesPage() {
             </div>
           )}
 
-          {(tab === 'Segurança' ||
-            tab === 'Estoque' ||
-            tab === 'Financeiro' ||
-            tab === 'RH' ||
-            tab === 'IA') && (
-            <Card>
-              <CardHead
-                kicker={`Configurações • ${tab}`}
-                title={traduzir('title_regras_do_modulo', 'Regras do módulo')}
-                badge={<BadgePrep />}
-                right={<Badge tone="neutral">{regrasAtivas.length} regra(s)</Badge>}
-              />
-              <div className="flex flex-col gap-2 nx-stack">
-                {regrasAtivas.map((regra) => (
-                  <Row
-                    key={regra}
-                    label={regra}
-                    badge={
-                      <button
-                        type="button"
-                        onClick={() => abrirRegra(regra)}
-                        className="text-[11px] text-white/40 hover:text-white transition-colors"
-                      >
-                        detalhar
-                      </button>
-                    }
-                  />
-                ))}
-              </div>
-              <p className="mt-4 text-[11px] text-white/25 leading-relaxed">
-                Estrutura visual das regras previstas para {tab}. Cada regra só é ativada quando
-                existir backend real para aplicá-la — nada é simulado.
-              </p>
-            </Card>
+          {(tab === 'Estoque' || tab === 'Financeiro' || tab === 'RH' || tab === 'IA') && (
+            <PainelParametros
+              grupo={({ Estoque: 'ESTOQUE', Financeiro: 'FINANCEIRO', RH: 'RH', IA: 'IA' } as Record<string, string>)[tab]}
+              titulo={tab}
+              aviso={addToast}
+              podeEditar={podeEditarEmpresa}
+            />
           )}
+
+          {tab === 'Segurança' && (
+            <div className="space-y-4">
+              <PainelParametros grupo="SEGURANCA" titulo="Segurança" aviso={addToast} podeEditar={podeEditarEmpresa} />
+              <PainelSessoes aviso={addToast} verEquipe={(permissoesMe ?? []).includes('usuarios:editar')} />
+              <Card>
+                <CardHead kicker="Segurança" title="Login em duas etapas" />
+                <p className="text-[12.5px] text-white/60 leading-relaxed">
+                  Gestores e supervisores precisam do login em duas etapas (código do aplicativo autenticador).
+                  Cada pessoa liga o seu em <b>Minha Conta</b>; a situação da equipe aparece em <b>Saúde e Ferramentas</b>.
+                </p>
+              </Card>
+            </div>
+          )}
+
+          {tab === 'Perfis de Acesso' && (
+            <PainelPerfis aviso={addToast} usuarios={usuarios as any} aoMudar={() => { void carregarTudo(true); }} />
+          )}
+
+          {tab === 'Saúde e Ferramentas' && <PainelFerramentas aviso={addToast} podeEditar={podeEditarEmpresa} />}
 
           {tab === 'App & API' && (
             <div className="space-y-4">

@@ -17,6 +17,8 @@ import { comoSistema, definirSistemaDaRequisicao } from '../../lib/tenant-contex
 import { doisFatoresRoutes, emitirDesafio } from './dois-fatores.js';
 import { PLANOS, RAMOS, precoDoPlano } from '../assinatura/planos.js';
 import { criarCategoriasDoRamo } from '../assinatura/guia.js';
+import { parametroNumero } from '../parametros/parametros.service.js';
+import { foraDoHorario } from '../parametros/acesso-regras.js';
 
 // Tempo de validade de um token de recuperação de senha (Seção 5).
 const VALIDADE_TOKEN_RECUPERACAO_MS = 60 * 60 * 1000; // 1 hora
@@ -161,9 +163,22 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
   /** Abre a sessão (depois da senha e, se ligado, do segundo fator). */
   async function concluirLogin(req: FastifyRequest, usuario: { id: string; empresaId: string; email: string; nome: string }) {
+    // Configurações › Segurança: horário de acesso da equipe e tempo da sessão.
+    const dados = await prisma.usuario.findUnique({ where: { id: usuario.id }, select: { cargo: true } });
+    const faixa = await foraDoHorario(usuario.empresaId, dados?.cargo ?? null).catch(() => null);
+    if (faixa) throw new ErroDeNegocio(`Fora do horário de acesso da equipe (${faixa.replace('-', ' às ')}). Fale com o gerente.`, 403);
+    const horas = await parametroNumero(usuario.empresaId, 'seguranca.sessaoHoras');
     await prisma.usuario.update({ where: { id: usuario.id }, data: { ultimoLogin: new Date() } });
     const jti = randomUUID();
-    const token = app.jwt.sign({ id: usuario.id, empresaId: usuario.empresaId, email: usuario.email, jti, emitidoEmMs: Date.now() }, { expiresIn: '8h' });
+    const token = app.jwt.sign({ id: usuario.id, empresaId: usuario.empresaId, email: usuario.email, jti, emitidoEmMs: Date.now() }, { expiresIn: `${horas}h` });
+    // Configurações › Segurança › Sessões abertas (encerrar = revogar este jti).
+    await prisma.sessaoLogin.create({
+      data: {
+        empresaId: usuario.empresaId, usuarioId: usuario.id, jti, ip: req.ip ?? null,
+        navegador: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
+        expiraEm: new Date(Date.now() + horas * 3_600_000),
+      },
+    }).catch(() => undefined);
     await registrarAuditoria({
       usuarioId: usuario.id,
       empresaId: usuario.empresaId,
@@ -190,6 +205,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         create: { jti, expiraEm: new Date(exp * 1000) },
       });
     }
+    if (jti) await prisma.sessaoLogin.updateMany({ where: { jti, encerradaEm: null }, data: { encerradaEm: new Date() } }).catch(() => undefined);
     await registrarAuditoria({ usuarioId: id, empresaId, acao: 'LOGOUT', entidade: 'Usuario', entidadeId: id, origem: 'MANUAL', ip: req.ip });
     return { ok: true };
   });
@@ -239,9 +255,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!registro || registro.usadoEm || registro.expiraEm < new Date()) {
       return reply.status(400).send({ error: 'Token inválido ou expirado.' });
     }
+    const dono = await prisma.usuario.findUnique({ where: { id: registro.usuarioId }, select: { empresaId: true } });
+    const minimoRedef = dono ? await parametroNumero(dono.empresaId, 'seguranca.senhaTamanhoMinimo') : 8;
+    if (novaSenha.length < minimoRedef) return reply.status(422).send({ error: `A nova senha precisa de ao menos ${minimoRedef} caracteres.` });
     const senhaHash = await hashSenha(novaSenha);
     await prisma.$transaction([
-      prisma.usuario.update({ where: { id: registro.usuarioId }, data: { senhaHash, sessoesValidasDesde: new Date() } }),
+      prisma.usuario.update({ where: { id: registro.usuarioId }, data: { senhaHash, sessoesValidasDesde: new Date(), senhaAlteradaEm: new Date() } }),
       prisma.tokenRecuperacaoSenha.update({ where: { id: registro.id }, data: { usadoEm: new Date() } }),
     ]);
     const usuario = await prisma.usuario.findUnique({ where: { id: registro.usuarioId }, select: { empresaId: true } });
@@ -399,6 +418,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       })
       .parse(req.body);
     const { id: usuarioId, empresaId, jti, exp } = req.user as any;
+    const minimo = await parametroNumero(empresaId, 'seguranca.senhaTamanhoMinimo');
+    if (novaSenha.length < minimo) return reply.status(422).send({ error: `A nova senha precisa de ao menos ${minimo} caracteres (regra da empresa).` });
 
     const usuario = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { senhaHash: true } });
     if (!usuario) throw new ErroDeNegocio('Usuário não encontrado.', 404);
@@ -408,7 +429,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     const senhaHash = await hashSenha(novaSenha);
     // Encerra TODAS as sessões do usuário (não só a atual): tokens anteriores ao marco são recusados.
-    await prisma.usuario.update({ where: { id: usuarioId }, data: { senhaHash, sessoesValidasDesde: new Date() } });
+    await prisma.usuario.update({ where: { id: usuarioId }, data: { senhaHash, sessoesValidasDesde: new Date(), senhaAlteradaEm: new Date() } });
 
     if (jti && exp) {
       await prisma.tokenRevogado.upsert({

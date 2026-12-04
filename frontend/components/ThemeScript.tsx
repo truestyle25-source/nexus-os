@@ -10,7 +10,6 @@
 // você mudar a forma de ler a preferência, mude aqui também.
 
 import { CHAVE_APARENCIA, APARENCIA_PADRAO, COR_PRINCIPAL_POR_TEMA } from '@/lib/theme';
-import { CHAVE_PREFS } from '@/lib/prefs';
 
 const CODIGO = `
 (function () {
@@ -40,17 +39,10 @@ const CODIGO = `
     raiz.style.setProperty('--nx-accent', cor);
     raiz.style.colorScheme = theme === 'claro' ? 'light' : 'dark';
 
-    // Idioma da interface: precisa estar no <html> ANTES da hidratação, senao
-    // o React hidrata com o rotulo em portugues e so depois troca (flicker).
-    try {
-      var brutoPrefs = window.localStorage.getItem(${JSON.stringify(CHAVE_PREFS)});
-      var idioma = 'pt-BR';
-      if (brutoPrefs) {
-        var ap = JSON.parse(brutoPrefs);
-        if (ap && (ap.idioma === 'en-US' || ap.idioma === 'es-ES')) idioma = ap.idioma;
-      }
-      raiz.setAttribute('lang', idioma);
-    } catch (e) { /* sem preferencia: mantem pt-BR */ }
+    // Idioma da interface: só pt-BR por enquanto (ver IDIOMAS_DISPONIVEIS em
+    // lib/prefs). Ler um en-US/es-ES antigo do storage aqui deixaria o <html>
+    // num idioma que o resto da tela não usa.
+    raiz.setAttribute('lang', 'pt-BR');
   } catch (e) { /* nunca derruba a renderização por causa do tema */ }
 })();
 `.trim();

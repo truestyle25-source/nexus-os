@@ -8,8 +8,9 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { MODULOS, ACOES } from '../../lib/permissoes.js';
 import { PERMISSOES_ESPECIAIS, ehPermissaoEspecial, CARGOS, permissoesDoCargo, ROTULO_CARGO } from '../../lib/permissoes-catalogo.js';
-import { Conflito, NaoEncontrado } from '../../lib/erros.js';
+import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { comoSistema } from '../../lib/tenant-context.js';
+import { parametroNumero } from '../parametros/parametros.service.js';
 
 const origemSchema = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO']);
 // Valida modulo/acao contra o catálogo central (lib/permissoes.ts) em vez de
@@ -70,6 +71,8 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
         prisma.usuario.findUnique({ where: { email }, select: { id: true } }),
       );
       if (emailEmUso) throw Conflito('E-mail já cadastrado.');
+      const minimoSenha = await parametroNumero(req.user.empresaId, 'seguranca.senhaTamanhoMinimo');
+      if (data.senha.length < minimoSenha) throw new ErroDeNegocio(`A senha precisa de ao menos ${minimoSenha} caracteres (Configurações › Segurança).`, 422);
       const senhaHash = await hashSenha(data.senha);
       const usuario = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const novo = await tx.usuario.create({
@@ -113,7 +116,7 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
         for (const p of permissoesDoCargo(cargo)) {
           await tx.permissao.create({ data: { usuarioId: id, modulo: p.modulo, acao: p.acao, permitido: true, origem: 'MANUAL' } });
         }
-        await tx.usuario.update({ where: { id }, data: { cargo } });
+        await tx.usuario.update({ where: { id }, data: { cargo, perfilAcessoId: null } });
       });
       await registrarAuditoria({
         usuarioId: req.user.id,

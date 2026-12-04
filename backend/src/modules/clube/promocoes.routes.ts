@@ -26,7 +26,7 @@ import { temPermissao } from '../../lib/permissoes.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { comEmpresaDoConsumidor } from '../../lib/tenant-context.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { ALCADAS_DESCONTO } from '../vendas/vendas.routes.js';
+import { alcadasDaEmpresa } from '../vendas/vendas.routes.js';
 import { linksDasFotos, VALIDADE_LINK_FICHA_S } from '../produtos/produto-foto.js';
 import { fotoGeradaPorIa } from '../produtos/produto-foto-ia.js';
 import { autenticarConsumidor, exigirClube, type ConsumidorAutenticado } from './consumidor-auth.routes.js';
@@ -53,8 +53,9 @@ function paraPreco(p: { id: string; tipo: any; status: any; precoPromocional: un
 }
 
 /** Faixa de alçada exigida pelo % de desconto (mesmas faixas do PDV). */
-async function conferirAlcada(usuarioId: string, pct: number) {
-  const faixa = ALCADAS_DESCONTO.find((f) => pct <= f.ate) ?? ALCADAS_DESCONTO[ALCADAS_DESCONTO.length - 1];
+async function conferirAlcada(empresaId: string, usuarioId: string, pct: number) {
+  const faixas = await alcadasDaEmpresa(empresaId);
+  const faixa = faixas.find((f) => pct <= f.ate) ?? faixas[faixas.length - 1];
   const ok = await prisma.permissao.findFirst({ where: { usuarioId, permitido: true, OR: faixa.permissoes }, select: { id: true } });
   if (!ok) throw new ErroDeNegocio(`Desconto de ${pct.toLocaleString('pt-BR')}% precisa de quem tem alçada de ${faixa.rotulo} (mesma regra de desconto do PDV).`, 403);
 }
@@ -76,7 +77,7 @@ async function validar(empresaId: string, usuarioId: string, d: CorpoPromocao, p
   if (publicar) {
     if (produto.status !== 'ATIVO') throw new ErroDeNegocio('O produto está inativo: ative-o antes de publicar a promoção.', 400);
     if (d.fim <= new Date()) throw new ErroDeNegocio('O fim da promoção já passou.', 400);
-    await conferirAlcada(usuarioId, percentualDesconto(de, d.precoPromocional));
+    await conferirAlcada(empresaId, usuarioId, percentualDesconto(de, d.precoPromocional));
   }
   return { produto, filialIds };
 }

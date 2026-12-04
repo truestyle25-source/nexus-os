@@ -10,6 +10,9 @@ import { filialDoUsuario, exigirFilialPermitida, filtroDeFilial, GESTAO_ESTOQUE 
 import { aplicarMovimento, transferirEstoque, receberTransferencia, cancelarTransferencia } from './estoque.service.js';
 import { calcularGiroPorProduto, gerarSnapshotDoDia } from './estoque-indicadores.service.js';
 import { produtosDoFiltro, intervaloDeDatas } from './filtro-produto.js';
+import { parametroBooleano } from '../parametros/parametros.service.js';
+/** Movimentos manuais que tiram ou corrigem saldo: são os que pedem motivo quando a regra está ligada. */
+const TIPOS_QUE_PEDEM_MOTIVO = new Set(['SAIDA', 'AJUSTE', 'INVENTARIO', 'PERDA', 'AVARIA', 'DESCARTE']);
 
 const dataISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD.');
 /** Filtros comuns às abas Movimentações, Transferências e Curva ABC. */
@@ -176,6 +179,11 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
         .parse(req.body);
       // P3 — usuário limitado à filial só movimenta o estoque da própria filial.
       exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE), data.filialId);
+      // Configurações › Estoque: motivo obrigatório em saída/ajuste manual.
+      if (TIPOS_QUE_PEDEM_MOTIVO.has(data.tipo) && !(data.motivo ?? '').trim()
+        && await parametroBooleano(req.user.empresaId, 'estoque.motivoAjusteObrigatorio', data.filialId)) {
+        throw new ErroDeNegocio('Informe o motivo da movimentação (exigido em Configurações › Estoque).', 422);
+      }
 
       const result = await prisma.$transaction((tx: Prisma.TransactionClient) =>
         aplicarMovimento(tx, {
@@ -233,6 +241,9 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
       }
       // P3 — usuário limitado à filial só ENVIA da própria filial (o destino pode ser outra).
       exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE), data.filialOrigemId);
+      if (!(data.motivo ?? '').trim() && await parametroBooleano(req.user.empresaId, 'estoque.motivoAjusteObrigatorio', data.filialOrigemId)) {
+        throw new ErroDeNegocio('Informe o motivo da transferência (exigido em Configurações › Estoque).', 422);
+      }
 
       const result = await prisma.$transaction((tx: Prisma.TransactionClient) =>
         transferirEstoque(tx, {

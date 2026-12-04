@@ -22,6 +22,7 @@ import { cartaoDisponivel, mensagemCartaoSemProvedor, mensagemPixProviderIndispo
 import { expandirKitParaVenda, produtoEhTipoKit } from '../produtos/kit.service.js';
 import { reservadoPeloClube } from '../clube/loja-clube.service.js';
 import { linhasDaComanda, produtoTaxaServico, totaisDaConta } from '../comandas/comandas.service.js';
+import { parametroNumero } from '../parametros/parametros.service.js';
 
 // ============================================================================
 // ARREDONDAMENTO MONETÁRIO (integridade financeira — Regra 4.3).
@@ -66,6 +67,26 @@ export const ALCADAS_DESCONTO: Array<{ ate: number; permissoes: Array<{ modulo: 
   { ate: 100, permissoes: [{ modulo: 'vendas', acao: 'desconto_gerente' }, { modulo: 'vendas', acao: 'desconto' }, { modulo: 'vendas', acao: 'gerente' }], rotulo: 'gerente' },
 ];
 
+/**
+ * Faixas de alçada da empresa/filial: os limites do operador e do supervisor
+ * vêm de Configurações › PDV (padrão 10% e 30%, os valores de antes).
+ */
+export async function alcadasDaEmpresa(empresaId: string, filialId?: string | null) {
+  const [operador, supervisor] = await Promise.all([
+    parametroNumero(empresaId, 'pdv.descontoMaxOperadorPct', filialId),
+    parametroNumero(empresaId, 'pdv.descontoMaxSupervisorPct', filialId),
+  ]);
+  return faixasComLimites(operador, Math.max(operador, supervisor));
+}
+
+export function faixasComLimites(operador: number, supervisor: number): typeof ALCADAS_DESCONTO {
+  return [
+    { ...ALCADAS_DESCONTO[0], ate: operador },
+    { ...ALCADAS_DESCONTO[1], ate: supervisor },
+    ALCADAS_DESCONTO[2],
+  ];
+}
+
 /** Descobre a alçada necessária e valida se o usuário a possui. */
 async function validarAlcadaDesconto(
   usuarioId: string,
@@ -73,11 +94,12 @@ async function validarAlcadaDesconto(
   subtotal: number,
   db: Prisma.TransactionClient | typeof prisma = prisma,
   supervisorId?: string | null,
+  faixas: typeof ALCADAS_DESCONTO = ALCADAS_DESCONTO,
 ): Promise<string | null> {
   if (subtotal <= 0 || desconto <= 0) return null;
   const pct = (desconto / subtotal) * 100;
-  const faixa = ALCADAS_DESCONTO.find((f) => pct <= f.ate);
-  const necessarias = faixa?.permissoes ?? ALCADAS_DESCONTO[ALCADAS_DESCONTO.length - 1].permissoes;
+  const faixa = faixas.find((f) => pct <= f.ate);
+  const necessarias = faixa?.permissoes ?? faixas[faixas.length - 1].permissoes;
   const rotulo = faixa?.rotulo ?? 'gerente';
   const concedida = await db.permissao.findFirst({
     where: { usuarioId, permitido: true, OR: necessarias },
@@ -156,9 +178,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [(app as any).authenticate, await permissaoQualquerDas([{ modulo: 'vendas', acao: 'criar' }, { modulo: 'pdv', acao: 'criar' }])] },
     async (req: FastifyRequest) => {
       const user = (req as any).user;
-      const { desconto, subtotal } = z.object({ desconto: z.coerce.number().min(0), subtotal: z.coerce.number().positive() }).parse(req.query);
+      const { desconto, subtotal, filialId } = z.object({ desconto: z.coerce.number().min(0), subtotal: z.coerce.number().positive(), filialId: z.string().max(60).optional() }).parse(req.query);
       try {
-        await validarAlcadaDesconto(user.id, desconto, subtotal);
+        await validarAlcadaDesconto(user.id, desconto, subtotal, prisma, null, await alcadasDaEmpresa(user.empresaId, filialId));
         return { permitido: true };
       } catch (e) {
         if (e instanceof ErroDeNegocio) return { permitido: false, mensagem: e.message };
@@ -307,6 +329,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
 
       // P3 — usuário limitado à filial só vende na própria filial.
       exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), data.filialId);
+      // Configurações › PDV: limites de desconto desta filial (lidos fora da transação da venda).
+      const faixasDaVenda = await alcadasDaEmpresa(user.empresaId, data.filialId);
 
       // I1 — autorização do supervisor no balcão (opcional; só pesa quando o
       // desconto passa da alçada do próprio operador).
@@ -701,7 +725,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // FASA 2 — alçada de desconto validada NO BACKEND (não confia no front).
         // Avalia o desconto TOTAL (itens + venda) sobre a base BRUTA: impede que
         // um desconto por item contorne a alçada e mede o percentual correto.
-        descontoAutorizadoPor = await validarAlcadaDesconto(user.id, arred2(descontoTotal + data.desconto), subtotalBruto, tx, autorizacaoDesconto?.supervisorId);
+        descontoAutorizadoPor = await validarAlcadaDesconto(user.id, arred2(descontoTotal + data.desconto), subtotalBruto, tx, autorizacaoDesconto?.supervisorId, faixasDaVenda);
         // Autorização usada de fato: vale uma vez só.
         if (descontoAutorizadoPor && autorizacaoDesconto) await consumirAutorizacao(tx, autorizacaoDesconto);
 
@@ -1055,8 +1079,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       // devolvendo o dinheiro pela gaveta aberta.
       const operadorEhSupervisor = somenteOperadorPdv ? await ehSupervisorDeCaixa(user.id) : false;
       if (somenteOperadorPdv) {
-        if (!body.motivo || body.motivo.length < MOTIVO_MINIMO_CANCELAMENTO) {
-          throw new ErroDeNegocio(`Informe o motivo do cancelamento (mínimo ${MOTIVO_MINIMO_CANCELAMENTO} caracteres).`, 422);
+        const motivoMinimo = await parametroNumero(user.empresaId, 'pdv.motivoCancelamentoMinimo', limiteFilialCancel);
+        if (!body.motivo || body.motivo.trim().length < motivoMinimo) {
+          throw new ErroDeNegocio(`Informe o motivo do cancelamento (mínimo ${motivoMinimo} caracteres).`, 422);
         }
         if (!supervisorCancelValido && !operadorEhSupervisor) {
           throw new ErroDeNegocio('Cancelar venda paga exige autorização do supervisor.', 403);

@@ -10,6 +10,8 @@ import {
   expandirGrupos, grupoRaiz, SEM_GRUPO, SEM_TIPO, saldoAposAjuste, type CategoriaArvore,
 } from './inventario.js';
 import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
+import { parametroNumero } from '../parametros/parametros.service.js';
+import { divergenciaPct } from '../parametros/catalogo.js';
 
 /**
  * ROTAS — SESSÃO DE INVENTÁRIO (Ciclo 6)
@@ -436,6 +438,17 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
           : `Faltam ${resumo.pendentes} item(ns) sem contar. Conclua a contagem ou cancele a folha.`,
         409,
       );
+    }
+    // Configurações › Estoque: divergência acima do limite só quem administra o estoque conclui.
+    if (b.status === 'CONCLUIDA') {
+      const limite = await parametroNumero(empresaId, 'estoque.divergenciaMaximaInventarioPct', s.filialId);
+      if (limite > 0) {
+        const pct = divergenciaPct(s.contagens.map((c) => ({ sistema: Number(c.quantidadeSistema), contada: c.quantidadeContada === null ? null : Number(c.quantidadeContada) })));
+        if (pct > limite) {
+          const adm = await prisma.permissao.findFirst({ where: { usuarioId: req.user.id, modulo: 'estoque', acao: 'administrar', permitido: true }, select: { id: true } });
+          if (!adm) throw new ErroDeNegocio(`A contagem tem ${pct.toLocaleString('pt-BR')}% de diferença, acima do limite de ${limite.toLocaleString('pt-BR')}% (Configurações › Estoque). Peça a quem administra o estoque para concluir ou recontar.`, 403);
+        }
+      }
     }
     // AJUSTE AUTOMÁTICO AO CONCLUIR
     // ----------------------------

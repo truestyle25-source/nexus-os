@@ -8,6 +8,7 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { filialDoUsuario, GESTAO_FINANCEIRO } from '../../lib/escopo-filial.js';
 import { ehSoData, instanteDoDiaLocal } from '../../lib/periodo-relatorio.js';
+import { valoresEfetivos } from '../parametros/parametros.service.js';
 
 /**
  * Categorias de lançamento que entram como DEDUÇÃO DA RECEITA, e não como
@@ -190,6 +191,20 @@ export async function gestaoRoutes(app: FastifyInstance) {
       const filial = await prisma.filial.findFirst({ where: { id: filialId, empresaId: req.user.empresaId }, select: { id: true } });
       if (!filial) throw new ErroDeNegocio('Filial não encontrada nesta empresa.', 404);
     }
+    // Configurações › Financeiro.
+    const regras = await valoresEfetivos(req.user.empresaId, null);
+    if (data.tipo === 'DESPESA' && regras['financeiro.centroCustoObrigatorio'].valor === true && !(data.centroCusto ?? '').trim()) {
+      throw new ErroDeNegocio('Informe o centro de custo da despesa (exigido em Configurações › Financeiro).', 422);
+    }
+    const limiteDespesa = Number(regras['financeiro.limiteDespesaSemAprovacao'].valor);
+    if (data.tipo === 'DESPESA' && limiteDespesa > 0 && data.valor > limiteDespesa) {
+      const adm = await prisma.permissao.findFirst({ where: { usuarioId: req.user.id, modulo: 'financeiro', acao: 'administrar', permitido: true }, select: { id: true } });
+      if (!adm) throw new ErroDeNegocio(`Despesa acima de ${limiteDespesa.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} precisa ser lançada por quem administra o financeiro (Configurações › Financeiro).`, 403);
+    }
+    const diasPadrao = Number(regras['financeiro.vencimentoPadraoDias'].valor);
+    const vencimentoPadrao = !data.vencimento && data.status === 'PENDENTE' && diasPadrao > 0
+      ? new Date(Date.now() + diasPadrao * 86_400_000)
+      : null;
     const fin = await prisma.financeiro.create({
       data: {
         empresaId: req.user.empresaId,
@@ -198,7 +213,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
         centroCusto: data.centroCusto,
         descricao: data.descricao,
         valor: data.valor,
-        vencimento: data.vencimento ? new Date(data.vencimento) : null,
+        vencimento: data.vencimento ? new Date(data.vencimento) : vencimentoPadrao,
         status: data.status as any,
         filialId,
         // P7: lançamento criado já pago guarda a data do pagamento.
