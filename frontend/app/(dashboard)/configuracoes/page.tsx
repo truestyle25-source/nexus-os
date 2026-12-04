@@ -18,6 +18,8 @@ import {
   lerPrefs as lerPrefsCompartilhado,
   PREFS_PADRAO as PREFS_PADRAO_COMPARTILHADA,
   normalizarPrefs,
+  IDIOMAS_DISPONIVEIS,
+  MOEDAS_DISPONIVEIS,
   type Prefs as PrefsCompartilhada,
 } from '@/lib/prefs';
 import {
@@ -78,8 +80,9 @@ const GRUPOS_IDIOMA: Array<{
   key: keyof Prefs;
   opts: string[];
 }> = [
-  { label: 'Idioma', key: 'idioma', opts: ['pt-BR', 'en-US', 'es-ES'] },
-  { label: 'Moeda', key: 'moeda', opts: ['BRL', 'USD', 'EUR'] },
+  // Só o que funciona em todas as telas (ver IDIOMAS_DISPONIVEIS em lib/prefs).
+  { label: 'Idioma', key: 'idioma', opts: IDIOMAS_DISPONIVEIS },
+  { label: 'Moeda', key: 'moeda', opts: MOEDAS_DISPONIVEIS },
   { label: 'Fuso horário', key: 'fuso', opts: ['America/Sao_Paulo'] },
   {
     label: 'Formato data',
@@ -1718,8 +1721,10 @@ export default function ConfiguracoesPage() {
               <Card span>
                 <CardHead kicker={traduzir('kicker_persistencia', 'Persistência')} title={traduzir('title_onde_estas_preferencias_vivem', 'Onde estas preferências vivem')} />
                 <p className="text-[12.5px] text-white/40 leading-relaxed">
-                  As escolhas são salvas neste navegador (chave nexus_prefs no localStorage).
-                  Moeda e datas seguem pt-BR / BRL em toda a interface, aplicados por @/lib/format.
+                  As escolhas são salvas neste navegador. Por enquanto o sistema funciona em
+                  português (Brasil) e em reais: inglês, espanhol e outras moedas voltam quando
+                  todas as telas estiverem traduzidas. O formato de data e de hora vale para os
+                  números e datas mostrados nas telas.
                 </p>
               </Card>
             </div>
