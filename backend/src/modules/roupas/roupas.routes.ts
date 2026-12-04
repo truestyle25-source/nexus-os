@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
+import { filialDoUsuario, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
+import { NaoEncontrado } from '../../lib/erros.js';
 import { comissaoDoPeriodo, consultarVale, devolverItens, gerarGrade, itensDevolviveis, matrizDaGrade } from './roupas.service.js';
 
 export async function roupasRoutes(app: FastifyInstance) {
@@ -25,13 +27,25 @@ export async function roupasRoutes(app: FastifyInstance) {
   });
 
   const trocar = { preHandler: [(app as any).authenticate, await permissaoQualquerDas([{ modulo: 'vendas', acao: 'cancelar' }, { modulo: 'pdv', acao: 'cancelar' }])] };
-  app.get('/vendas/:id/devolvivel', trocar, async (req: any) => itensDevolviveis(req.user.empresaId, id.parse(req.params).id));
+  // D6 (SIM-C) — quem está limitado a uma filial só troca vendas da sua filial (a mesma regra de vendas e estoque).
+  const vendaNaFilial = async (req: any, vendaId: string) => {
+    const limite = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS);
+    if (!limite) return;
+    const v = await prisma.venda.findFirst({ where: { id: vendaId, empresaId: req.user.empresaId }, select: { filialId: true } });
+    if (!v || v.filialId !== limite) throw NaoEncontrado('Venda não encontrada.');
+  };
+  app.get('/vendas/:id/devolvivel', trocar, async (req: any) => {
+    const vendaId = id.parse(req.params).id;
+    await vendaNaFilial(req, vendaId);
+    return itensDevolviveis(req.user.empresaId, vendaId);
+  });
   app.post('/vendas/:id/devolucao', trocar, async (req: any, reply) => {
     const d = z.object({
       itens: z.array(z.object({ produtoId: z.string().min(1), quantidade: z.number().positive().max(10_000) })).min(1).max(100),
       motivo: z.string().trim().min(3).max(200), validadeDias: z.number().int().min(1).max(730).optional(),
     }).parse(req.body);
     const vendaId = id.parse(req.params).id;
+    await vendaNaFilial(req, vendaId);
     const r = await devolverItens({ empresaId: req.user.empresaId, usuarioId: req.user.id, vendaId, ...d });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'CRIAR', entidade: 'DevolucaoVenda', entidadeId: r.devolucaoId, valorNovo: { vendaId, valor: r.valor, vale: r.vale.codigo }, origem: 'MANUAL', ip: req.ip, contexto: d.motivo });
     return reply.status(201).send(r);

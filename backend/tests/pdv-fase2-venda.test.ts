@@ -28,7 +28,10 @@ test('PDV PRO FASE 2: idempotência, pagamento misto e alçada de desconto no Po
       where: { usuarioId: candidato.id, permitido: true, modulo: { in: ['vendas', 'pdv'] } },
       select: { modulo: true, acao: true },
     });
-    const podeCriar = perms.some((p) => (p.modulo === 'vendas' && p.acao === 'criar') || (p.modulo === 'pdv' && p.acao === 'criar'));
+    // O teste também lista as vendas (GET /vendas): o usuário precisa de vendas:visualizar.
+    // Sem isso, a escolha dependia da ordem das linhas e podia cair num operador só de PDV.
+    const podeCriar = perms.some((p) => (p.modulo === 'vendas' && p.acao === 'criar') || (p.modulo === 'pdv' && p.acao === 'criar'))
+      && perms.some((p) => p.modulo === 'vendas' && p.acao === 'visualizar');
     const filiais = await prisma.filial.count({ where: { empresaId: candidato.empresaId, status: 'ATIVO' } });
     if (podeCriar && filiais > 0) { usuario = candidato; break; }
   }

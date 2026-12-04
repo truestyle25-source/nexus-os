@@ -178,6 +178,8 @@ const arred2 = (v: number) => Math.round(v * 100) / 100;
 
 // N3 — taxa de entrega dos pedidos do NEXUS CLUB (produto de serviço criado pelo sistema).
 const SKU_TAXA_ENTREGA = 'NXC-TAXA-ENTREGA';
+// D3 (SIM-C) — taxa de serviço das mesas (produto de serviço criado pelo sistema).
+const SKU_TAXA_SERVICO = 'NXC-TAXA-SERVICO';
 type ModoTaxaEntrega = 'FRETE' | 'FORA' | 'ITEM';
 async function configTaxaEntrega(empresaId: string): Promise<{ modo: ModoTaxaEntrega | null; modalidade: number | null }> {
   const cred = await credenciaisInternas(empresaId, 'focusnfe').catch(() => null);
@@ -224,8 +226,11 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
     if (!modoTaxa) faltando.push('como a taxa de entrega entra na nota (Central de Integrações › Focus NFe › "Taxa de entrega (NEXUS CLUB) na nota")');
     else if (modoTaxa === 'FRETE' && modalidadeFrete == null) faltando.push('modalidade do frete da entrega (Central de Integrações › Focus NFe)');
   }
+  // D3 (SIM-C) — taxa de serviço das mesas (gorjeta, Lei 13.419/2017): vai para a equipe e fica
+  // FORA da nota; os pagamentos informados na nota descontam esse valor.
+  const ehServico = venda.itens.map((i) => porId.get(i.produtoId)?.sku === SKU_TAXA_SERVICO);
   // Taxa que NÃO vira item da nota (frete, fora da nota ou ainda sem escolha): não exige NCM/CFOP.
-  const taxaForaDosItens = (n: number) => ehTaxa[n] && modoTaxa !== 'ITEM';
+  const taxaForaDosItens = (n: number) => ehServico[n] || (ehTaxa[n] && modoTaxa !== 'ITEM');
 
   // Desconto da venda rateado entre os itens (a soma fecha com o total da venda).
   const brutos = venda.itens.map((i) => arred2(Number(i.quantidade) * Number(i.preco)));
@@ -266,7 +271,8 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
   if (faltando.length) return { faltando: [...new Set(faltando)] };
 
   // Valor líquido da taxa (depois do desconto rateado), quando ela não é item da nota.
-  const valorTaxa = arred2(venda.itens.reduce((s, _i, n) => (taxaForaDosItens(n) ? s + brutos[n] - descontoItens[n] - rateio[n] : s), 0));
+  const valorTaxa = arred2(venda.itens.reduce((s, _i, n) => (ehTaxa[n] && modoTaxa !== 'ITEM' ? s + brutos[n] - descontoItens[n] - rateio[n] : s), 0));
+  const valorServico = arred2(venda.itens.reduce((s, _i, n) => (ehServico[n] ? s + brutos[n] - descontoItens[n] - rateio[n] : s), 0));
   if (modoTaxa === 'FRETE' && valorTaxa > 0) {
     // Frete rateado entre os itens pelo valor líquido de cada um; a sobra do arredondamento vai no último.
     const liquidos = items.map((it: any) => arred2(it.valor_bruto - (it.valor_desconto ?? 0)));
@@ -279,7 +285,7 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
   const pagamentosVenda = venda.pagamentos.length ? venda.pagamentos : [{ forma: venda.formaPagamento, valor: venda.total, troco: null }];
   // Taxa fora da nota: a nota soma só as mercadorias, então os pagamentos informados nela
   // descontam a taxa (a partir do último pagamento).
-  let restanteTaxa = modoTaxa === 'FORA' ? valorTaxa : 0;
+  let restanteTaxa = arred2((modoTaxa === 'FORA' ? valorTaxa : 0) + valorServico);
   const pagamentos = [...pagamentosVenda].reverse().map((p: any) => {
     const tirar = Math.min(restanteTaxa, Number(p.valor));
     restanteTaxa = arred2(restanteTaxa - tirar);

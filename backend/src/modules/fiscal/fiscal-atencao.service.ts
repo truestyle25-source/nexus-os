@@ -52,7 +52,7 @@ const NOME_STATUS: Record<string, string> = {
 /** Lista o que precisa de atenção. `limiteFilial`: usuário restrito a uma filial vê só a dele. */
 export async function listarPendencias(empresaId: string, limiteFilial: string | null) {
   const filtroFilial = limiteFilial ? { filialId: limiteFilial } : {};
-  const docs = await prisma.fiscalDocumento.findMany({
+  const todos = await prisma.fiscalDocumento.findMany({
     where: {
       empresaId, ...filtroFilial,
       OR: [{ status: { in: [...STATUS_ATENCAO] } }, { status: 'AUTORIZADO', contingenciaOffline: true, contingenciaEfetivada: { not: true } }],
@@ -60,6 +60,12 @@ export async function listarPendencias(empresaId: string, limiteFilial: string |
     select: { id: true, vendaId: true, filialId: true, modelo: true, status: true, numero: true, serie: true, mensagem: true, tentativas: true, contingenciaOffline: true, createdAt: true, updatedAt: true },
     orderBy: { createdAt: 'asc' }, take: 500,
   });
+  // D10 (SIM-C) — nota que nunca saiu (rejeitada, pendente ou sem dados) de venda já cancelada não
+  // precisa de atenção: não há o que emitir. Continuam na lista as de situação desconhecida e as
+  // de contingência (essas podem ter sido autorizadas e precisam ser consultadas/canceladas).
+  const idsVenda = [...new Set(todos.map((d) => d.vendaId).filter((v): v is string => Boolean(v)))];
+  const canceladas = new Set(idsVenda.length ? (await prisma.venda.findMany({ where: { empresaId, id: { in: idsVenda }, status: 'CANCELADA' }, select: { id: true } })).map((v) => v.id) : []);
+  const docs = todos.filter((d) => !(d.vendaId && canceladas.has(d.vendaId) && (d.status === 'REJEITADO' || d.status === 'PENDENTE_DADOS' || d.status === 'PENDENTE')));
 
   // Vendas finalizadas dos últimos 7 dias sem nenhuma nota, quando a empresa emite automaticamente.
   const provedor = await provedorFiscalDaEmpresa(empresaId).catch(() => null);

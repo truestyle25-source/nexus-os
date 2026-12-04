@@ -1,4 +1,4 @@
-import { usarValesNaVenda } from '../roupas/roupas.service.js';
+import { devolverValesDaVenda, usarValesNaVenda } from '../roupas/roupas.service.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -21,6 +21,7 @@ import { dataNoFuso, dataOperacionalDate } from '../../lib/fuso.js';
 import { cartaoDisponivel, mensagemCartaoSemProvedor, mensagemPixProviderIndisponivel, pixDisponivel, verificarCartaoParaVenda, verificarPagamentoPix } from '../payments/pixProvider.js';
 import { expandirKitParaVenda, produtoEhTipoKit } from '../produtos/kit.service.js';
 import { reservadoPeloClube } from '../clube/loja-clube.service.js';
+import { linhasDaComanda, produtoTaxaServico, totaisDaConta } from '../comandas/comandas.service.js';
 
 // ============================================================================
 // ARREDONDAMENTO MONETÁRIO (integridade financeira — Regra 4.3).
@@ -288,6 +289,10 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           caixaId: z.string().optional(), // PDV: turno de caixa que fecha a venda
           // Fase 4 · plano 4 — venda de um pedido do NEXUS CLUB: cobra os preços gravados no pedido.
           pedidoClubeId: z.string().max(40).optional(),
+          // D2/D3 (SIM-C) — venda da conta de uma mesa/comanda: confere os itens com a conta, cobra a
+          // taxa de serviço da conta (se o cliente aceitou) e dá a mesa como paga na mesma transação.
+          comandaId: z.string().max(40).optional(),
+          cobrarTaxaServico: z.boolean().default(true),
           // Etapa E (roupas): quem atendeu (comissão). Ausente = quem operou o caixa.
           vendedorId: z.string().max(40).optional(),
           // FASE 2 — pagamento misto (ex.: parte dinheiro + parte PIX). Quando
@@ -311,6 +316,10 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       let diferencaClubeNaoAplicada = 0;
       let beneficioClubeAplicado = 0;
       let pedidoClube: { id: string; numero: number } | null = null;
+
+      // D3 — produto de serviço da taxa (criado fora da transação, uma vez por empresa).
+      const produtoTaxaServicoId = data.comandaId ? await produtoTaxaServico(user.empresaId) : null;
+      let comandaDaVenda: { id: string; identificacao: string; taxa: number; pct: number } | null = null;
 
       if (data.vendedorId) {
         const vendedor = await prisma.usuario.findFirst({ where: { id: data.vendedorId, empresaId: user.empresaId, status: 'ATIVO' }, select: { id: true } });
@@ -659,6 +668,32 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           if (difere(subtotal, arred2(Number(pedido.total)))) throw new ErroDeNegocio('O total do pedido do clube não confere. Fale com o suporte.', 422);
           pedidoClube = { id: pedido.id, numero: pedido.numero };
         }
+        // D2/D3 (SIM-C) — conta de mesa/comanda: os itens precisam ser os da conta, e a taxa de
+        // serviço da conta entra como linha de serviço (sem estoque; fora da NFC-e).
+        comandaDaVenda = null;
+        if (data.comandaId) {
+          if (data.pedidoClubeId) throw new ErroDeNegocio('Uma venda não pode ser de mesa e de pedido do clube ao mesmo tempo.', 422);
+          const travaComanda = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Comanda" WHERE "id" = ${data.comandaId} AND "empresaId" = ${user.empresaId} FOR UPDATE`;
+          if (!travaComanda.length) throw NaoEncontrado('Mesa/comanda não encontrada.');
+          const comanda = await tx.comanda.findFirst({ where: { id: data.comandaId, empresaId: user.empresaId }, include: { itens: true } });
+          if (!comanda) throw NaoEncontrado('Mesa/comanda não encontrada.');
+          if (comanda.status !== 'FECHANDO') throw Conflito(comanda.status === 'PAGA' ? `A conta ${comanda.identificacao} já foi paga.` : `A conta ${comanda.identificacao} não está fechada para pagamento. Feche a conta na tela de Mesas.`);
+          if (comanda.filialId !== data.filialId) throw new ErroDeNegocio('Esta mesa/comanda é de outra filial.', 422);
+          if (produtoTaxaServicoId && pedidoPorProduto.has(produtoTaxaServicoId)) throw new ErroDeNegocio('A taxa de serviço é calculada pelo sistema; não lance a taxa como item.', 422);
+          const esperado = linhasDaComanda(comanda.itens);
+          const iguais = esperado.size === pedidoPorProduto.size && [...esperado].every(([pid, q]) => Math.abs((pedidoPorProduto.get(pid) ?? -1) - q) < 1e-6);
+          if (!iguais) throw new ErroDeNegocio(`Os itens da venda não conferem com a conta ${comanda.identificacao}. Reabra a conta na tela de Mesas para mudar os pedidos.`, 422);
+          const contas = totaisDaConta(comanda.itens, Number(comanda.taxaServicoPct), comanda.pessoas);
+          const taxa = data.cobrarTaxaServico ? contas.taxaServico : 0;
+          if (taxa > 0 && produtoTaxaServicoId) {
+            const prodTaxa = await tx.produto.findFirst({ where: { id: produtoTaxaServicoId, empresaId: user.empresaId }, select: { id: true, nome: true, unidade: true, custo: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true } });
+            if (!prodTaxa) throw new ErroDeNegocio('Produto da taxa de serviço não encontrado.', 422);
+            itensCalculados.push({ produto: prodTaxa, quantidade: 1, preco: taxa, desconto: 0, total: taxa, promocaoId: null });
+            subtotal = arred2(subtotal + taxa);
+            subtotalBruto = arred2(subtotalBruto + taxa);
+          }
+          comandaDaVenda = { id: comanda.id, identificacao: comanda.identificacao, taxa, pct: Number(comanda.taxaServicoPct) };
+        }
         const total = arred2(subtotal - data.desconto);
         if (total < 0) throw new ErroDeNegocio('Desconto da venda não pode superar o subtotal.', 422);
         if (subtotalBruto > LIMITE_VALOR_VENDA) throw new ErroDeNegocio('Valor da venda acima do limite permitido.', 422);
@@ -711,6 +746,11 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           },
           include: { itens: true },
         });
+        // D2 — a mesa fica paga por ESTA venda (uma vez só).
+        if (comandaDaVenda) {
+          const pagou = await tx.comanda.updateMany({ where: { id: comandaDaVenda.id, empresaId: user.empresaId, status: 'FECHANDO' }, data: { status: 'PAGA', vendaId: venda.id, fechadaEm: agoraUtc } });
+          if (!pagou.count) throw Conflito(`A conta ${comandaDaVenda.identificacao} já foi paga.`);
+        }
         // Plano 4: o pedido do clube fica ligado a esta venda (concluído uma vez só).
         if (pedidoClube) {
           const tomou = await tx.pedidoClube.updateMany({ where: { id: pedidoClube.id, empresaId: user.empresaId, vendaId: null, status: { in: ['RECEBIDO', 'SEPARANDO', 'PRONTO', 'SAIU_PARA_ENTREGA'] } }, data: { status: 'CONCLUIDO', vendaId: venda.id } });
@@ -1057,6 +1097,15 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // P3 — usuário limitado à filial só cancela venda da própria filial.
         if (limiteFilialCancel && venda.filialId !== limiteFilialCancel) throw NaoEncontrado('Venda não encontrada nesta empresa.');
         if (venda.status !== 'FINALIZADA') throw Conflito(`Venda com status ${venda.status} não pode ser estornada novamente.`);
+        // D1 (SIM-C) — venda que já teve troca/devolução não pode ser cancelada: as peças já
+        // voltaram ao estoque e o cliente já recebeu o vale-troca. Cancelar devolveria as peças
+        // de novo e deixaria o vale valendo. (A troca trava a mesma linha da venda: FOR UPDATE.)
+        const trocas = await tx.devolucaoVenda.findMany({ where: { empresaId: user.empresaId, vendaId: id }, select: { valeTrocaId: true } });
+        if (trocas.length > 0) {
+          const idsVale = trocas.map((t) => t.valeTrocaId).filter((v): v is string => Boolean(v));
+          const vales = idsVale.length ? (await tx.valeTroca.findMany({ where: { empresaId: user.empresaId, id: { in: idsVale } }, select: { codigo: true } })).map((v) => v.codigo).join(', ') : '';
+          throw Conflito(`Esta venda já teve troca ou devolução${vales ? ` (vale-troca ${vales})` : ''} e não pode ser cancelada: as peças já voltaram ao estoque. Para desfazer a troca, procure o gestor.`);
+        }
         if (somenteOperadorPdv) {
           // Mesmo dia operacional da venda.
           const filialDaVenda = await tx.filial.findFirst({ where: { id: venda.filialId, empresaId: user.empresaId }, select: { fusoHorario: true } });
@@ -1110,6 +1159,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         }
 
         if (body.estornarFinanceiro) await tx.financeiro.updateMany({ where: { vendaId: id, empresaId: user.empresaId }, data: { status: 'CANCELADO' } });
+        // D5 (SIM-C) — o que foi pago com vale-troca volta para o vale (e o vale volta a valer).
+        if (body.estornarFinanceiro) await devolverValesDaVenda(tx, user.empresaId, venda.pagamentos);
 
         const filialVenda = await tx.filial.findFirst({
           where: { id: venda.filialId, empresaId: venda.empresaId },

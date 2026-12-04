@@ -156,6 +156,10 @@ export async function devolverItens(p: {
   empresaId: string; usuarioId: string; vendaId: string; itens: Array<{ produtoId: string; quantidade: number }>; motivo: string; validadeDias?: number;
 }) {
   return prisma.$transaction(async (tx) => {
+    // D4 (SIM-C) — trava a linha da venda: duas trocas simultâneas (ou troca e cancelamento)
+    // passam uma de cada vez, e a segunda já enxerga o que a primeira devolveu.
+    const trava = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Venda" WHERE "id" = ${p.vendaId} AND "empresaId" = ${p.empresaId} FOR UPDATE`;
+    if (!trava.length) throw NaoEncontrado('Venda não encontrada.');
     const venda = await tx.venda.findFirst({ where: { id: p.vendaId, empresaId: p.empresaId }, include: { itens: true } });
     if (!venda) throw NaoEncontrado('Venda não encontrada.');
     if (venda.status !== 'FINALIZADA') throw Conflito('Só dá para trocar itens de uma venda finalizada.');
@@ -236,6 +240,22 @@ export async function usarValesNaVenda(tx: Tx, empresaId: string, pagamentos: Ar
     });
     if (!r.count) throw Conflito(`Vale-troca ${codigo} sem saldo suficiente, vencido ou inexistente.`);
     await tx.valeTroca.updateMany({ where: { empresaId, codigo, saldo: { lte: 0 } }, data: { status: 'USADO' } });
+  }
+}
+
+/**
+ * D5 (SIM-C) — cancelamento de venda paga com vale-troca: o valor pago com cada vale volta
+ * para o saldo dele, e um vale que tinha zerado (USADO) volta a valer. Roda dentro da
+ * transação do cancelamento.
+ */
+export async function devolverValesDaVenda(tx: Tx, empresaId: string, pagamentos: Array<{ forma: string; valor: unknown; referencia?: string | null }>) {
+  for (const p of pagamentos) {
+    if (p.forma !== 'OUTRO' || !p.referencia || !/^VT-/i.test(p.referencia.trim())) continue;
+    const codigo = p.referencia.trim().toUpperCase();
+    const valor = arred2(Number(p.valor));
+    if (!(valor > 0)) continue;
+    await tx.valeTroca.updateMany({ where: { empresaId, codigo, status: { in: ['ATIVO', 'USADO'] } }, data: { saldo: { increment: valor } } });
+    await tx.valeTroca.updateMany({ where: { empresaId, codigo, status: 'USADO', saldo: { gt: 0 } }, data: { status: 'ATIVO' } });
   }
 }
 

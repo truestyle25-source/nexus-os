@@ -272,10 +272,12 @@ export default function PDV() {
   const carrinhoTela = useMemo(() => aplicarPrecosClube(carrinho, precosClube), [carrinho, precosClube]);
 
   // Etapa D — conta de mesa/comanda enviada pelo salão: os itens entram no carrinho.
-  const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string } | null>(null);
+  // D3 (SIM-C) — a taxa de serviço da conta é cobrada no caixa (o cliente pode recusar).
+  const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string; taxaServico: number; taxaPct: number } | null>(null);
+  const [cobrarTaxaServico, setCobrarTaxaServico] = useState(true);
   useEffect(() => {
     if (!contextoPdv || !filialId) return;
-    let dados: { comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }> } | null = null;
+    let dados: { comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }>; totais?: { taxaServico?: number }; taxaServicoPct?: number } | null = null;
     try { dados = JSON.parse(sessionStorage.getItem('nexus_comanda_caixa') || 'null'); } catch { dados = null; }
     if (!dados?.comandaId || dados.filialId !== filialId) return;
     sessionStorage.removeItem('nexus_comanda_caixa');
@@ -291,7 +293,8 @@ export default function PDV() {
         if (!r.erro) itens = r.itens; else faltando.push(p.nome);
       }
       setCarrinho(itens);
-      setComandaNoCaixa({ comandaId: dados!.comandaId, identificacao: dados!.identificacao });
+      setComandaNoCaixa({ comandaId: dados!.comandaId, identificacao: dados!.identificacao, taxaServico: Number(dados!.totais?.taxaServico ?? 0), taxaPct: Number(dados!.taxaServicoPct ?? 0) });
+      setCobrarTaxaServico(true);
       setNotice(`Conta ${dados!.identificacao} no caixa.${faltando.length ? ` Atenção: ${faltando.length} item(ns) não entraram; confira.` : ''}`);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -299,7 +302,11 @@ export default function PDV() {
 
   // Fase 4 · 5b — desconto geral do membro do Clube (por compra, até o limite do clube).
   const beneficioMembro = useMemo(() => beneficioDoMembro(carrinhoTela, regraMembro), [carrinhoTela, regraMembro]);
-  const { descontoAplicado: descontoNum, total, descontoInvalido } = totalComDesconto(carrinhoTela, Number(descontoGeral) || 0, beneficioMembro);
+  const { descontoAplicado: descontoNum, total: totalItens, descontoInvalido } = totalComDesconto(carrinhoTela, Number(descontoGeral) || 0, beneficioMembro);
+  const taxaServicoCobrada = comandaNoCaixa && cobrarTaxaServico ? comandaNoCaixa.taxaServico : 0;
+  const total = Math.round((totalItens + taxaServicoCobrada) * 100) / 100;
+  // Carrinho esvaziado: a conta da mesa deixa de valer para a próxima venda.
+  useEffect(() => { if (comandaNoCaixa && carrinho.length === 0) setComandaNoCaixa(null); }, [carrinho.length, comandaNoCaixa]);
   const subtotal = useMemo(() => subtotalDoCarrinho(carrinhoTela) - beneficioMembro, [carrinhoTela, beneficioMembro]);
   const descontoInformado = Number(descontoGeral) || 0;
   // ===== Pagamento múltiplo =====
@@ -1060,6 +1067,8 @@ export default function PDV() {
         parcelas: Number(parcelas) || 1,
         caixaId: caixa.id,
         origem: 'PDV',
+        // D2/D3 — venda da conta da mesa: o servidor confere os itens, cobra a taxa e dá a mesa como paga.
+        ...(comandaNoCaixa ? { comandaId: comandaNoCaixa.comandaId, cobrarTaxaServico } : {}),
         ...(autorizacaoDesconto && autorizacaoDesconto.expiraEm > Date.now() ? { autorizacaoSupervisor: autorizacaoDesconto.token } : {}),
         itens: carrinho.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade, desconto: i.desconto })),
         pagamentos: pagamentosVenda.map((p) => ({
@@ -1115,6 +1124,7 @@ export default function PDV() {
         return true;
       }
       const itensCupom = carrinhoTela.map((i) => ({ nome: i.nome, quantidade: i.quantidade, total: brutoDaLinha(i) - i.desconto }));
+      if (taxaServicoCobrada > 0) itensCupom.push({ nome: 'Taxa de serviço', quantidade: 1, total: taxaServicoCobrada });
       setCupom({
         id: data.venda.id, criadoEm: data.venda.createdAt ?? new Date().toISOString(),
         filialNome: filiais.find((f) => f.id === filialId)?.nome ?? '',
@@ -1130,11 +1140,8 @@ export default function PDV() {
       setOperacaoCarrinhoPendente(null);
       setBusca('');
       setNotice(`Venda confirmada no servidor: ${brl(Number(data.venda.total))}.`);
-      if (comandaNoCaixa) {
-        const c = comandaNoCaixa;
-        setComandaNoCaixa(null);
-        api.post(`/comandas/${c.comandaId}/concluir`, { vendaId: data.venda.id }).catch(() => { /* a conta pode ser marcada como paga na tela de Mesas */ });
-      }
+      // A mesa já ficou paga no servidor, junto com a venda.
+      if (comandaNoCaixa) setComandaNoCaixa(null);
       const fila = await contarPorStatus(contexto);
       setPendentesSync(fila.PENDENTE + fila.SINCRONIZANDO + fila.ERRO + fila.DIVERGENCIA);
       await Promise.all([carregarCaixa(), carregarProdutos(busca)]);
@@ -1594,6 +1601,15 @@ export default function PDV() {
                 <span style={{ opacity: 0.75 }}>Desconto (R$) <kbd className="pdv-kbd">F6</kbd></span>
                 <input ref={descontoRef} aria-label="Desconto da venda em reais" type="number" min="0" step="0.01" value={descontoGeral} disabled={temPixPago} title={temPixPago ? avisoPix : undefined} onChange={(e) => setDescontoGeral(e.target.value)} style={{ width: 90, padding: '4px 8px', fontSize: 13, textAlign: 'right' }} />
               </div>
+              {comandaNoCaixa && comandaNoCaixa.taxaServico > 0 && (
+                <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input type="checkbox" aria-label="Cobrar taxa de serviço" checked={cobrarTaxaServico} disabled={pagamentosVenda.length > 0} onChange={(e) => setCobrarTaxaServico(e.target.checked)} />
+                    <span style={{ opacity: 0.75 }}>Taxa de serviço ({comandaNoCaixa.taxaPct.toLocaleString('pt-BR')}%)</span>
+                  </span>
+                  <span>{cobrarTaxaServico ? brl(comandaNoCaixa.taxaServico) : 'não cobrada'}</span>
+                </label>
+              )}
               {descontoInvalido && <p role="alert" style={{ margin: 0, color: '#fbbf24', fontSize: 11.5 }}>{descontoInformado < 0 ? 'O desconto não pode ser negativo.' : 'O desconto não pode superar o subtotal.'}</p>}
               <div className="pdv-total-box">
                 <span>Total da venda</span>

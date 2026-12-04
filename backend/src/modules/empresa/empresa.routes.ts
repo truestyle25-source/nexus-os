@@ -1,3 +1,4 @@
+import { exigirLimiteDoPlano } from '../assinatura/acesso.service.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
@@ -290,6 +291,8 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
       });
       const data = schema.parse(req.body);
       if (data.empresaId !== req.user.empresaId) throw NaoAutorizado('Empresa inválida para esta sessão.');
+      // D8 (SIM-C) — limite de lojas do plano.
+      await exigirLimiteDoPlano(req.user.empresaId, 'filiais');
       const filial = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const nova = await tx.filial.create({
           data: { empresaId: data.empresaId, nome: data.nome, cnpj: data.cnpj, cidade: data.cidade, estado: data.estado, origem: data.origem },

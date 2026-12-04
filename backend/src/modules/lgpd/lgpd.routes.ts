@@ -26,15 +26,22 @@ export async function lgpdRoutes(app: FastifyInstance): Promise<void> {
   // ------------------------- Cliente -------------------------
   app.get(
     '/lgpd/clientes/:id/exportar',
-    { preHandler: [(app as any).authenticate, await permissaoMiddleware('clientes', 'visualizar')] },
+    // D9 (SIM-C) — o arquivo com TODOS os dados e compras do titular é pedido de LGPD, não consulta
+    // de balcão: exige a mesma permissão de apagar o cliente (gestão), e cada exportação vai para a auditoria.
+    { preHandler: [(app as any).authenticate, await permissaoMiddleware('clientes', 'excluir')] },
     async (req: FastifyRequest) => {
       const { id } = req.params as { id: string };
-      const cliente = await prisma.cliente.findFirst({ where: { id, empresaId: (req as any).user.empresaId } });
+      const user = (req as any).user;
+      const cliente = await prisma.cliente.findFirst({ where: { id, empresaId: user.empresaId } });
       if (!cliente) throw NaoEncontrado('Cliente não encontrado nesta empresa.');
       const vendas = await prisma.venda.findMany({
-        where: { clienteId: id, empresaId: (req as any).user.empresaId },
+        where: { clienteId: id, empresaId: user.empresaId },
         include: { itens: true },
         orderBy: { createdAt: 'desc' },
+      });
+      await registrarAuditoria({
+        usuarioId: user.id, empresaId: user.empresaId, acao: 'EXPORTAR', entidade: 'Cliente', entidadeId: id,
+        valorNovo: { vendas: vendas.length }, origem: 'MANUAL', ip: req.ip, contexto: 'LGPD: exportação dos dados do titular',
       });
       return { titular: cliente, vendas, exportadoEm: new Date().toISOString() };
     },
@@ -90,6 +97,10 @@ export async function lgpdRoutes(app: FastifyInstance): Promise<void> {
         prisma.advertencia.findMany({ where: { funcionarioId: id } }),
         prisma.ferias.findMany({ where: { funcionarioId: id } }),
       ]);
+      await registrarAuditoria({
+        usuarioId: (req as any).user.id, empresaId, acao: 'EXPORTAR', entidade: 'Funcionario', entidadeId: id,
+        valorNovo: { pontos: pontos.length }, origem: 'MANUAL', ip: req.ip, contexto: 'LGPD: exportação dos dados do titular',
+      });
       return { titular: funcionario, pontos, advertencias, ferias, exportadoEm: new Date().toISOString() };
     },
   );
