@@ -1,13 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import api from '@/lib/api';
 import { Panel, SectionTitle, Badge } from '@/components/ui';
 import { formatBRL, formatDate } from '@/lib/format';
 
 /**
  * Etapa B (SaaS) · S1 — escolher o plano e pagar por PIX, boleto ou cartão.
- * A cobrança é recorrente (mensal) no Asaas da plataforma; o acesso só muda quando
+ * A cobrança é recorrente (mensal ou anual) no Asaas da plataforma; o acesso só muda quando
  * o servidor confirma o pagamento no Asaas (nunca por clique).
  */
 export interface PlanoInfo {
@@ -18,6 +18,10 @@ export interface PlanoInfo {
   limiteFiliais: number | null;
   limiteUsuarios: number | null;
   destaques: string[];
+  // 04/12 — cobrança por loja (tabela de preços do NEXUS).
+  lojasIncluidas?: number;
+  maxLojas?: number | null;
+  lojaExtra?: Array<{ ate: number | null; preco: number }>;
 }
 export interface PagamentoInfo {
   id: string;
@@ -35,8 +39,11 @@ const FORMAS = [
 ];
 
 export default function PlanosContratar({
-  planos, planoAtual, formaAtual, cobrancaAutomatica, temCobranca, pagamentos, aoMudar,
+  planos, planoAtual, formaAtual, cobrancaAutomatica, temCobranca, pagamentos, aoMudar, lojas = 0, cicloAtual, anualMesesPagos = 10,
 }: {
+  lojas?: number;
+  cicloAtual?: string;
+  anualMesesPagos?: number;
   planos: PlanoInfo[];
   planoAtual?: string | null;
   formaAtual?: string | null;
@@ -50,11 +57,21 @@ export default function PlanosContratar({
   const [erro, setErro] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [confirmarCancelar, setConfirmarCancelar] = useState(false);
+  const [ciclo, setCiclo] = useState<'MENSAL' | 'ANUAL'>(cicloAtual === 'ANUAL' ? 'ANUAL' : 'MENSAL');
+  // Quanto cada plano custa PARA ESTA EMPRESA hoje (lojas que vendem + extras), antes de contratar.
+  const [previas, setPrevias] = useState<Record<string, { total: number; valorCobranca: number; lojasExtras: number } | null>>({});
+  useEffect(() => {
+    let vivo = true;
+    Promise.all(planos.map((p) => api.get<{ total: number; valorCobranca: number; lojasExtras: number } | null>('/assinatura/previa', { params: { plano: p.id, ciclo } })
+      .then(({ data }) => [p.id, data] as const).catch(() => [p.id, null] as const)))
+      .then((lista) => { if (vivo) setPrevias(Object.fromEntries(lista)); });
+    return () => { vivo = false; };
+  }, [planos, ciclo]);
 
   async function contratar(plano: string) {
     setErro(null); setLink(null); setEnviando(plano);
     try {
-      const { data } = await api.post<{ linkPagamento: string | null }>('/assinatura/contratar', { plano, forma });
+      const { data } = await api.post<{ linkPagamento: string | null }>('/assinatura/contratar', { plano, forma, ciclo });
       setLink(data?.linkPagamento ?? null);
       aoMudar();
     } catch (e: any) {
@@ -101,6 +118,18 @@ export default function PlanosContratar({
               {f.nome}
             </button>
           ))}
+          <span className="ml-3 text-white/50">Cobrança:</span>
+          {([['MENSAL', 'Mensal'], ['ANUAL', `Anual (paga ${anualMesesPagos}, leva 12)`]] as const).map(([id, nome]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setCiclo(id)}
+              aria-pressed={ciclo === id}
+              className={`h-8 px-3 rounded-[10px] border transition-colors ${ciclo === id ? 'border-[#7C3AED] bg-[#7C3AED]/15 text-white' : 'border-white/10 text-white/60 hover:text-white'}`}
+            >
+              {nome}
+            </button>
+          ))}
         </div>
         <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-3">
           {planos.map((p) => {
@@ -112,10 +141,19 @@ export default function PlanosContratar({
                   {atual && <Badge tone="accent">Seu plano</Badge>}
                 </div>
                 <div className="mt-1 text-[22px] font-bold text-white">{formatBRL(p.preco)}<span className="text-[12px] font-normal text-white/40"> /mês</span></div>
+                <div className="text-[11.5px] text-white/45">
+                  Inclui {p.lojasIncluidas ?? 1} loja(s){p.lojaExtra?.length ? ` · loja a mais a partir de ${formatBRL(Math.min(...p.lojaExtra.map((f) => f.preco)))}` : ''}
+                </div>
+                {previas[p.id] && (
+                  <div className="mt-2 rounded-[10px] bg-white/[0.04] border border-white/[0.06] px-2.5 py-1.5 text-[12px] text-white/80">
+                    Para você ({lojas} loja{lojas === 1 ? '' : 's'}): <b>{formatBRL(previas[p.id]!.total)}</b>/mês
+                    {ciclo === 'ANUAL' && <span className="text-white/50"> · {formatBRL(previas[p.id]!.valorCobranca)} por ano</span>}
+                  </div>
+                )}
                 <p className="mt-1 text-[12px] text-white/50 leading-relaxed">{p.resumo}</p>
                 <ul className="mt-3 space-y-1 text-[12px] text-white/70 flex-1">
                   {p.destaques.map((d) => <li key={d}>• {d}</li>)}
-                  <li className="text-white/40">• {p.limiteFiliais ? `Até ${p.limiteFiliais} loja(s)` : 'Lojas sem limite'} · {p.limiteUsuarios ? `até ${p.limiteUsuarios} usuários` : 'usuários sem limite'}</li>
+                  <li className="text-white/40">• {(p.maxLojas ?? p.limiteFiliais) ? `Até ${p.maxLojas ?? p.limiteFiliais} loja(s)` : 'Lojas sem limite'} · {p.limiteUsuarios ? `até ${p.limiteUsuarios} usuários` : 'usuários sem limite'} · depósito não é cobrado</li>
                 </ul>
                 <button
                   type="button"

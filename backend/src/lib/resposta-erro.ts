@@ -42,7 +42,7 @@ export function classificarErro(error: unknown, referencia?: string): RespostaDe
     return { status: 400, tipo: 'cliente', corpo: { error: 'Dados inválidos.', detalhes: e.issues } };
   }
   if (error instanceof ErroDeNegocio) {
-    return { status: error.status, tipo: error.status < 500 ? 'cliente' : error instanceof FuncionalidadeNaoConfigurada ? 'indisponivel' : 'interno', corpo: { error: error.message } };
+    return { status: error.status, tipo: error.status < 500 ? 'cliente' : error instanceof FuncionalidadeNaoConfigurada ? 'indisponivel' : 'interno', corpo: { ...(error.extra ?? {}), error: error.message } };
   }
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2002') return { status: 409, tipo: 'cliente', corpo: { error: 'Registro duplicado.' } };

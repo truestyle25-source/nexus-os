@@ -177,20 +177,21 @@ export const registerAuthentication = fp(async (app: any) => {
     if (regra) return reply.status(403).send(regra)
 
     // D7 (SIM-C): módulo fora do plano (ou do ramo) fica fechado também no servidor, não só no menu.
-    const moduloPedido = moduloDaRota(request.url)
+    const moduloPedido = moduloDaRota(request.url, request.method)
     if (moduloPedido) {
-      const { plano, ramo } = await planoDaEmpresa(usuarioValidado.empresaId)
-      const modulos = modulosDoPlano(plano, ramo)
+      const { plano, ramo, ramosExtras, adicionais } = await planoDaEmpresa(usuarioValidado.empresaId)
+      const modulos = modulosDoPlano(plano, ramo, { ramosExtras, adicionais })
       if (modulos && !modulos.includes(moduloPedido)) {
         return reply.status(403).send({ error: `${NOME_MODULO[moduloPedido] ?? 'Este recurso'} não faz parte do seu plano. Veja os planos na tela Assinatura.`, codigo: 'FORA_DO_PLANO' })
       }
     }
 
     // Etapa B (SaaS): bloqueio gradual por falta de pagamento. Só com ASSINATURA_BLOQUEIO=1.
+    // O bloqueio feito à mão no NEXUS Admin vale sempre (acesso.manual).
     // Pagar, sair, exportar dados (LGPD) e a tela de assinatura continuam sempre abertos.
-    if (bloqueioLigado()) {
+    {
       const acesso = await acessoDaEmpresa(usuarioValidado.empresaId)
-      if (!requisicaoPermitida(acesso.nivel, request.method, request.url)) {
+      if ((bloqueioLigado() || acesso.manual) && !requisicaoPermitida(acesso.nivel, request.method, request.url)) {
         return reply.status(402).send({ error: acesso.motivo, codigo: 'ASSINATURA_' + acesso.nivel })
       }
     }

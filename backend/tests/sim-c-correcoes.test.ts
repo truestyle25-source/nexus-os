@@ -223,7 +223,7 @@ test('D7, D8: módulos e limites do plano no servidor', async () => {
   assert.equal(rotaNoPlano(essencialRoupas, '/rh/funcionarios'), false);
   assert.equal(rotaNoPlano(modulosDoPlano('ESSENCIAL', 'ALIMENTACAO'), '/comandas'), true, 'mesas é o básico do restaurante');
   assert.equal(rotaNoPlano(null, '/rh/funcionarios'), true, 'empresa antiga sem plano não perde nada');
-  assert.deepEqual(limitesDoPlano('ESSENCIAL'), { filiais: 1, usuarios: 5 });
+  assert.deepEqual(limitesDoPlano('ESSENCIAL'), { filiais: 3, usuarios: 5 });
   assert.deepEqual(limitesDoPlano('REDE'), { filiais: null, usuarios: null });
 
   // Pelo servidor: empresa do plano Essencial (roupas) não abre mesa.
@@ -236,8 +236,9 @@ test('D7, D8: módulos e limites do plano no servidor', async () => {
     const mesa = await E.G('POST', '/comandas', { filialId: E.filial.id, identificacao: '1' });
     assert.equal(mesa.s, 403, JSON.stringify(mesa.b));
     assert.equal(mesa.b.codigo, 'FORA_DO_PLANO');
-    // 2 lojas ativas (o plano permite 1) e 2 usuários: a 3ª loja é recusada; usuário ainda cabe.
-    await assert.rejects(exigirLimiteDoPlano(E.empresa.id, 'filiais'), /permite até 1 loja/);
+    // 04/12: o Essencial inclui 1 loja e permite até 3. Com as lojas de teste, a próxima loja
+    // passa das incluídas: pede confirmação do valor a mais (409). Usuário ainda cabe.
+    await assert.rejects(exigirLimiteDoPlano(E.empresa.id, 'filiais'), (e: any) => e.status === 409 && e.extra?.codigo === 'CONFIRMAR_VALOR_EXTRA');
     await exigirLimiteDoPlano(E.empresa.id, 'usuarios');
   } finally {
     esquecerAcesso(E.empresa.id);

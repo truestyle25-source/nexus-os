@@ -11,10 +11,13 @@
  */
 export class ErroDeNegocio extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  /** Campos a mais na resposta (ex.: `codigo` que a tela reconhece). Nunca dados internos. */
+  extra?: Record<string, unknown>;
+  constructor(message: string, status = 400, extra?: Record<string, unknown>) {
     super(message);
     this.name = 'ErroDeNegocio';
     this.status = status;
+    if (extra) this.extra = extra;
   }
 }
 

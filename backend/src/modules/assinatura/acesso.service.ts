@@ -7,8 +7,8 @@
  */
 import { prisma } from '../../lib/prisma.js';
 import { comoSistema } from '../../lib/tenant-context.js';
-import { CATALOGO_PLANOS, ehPlano, limitesDoPlano, nivelDeAcesso, type Acesso } from './planos.js';
-import { ErroDeNegocio } from '../../lib/erros.js';
+import { nivelDeAcesso, type Acesso } from './planos.js';
+import { prepararNovaLoja, prepararNovoUsuario } from './licenca.service.js';
 
 export function bloqueioLigado(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.ASSINATURA_BLOQUEIO === '1';
@@ -39,16 +39,17 @@ async function empresaDoDonoDaPlataforma(empresaId: string): Promise<boolean> {
 }
 
 /** D7/D8 (SIM-C) — plano e ramo da empresa (cache curto), para módulos e limites no servidor. */
-const cachePlano = new Map<string, { ate: number; plano: string | null; ramo: string | null }>();
-export async function planoDaEmpresa(empresaId: string, agora = Date.now()): Promise<{ plano: string | null; ramo: string | null }> {
+export interface PlanoEmpresa { plano: string | null; ramo: string | null; ramosExtras: string[]; adicionais: string[] }
+const cachePlano = new Map<string, { ate: number } & PlanoEmpresa>();
+export async function planoDaEmpresa(empresaId: string, agora = Date.now()): Promise<PlanoEmpresa> {
   const c = cachePlano.get(empresaId);
   if (c && c.ate > agora) return c;
   const r = await comoSistema('assinatura:plano', async () => {
     const [a, e] = await Promise.all([
-      prisma.assinatura.findUnique({ where: { empresaId }, select: { plano: true } }),
+      prisma.assinatura.findUnique({ where: { empresaId }, select: { plano: true, ramosExtras: true, adicionais: true } }),
       prisma.empresa.findUnique({ where: { id: empresaId }, select: { ramo: true } }),
     ]);
-    return { plano: a?.plano ?? null, ramo: e?.ramo ?? null };
+    return { plano: a?.plano ?? null, ramo: e?.ramo ?? null, ramosExtras: a?.ramosExtras ?? [], adicionais: a?.adicionais ?? [] };
   });
   cachePlano.set(empresaId, { ate: agora + CACHE_MS, ...r });
   return r;
@@ -62,7 +63,7 @@ export async function acessoDaEmpresa(empresaId: string, agora = new Date()): Pr
   const c = cache.get(empresaId);
   if (c && c.ate > agora.getTime()) return c.acesso;
   const acesso = await comoSistema('assinatura:acesso', async () => {
-    const a = await prisma.assinatura.findUnique({ where: { empresaId }, select: { status: true, trialFim: true, atrasadaDesde: true, isenta: true } });
+    const a = await prisma.assinatura.findUnique({ where: { empresaId }, select: { status: true, trialFim: true, atrasadaDesde: true, isenta: true, bloqueioManual: true, bloqueioMensagem: true } });
     // Empresa sem registro de assinatura (criada antes do cadastro automático): não bloqueia.
     if (!a) return { nivel: 'LIVRE', motivo: '', diasAtraso: 0, diasRestantesTeste: null } as Acesso;
     const isenta = a.isenta || (await empresaDoDonoDaPlataforma(empresaId));
@@ -88,19 +89,11 @@ export async function ehAdminPlataforma(usuarioId: string, env: NodeJS.ProcessEn
 }
 
 /**
- * D8 (SIM-C) — limite de lojas e de usuários do plano, conferido ao criar. Conta só os ativos.
- * Recusa com 403 e uma mensagem que leva à tela Assinatura.
+ * D8 (SIM-C), revisto em 04/12 — limite e cobrança ao crescer. Loja: recusa acima do máximo do
+ * plano e pede confirmação quando passa das incluídas (409 CONFIRMAR_VALOR_EXTRA). Usuário:
+ * acima do limite pede confirmação de R$ x por usuário a mais. Devolve o que fazer depois de
+ * gravar (atualizar a mensalidade). `confirmado` vem do cabeçalho x-confirmar-valor-extra.
  */
-export async function exigirLimiteDoPlano(empresaId: string, tipo: 'filiais' | 'usuarios'): Promise<void> {
-  const { plano } = await planoDaEmpresa(empresaId);
-  const limite = limitesDoPlano(plano)[tipo];
-  if (limite == null) return;
-  const atual = tipo === 'filiais'
-    ? await prisma.filial.count({ where: { empresaId, status: 'ATIVO' } })
-    : await prisma.usuario.count({ where: { empresaId, status: 'ATIVO' } });
-  if (atual >= limite) {
-    const nome = ehPlano(plano) ? CATALOGO_PLANOS[plano].nome : 'atual';
-    const coisa = tipo === 'filiais' ? (limite === 1 ? '1 loja' : `${limite} lojas`) : `${limite} usuários ativos`;
-    throw new ErroDeNegocio(`O plano ${nome} permite até ${coisa}. Para ${tipo === 'filiais' ? 'abrir outra loja' : 'cadastrar mais pessoas'}, mude de plano na tela Assinatura.`, 403);
-  }
+export async function exigirLimiteDoPlano(empresaId: string, tipo: 'filiais' | 'usuarios', confirmado = false): Promise<() => Promise<void>> {
+  return tipo === 'filiais' ? prepararNovaLoja(empresaId, confirmado) : prepararNovoUsuario(empresaId, confirmado);
 }

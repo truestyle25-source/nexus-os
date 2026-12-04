@@ -22,7 +22,9 @@ import { CARENCIA_DIAS } from './planos.js';
 import { comoSistema } from '../../lib/tenant-context.js';
 import { ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../../lib/erros.js';
 import { esquecerAcesso } from './acesso.service.js';
-import { CATALOGO_PLANOS, precoDoPlano, type Plano } from './planos.js';
+import { CATALOGO_PLANOS, type Plano } from './planos.js';
+import { mensalidadeDaEmpresa, tabelaDePrecos, contarLojasCobradas } from './licenca.service.js';
+import type { Mensalidade } from './precos.js';
 
 const BASE: Record<string, string> = { PRODUCAO: 'https://api.asaas.com/v3', SANDBOX: 'https://api-sandbox.asaas.com/v3' };
 const PAGO = new Set(['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH']);
@@ -95,18 +97,35 @@ async function gravarPagamento(assinaturaId: string, p: any) {
   else await prisma.pagamento.create({ data: { assinaturaId, externalId: String(p.id), ...dados } });
 }
 
+const descricao = (m: Mensalidade) => `NEXUS OS — plano ${CATALOGO_PLANOS[m.plano!].nome}${m.lojasExtras ? ` + ${m.lojasExtras} loja(s) extra(s)` : ''}${m.ciclo === 'ANUAL' ? ' (anual)' : ''}`;
+
+/** Atualiza no Asaas o valor de uma assinatura que já existe (mudou loja, extra ou desconto). */
+export async function atualizarValorAsaas(assinaturaAsaasId: string, m: Mensalidade) {
+  const { base, headers } = config();
+  const r = await chamar(`${base}/subscriptions/${encodeURIComponent(assinaturaAsaasId)}`, { method: 'PUT', headers, body: { value: m.valorCobranca, cycle: m.ciclo === 'ANUAL' ? 'YEARLY' : 'MONTHLY', description: descricao(m), updatePendingPayments: true } });
+  if (!r.ok) throw erro(r);
+}
+
 /** Contrata (ou troca) o plano: cria cliente e assinatura recorrente no Asaas. Devolve o link da 1ª cobrança. */
-export async function contratarPlano(empresaId: string, usuarioId: string, plano: Plano, forma: FormaCobranca) {
+export async function contratarPlano(empresaId: string, usuarioId: string, plano: Plano, forma: FormaCobranca, ciclo: 'MENSAL' | 'ANUAL' = 'MENSAL') {
   const { base, headers } = config();
   const assinatura = await prisma.assinatura.findUnique({ where: { empresaId }, include: { empresa: true } });
   if (!assinatura) throw new ErroDeNegocio('Assinatura não encontrada.', 404);
-  const valor = precoDoPlano(plano);
+  // 04/12: o valor é o do plano + lojas a mais + extras (tabela de preços do NEXUS Admin).
+  const [lojas, tabela] = await Promise.all([contarLojasCobradas(empresaId), tabelaDePrecos()]);
+  const max = tabela.planos[plano].maxLojas;
+  if (max != null && lojas > max) {
+    throw new ErroDeNegocio(`Você tem ${lojas} lojas que vendem e o plano ${CATALOGO_PLANOS[plano].nome} permite até ${max}. Escolha o plano Rede ou marque como depósito as lojas que não vendem (Configurações › Empresa e filiais).`, 409);
+  }
+  const m = (await mensalidadeDaEmpresa(empresaId, { plano, ciclo }))!;
+  const valor = m.total;
+  const cycle = ciclo === 'ANUAL' ? 'YEARLY' : 'MONTHLY';
 
   // Já tem assinatura no Asaas: só troca o plano/valor (vale também para as cobranças em aberto).
   if (assinatura.cobrancaAssinaturaId && assinatura.status !== 'CANCELADA') {
-    const r = await chamar(`${base}/subscriptions/${encodeURIComponent(assinatura.cobrancaAssinaturaId)}`, { method: 'PUT', headers, body: { value: valor, billingType: forma, description: `NEXUS OS — plano ${CATALOGO_PLANOS[plano].nome}`, updatePendingPayments: true } });
+    const r = await chamar(`${base}/subscriptions/${encodeURIComponent(assinatura.cobrancaAssinaturaId)}`, { method: 'PUT', headers, body: { value: m.valorCobranca, cycle, billingType: forma, description: descricao(m), updatePendingPayments: true } });
     if (!r.ok) throw erro(r);
-    await prisma.assinatura.update({ where: { id: assinatura.id }, data: { plano, valorMensal: valor, cobrancaForma: forma } });
+    await prisma.assinatura.update({ where: { id: assinatura.id }, data: { plano, valorMensal: valor, cobrancaForma: forma, ciclo } });
     const lista = await sincronizarPagamentos(assinatura.id, assinatura.cobrancaAssinaturaId);
     esquecerAcesso(empresaId);
     return { linkPagamento: lista.find((p) => !PAGO.has(p.status))?.invoiceUrl ?? null, plano, valor };
@@ -128,12 +147,12 @@ export async function contratarPlano(empresaId: string, usuarioId: string, plano
   }
   const s = await chamar(`${base}/subscriptions`, {
     method: 'POST', headers,
-    body: { customer: clienteId, billingType: forma, value: valor, nextDueDate: primeiroVencimento(assinatura.trialFim), cycle: 'MONTHLY', description: `NEXUS OS — plano ${CATALOGO_PLANOS[plano].nome}`, externalReference: assinatura.id },
+    body: { customer: clienteId, billingType: forma, value: m.valorCobranca, nextDueDate: primeiroVencimento(assinatura.trialFim), cycle, description: descricao(m), externalReference: assinatura.id },
   });
   if (!s.ok || !s.json?.id) throw erro(s);
   await prisma.assinatura.update({
     where: { id: assinatura.id },
-    data: { plano, valorMensal: valor, cobrancaProvedor: 'ASAAS', cobrancaClienteId: clienteId, cobrancaAssinaturaId: String(s.json.id), cobrancaForma: forma, canceladaEm: null, proximaCobranca: s.json.nextDueDate ? new Date(`${s.json.nextDueDate}T12:00:00Z`) : null },
+    data: { plano, valorMensal: valor, ciclo, cobrancaProvedor: 'ASAAS', cobrancaClienteId: clienteId, cobrancaAssinaturaId: String(s.json.id), cobrancaForma: forma, canceladaEm: null, proximaCobranca: s.json.nextDueDate ? new Date(`${s.json.nextDueDate}T12:00:00Z`) : null },
   });
   const lista = await sincronizarPagamentos(assinatura.id, String(s.json.id));
   esquecerAcesso(empresaId);
