@@ -72,6 +72,8 @@ export const ACESSO_ABA_CONFIG: Record<string, string[]> = {
   RH: ['empresa:editar', 'rh:administrar'],
   IA: ['empresa:editar'],
   'App & API': ['api_publica:visualizar', 'integracoes:visualizar'],
+  'Perfis de Acesso': ['usuarios:visualizar'],
+  'Saúde e Ferramentas': ['empresa:visualizar'],
 };
 
 export function podeVerAbaConfig(aba: string, permissoes: string[] | null): boolean {

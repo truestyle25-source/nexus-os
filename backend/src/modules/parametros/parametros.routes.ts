@@ -159,15 +159,17 @@ export async function parametrosRoutes(app: FastifyInstance) {
       prisma.usuario.count({ where: { empresaId, status: 'ATIVO' } }),
     ]);
     const estado = (id: string) => estados.find((e) => e.provedor === id)?.status ?? 'NAO_CONFIGURADO';
+    const SITUACAO: Record<string, string> = { CONECTADO: 'conectado', NAO_CONFIGURADO: 'ainda não configurado', ERRO: 'com erro', EXPIRADO: 'conexão vencida, conecte de novo', INDISPONIVEL: 'indisponível' };
+    const situacao = (id: string) => `Situação: ${SITUACAO[estado(id)] ?? estado(id).toLowerCase()}.`;
     type Item = { id: string; titulo: string; ok: boolean; detalhe: string; onde: string; importancia: 'ALTA' | 'MEDIA' | 'BAIXA' };
     const itens: Item[] = [
       { id: 'empresa', titulo: 'Dados fiscais da empresa', ok: Boolean(empresa?.cnpj && empresa?.razaoSocial && empresa?.regimeTributario && empresa?.inscricaoEstadual && empresa?.endereco),
         detalhe: 'CNPJ, razão social, inscrição estadual, regime tributário e endereço saem nas notas.', onde: 'Configurações › Empresa e filiais', importancia: 'ALTA' },
       { id: 'filiais', titulo: 'Dados das filiais', ok: filiais.length > 0 && filiais.every((f) => f.cidade && f.estado),
         detalhe: filiais.length ? `${filiais.filter((f) => !(f.cidade && f.estado)).length} de ${filiais.length} filial(is) sem cidade/UF.` : 'Nenhuma filial ativa.', onde: 'Configurações › Empresa e filiais', importancia: 'MEDIA' },
-      { id: 'focusnfe', titulo: 'Emissão de notas (Focus NFe)', ok: estado('focusnfe') === 'CONECTADO', detalhe: `Situação: ${estado('focusnfe')}.`, onde: 'Integrações › Focus NFe', importancia: 'ALTA' },
-      { id: 'mercadopago', titulo: 'PIX e maquininha (Mercado Pago)', ok: estado('mercadopago') === 'CONECTADO', detalhe: `Situação: ${estado('mercadopago')}.`, onde: 'Integrações › Mercado Pago', importancia: 'ALTA' },
-      { id: 'email', titulo: 'E-mail da loja', ok: estado('email-conta') === 'CONECTADO', detalhe: `Situação: ${estado('email-conta')}.`, onde: 'Integrações › E-mail', importancia: 'MEDIA' },
+      { id: 'focusnfe', titulo: 'Emissão de notas (Focus NFe)', ok: estado('focusnfe') === 'CONECTADO', detalhe: situacao('focusnfe'), onde: 'Integrações › Focus NFe', importancia: 'ALTA' },
+      { id: 'mercadopago', titulo: 'PIX e maquininha (Mercado Pago)', ok: estado('mercadopago') === 'CONECTADO', detalhe: situacao('mercadopago'), onde: 'Integrações › Mercado Pago', importancia: 'ALTA' },
+      { id: 'email', titulo: 'E-mail da loja', ok: estado('email-conta') === 'CONECTADO', detalhe: situacao('email-conta'), onde: 'Integrações › E-mail', importancia: 'MEDIA' },
       { id: '2fa', titulo: 'Gestores com login em duas etapas', ok: gestores2fa === 0, detalhe: gestores2fa ? `${gestores2fa} gestor(es) ainda sem login em duas etapas.` : 'Todos os gestores ativos com login em duas etapas.', onde: 'Configurações › Segurança', importancia: 'ALTA' },
       { id: 'equipe', titulo: 'Equipe cadastrada', ok: usuarios > 1, detalhe: `${usuarios} usuário(s) ativo(s).`, onde: 'Configurações › Usuários e Permissões', importancia: 'BAIXA' },
     ];

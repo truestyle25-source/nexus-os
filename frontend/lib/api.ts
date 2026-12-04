@@ -119,6 +119,10 @@ async function requestFull<T>(
     if (res.status === 403 && data?.codigo === 'EXIGE_DOIS_FATORES' && typeof window !== 'undefined' && window.location.pathname !== '/duas-etapas') {
       window.location.assign('/duas-etapas');
     }
+    // Configurações › Segurança: senha vencida só deixa trocar a senha (Minha Conta).
+    if (res.status === 403 && data?.codigo === 'SENHA_VENCIDA' && typeof window !== 'undefined' && !window.location.search.includes('aba=minha-conta')) {
+      window.location.assign('/configuracoes?aba=minha-conta');
+    }
     throw new ApiHttpError(
       res.status,
       data?.error ||
