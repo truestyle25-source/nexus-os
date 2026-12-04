@@ -178,16 +178,25 @@ const arred2 = (v: number) => Math.round(v * 100) / 100;
 
 // N3 — taxa de entrega dos pedidos do NEXUS CLUB (produto de serviço criado pelo sistema).
 const SKU_TAXA_ENTREGA = 'NXC-TAXA-ENTREGA';
-// D3 (SIM-C) — taxa de serviço das mesas (produto de serviço criado pelo sistema).
+// D3 (SIM-C) — taxa de serviço das mesas (gorjeta; produto de serviço criado pelo sistema).
 const SKU_TAXA_SERVICO = 'NXC-TAXA-SERVICO';
-type ModoTaxaEntrega = 'FRETE' | 'FORA' | 'ITEM';
-async function configTaxaEntrega(empresaId: string): Promise<{ modo: ModoTaxaEntrega | null; modalidade: number | null }> {
-  const cred = await credenciaisInternas(empresaId, 'focusnfe').catch(() => null);
-  const modo = cred?.config?.taxaEntregaNaNota;
-  const modalidade = cred?.config?.modalidadeFreteEntrega;
+/**
+ * Regras fiscais da entrega e da gorjeta (orientação do Samuel, 04/12/2026, base PR):
+ *  - taxa de entrega: SEMPRE no frete da nota (vFrete), somando no total e na base do ICMS quando a
+ *    entrega é por conta da loja; a nota identifica o destinatário e o endereço de entrega;
+ *  - gorjeta (taxa de serviço das mesas, até 10%): item separado da nota, com o mesmo CFOP da
+ *    refeição e CST 40 (Consulta SEFA-PR 35/2026), fora da base tributável.
+ * Os códigos ficam na Central › Focus NFe (configurações avançadas) para o contador validar por empresa.
+ */
+export const PADRAO_FISCAL_TAXAS = { modalidadeFrete: '3', gorjetaCstIcms: '40', gorjetaCsosn: '400', gorjetaCstPisCofins: '49', gorjetaNcm: '00' } as const;
+async function configFiscalTaxas(empresaId: string) {
+  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(() => null))?.config ?? {};
+  const cod = (v: unknown, padrao: string, re: RegExp) => (typeof v === 'string' && re.test(v.trim()) ? v.trim() : padrao);
   return {
-    modo: modo === 'FRETE' || modo === 'FORA' || modo === 'ITEM' ? modo : null,
-    modalidade: modalidade === '0' || modalidade === '3' ? Number(modalidade) : null,
+    modalidadeFrete: Number(cod(cfg.modalidadeFreteEntrega, PADRAO_FISCAL_TAXAS.modalidadeFrete, /^[0-4]$/)),
+    gorjetaCstIcms: cod(cfg.gorjetaCstIcms, PADRAO_FISCAL_TAXAS.gorjetaCstIcms, /^\d{2}$/),
+    gorjetaCsosn: cod(cfg.gorjetaCsosn, PADRAO_FISCAL_TAXAS.gorjetaCsosn, /^\d{3}$/),
+    gorjetaCstPisCofins: cod(cfg.gorjetaCstPisCofins, PADRAO_FISCAL_TAXAS.gorjetaCstPisCofins, /^\d{2}$/),
   };
 }
 const FORMA_SEFAZ: Record<string, string> = { DINHEIRO: '01', CARTAO_CREDITO: '03', CARTAO_DEBITO: '04', PIX: '17', BOLETO: '15', TRANSFERENCIA: '18', OUTRO: '99' };
@@ -196,12 +205,12 @@ const FORMA_SEFAZ: Record<string, string> = { DINHEIRO: '01', CARTAO_CREDITO: '0
 export async function montarNfce(empresaId: string, vendaId: string): Promise<{ nota: Record<string, unknown> } | { faltando: string[] }> {
   const venda = await prisma.venda.findFirst({
     where: { id: vendaId, empresaId },
-    include: { itens: true, pagamentos: { orderBy: { ordem: 'asc' } }, cliente: { select: { documento: true } } },
+    include: { itens: true, pagamentos: { orderBy: { ordem: 'asc' } }, cliente: { select: { nome: true, documento: true } } },
   });
   if (!venda) throw NaoEncontrado('Venda não encontrada.');
   const [empresa, filial] = await Promise.all([
     prisma.empresa.findUnique({ where: { id: empresaId }, select: { cnpj: true, regimeTributario: true } }),
-    prisma.filial.findFirst({ where: { id: venda.filialId, empresaId }, select: { cnpj: true } }),
+    prisma.filial.findFirst({ where: { id: venda.filialId, empresaId }, select: { cnpj: true, cidade: true, estado: true } }),
   ]);
   const faltando: string[] = [];
   const cnpj = String(filial?.cnpj || empresa?.cnpj || '').replace(/\D/g, '');
@@ -215,22 +224,27 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
   });
   const porId = new Map(produtos.map((p) => [p.id, p]));
 
-  // N3 — a taxa de entrega entra como a loja escolheu (Central de Integrações › Focus NFe).
+  // Entrega (pedido do NEXUS CLUB com entrega): a taxa vai no frete e a nota identifica quem recebe e onde.
   const ehTaxa = venda.itens.map((i) => porId.get(i.produtoId)?.sku === SKU_TAXA_ENTREGA);
-  let modoTaxa: ModoTaxaEntrega | null = null;
-  let modalidadeFrete: number | null = null;
-  if (ehTaxa.some(Boolean)) {
-    const cfg = await configTaxaEntrega(empresaId);
-    modoTaxa = cfg.modo;
-    modalidadeFrete = cfg.modalidade;
-    if (!modoTaxa) faltando.push('como a taxa de entrega entra na nota (Central de Integrações › Focus NFe › "Taxa de entrega (NEXUS CLUB) na nota")');
-    else if (modoTaxa === 'FRETE' && modalidadeFrete == null) faltando.push('modalidade do frete da entrega (Central de Integrações › Focus NFe)');
-  }
-  // D3 (SIM-C) — taxa de serviço das mesas (gorjeta, Lei 13.419/2017): vai para a equipe e fica
-  // FORA da nota; os pagamentos informados na nota descontam esse valor.
+  // Gorjeta das mesas: item separado, com o CFOP da refeição e o CST configurado (padrão 40).
   const ehServico = venda.itens.map((i) => porId.get(i.produtoId)?.sku === SKU_TAXA_SERVICO);
-  // Taxa que NÃO vira item da nota (frete, fora da nota ou ainda sem escolha): não exige NCM/CFOP.
-  const taxaForaDosItens = (n: number) => ehServico[n] || (ehTaxa[n] && modoTaxa !== 'ITEM');
+  const pedidoEntrega = await prisma.pedidoClube.findFirst({ where: { empresaId, vendaId: venda.id, modalidade: 'ENTREGA' }, select: { endereco: true } });
+  const entrega = !!pedidoEntrega || ehTaxa.some(Boolean);
+  const cfgTaxas = (entrega || ehServico.some(Boolean)) ? await configFiscalTaxas(empresaId) : null;
+  type EnderecoEntrega = { logradouro?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string };
+  const end = (pedidoEntrega?.endereco ?? null) as EnderecoEntrega | null;
+  const docCliente = String(venda.cliente?.documento ?? '').replace(/\D/g, '');
+  const ufFilial = String(filial?.estado ?? '').trim().toUpperCase();
+  const municipioEntrega = String(end?.cidade || filial?.cidade || '').trim();
+  if (entrega) {
+    if (docCliente.length !== 11 && docCliente.length !== 14) faltando.push('CPF do cliente (venda com entrega: a nota precisa identificar quem recebe)');
+    if (!venda.cliente?.nome?.trim()) faltando.push('nome do cliente da entrega');
+    if (!end?.logradouro?.trim() || !end?.numero?.trim() || !end?.bairro?.trim()) faltando.push('endereço de entrega do pedido (rua, número e bairro)');
+    if (!municipioEntrega) faltando.push('cidade da entrega (ou da filial)');
+    if (ufFilial.length !== 2) faltando.push('UF (estado) da filial');
+  }
+  // Taxa de entrega não vira item: entra no frete dos itens.
+  const taxaForaDosItens = (n: number) => ehTaxa[n];
 
   // Desconto da venda rateado entre os itens (a soma fecha com o total da venda).
   const brutos = venda.itens.map((i) => arred2(Number(i.quantidade) * Number(i.preco)));
@@ -242,7 +256,7 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
   if (rateio.length) rateio[rateio.length - 1] = arred2(rateio[rateio.length - 1] + sobra);
 
   const linhas = venda.itens.map((i, n) => {
-    if (taxaForaDosItens(n)) return null;
+    if (taxaForaDosItens(n) || ehServico[n]) return null;
     const p = porId.get(i.produtoId);
     const f = p?.fiscal;
     const nome = p?.nome ?? i.produtoId;
@@ -266,38 +280,59 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
       ...(f?.cest ? { cest: f.cest } : {}),
     };
   });
-  const items = linhas.filter((l): l is NonNullable<typeof l> => l !== null).map((l, k) => ({ ...l, numero_item: k + 1 }));
-  if (items.length === 0) faltando.push('itens da venda');
+  const mercadorias = linhas.filter((l): l is NonNullable<typeof l> => l !== null);
+  if (mercadorias.length === 0) faltando.push('itens da venda');
+
+  // Gorjeta: uma linha por taxa de serviço, com o CFOP do item de maior valor (a refeição).
+  const cfopRefeicao = [...mercadorias].sort((x, y) => y.valor_bruto - x.valor_bruto)[0]?.cfop ?? '';
+  const valorMercadorias = mercadorias.reduce((s, l) => s + l.valor_bruto - Number((l as any).valor_desconto ?? 0), 0);
+  const gorjetas = venda.itens.flatMap((i, n) => {
+    if (!ehServico[n] || !cfgTaxas) return [];
+    const liquido = arred2(brutos[n] - descontoItens[n] - rateio[n]);
+    if (liquido > arred2(valorMercadorias * 0.1) + 0.01) faltando.push('taxa de serviço acima de 10% da conta (a gorjeta só fica fora da base do ICMS até 10%)');
+    const desconto = arred2(descontoItens[n] + rateio[n]);
+    return [{
+      numero_item: 0, codigo_produto: 'GORJETA', descricao: 'Taxa de serviço (gorjeta)', codigo_ncm: PADRAO_FISCAL_TAXAS.gorjetaNcm,
+      cfop: cfopRefeicao, unidade_comercial: 'UN', quantidade_comercial: 1, valor_unitario_comercial: brutos[n],
+      unidade_tributavel: 'UN', quantidade_tributavel: 1, valor_unitario_tributavel: brutos[n],
+      valor_bruto: brutos[n], ...(desconto > 0 ? { valor_desconto: desconto } : {}),
+      codigo_barras_comercial: 'SEM GTIN', codigo_barras_tributavel: 'SEM GTIN',
+      icms_origem: 0, icms_situacao_tributaria: simples ? cfgTaxas.gorjetaCsosn : cfgTaxas.gorjetaCstIcms,
+      pis_situacao_tributaria: cfgTaxas.gorjetaCstPisCofins, cofins_situacao_tributaria: cfgTaxas.gorjetaCstPisCofins,
+    }];
+  });
+  const items = [...mercadorias, ...gorjetas].map((l, k) => ({ ...l, numero_item: k + 1 }));
   if (faltando.length) return { faltando: [...new Set(faltando)] };
 
-  // Valor líquido da taxa (depois do desconto rateado), quando ela não é item da nota.
-  const valorTaxa = arred2(venda.itens.reduce((s, _i, n) => (ehTaxa[n] && modoTaxa !== 'ITEM' ? s + brutos[n] - descontoItens[n] - rateio[n] : s), 0));
-  const valorServico = arred2(venda.itens.reduce((s, _i, n) => (ehServico[n] ? s + brutos[n] - descontoItens[n] - rateio[n] : s), 0));
-  if (modoTaxa === 'FRETE' && valorTaxa > 0) {
+  // Valor líquido da taxa de entrega (depois do desconto rateado): vai no frete das mercadorias.
+  const valorTaxa = arred2(venda.itens.reduce((s, _i, n) => (ehTaxa[n] ? s + brutos[n] - descontoItens[n] - rateio[n] : s), 0));
+  if (valorTaxa > 0) {
     // Frete rateado entre os itens pelo valor líquido de cada um; a sobra do arredondamento vai no último.
-    const liquidos = items.map((it: any) => arred2(it.valor_bruto - (it.valor_desconto ?? 0)));
+    const liquidos = items.map((it: any) => (it.codigo_produto === 'GORJETA' ? 0 : arred2(it.valor_bruto - (it.valor_desconto ?? 0))));
     const somaLiq = liquidos.reduce((s, v) => s + v, 0);
     const fretes = liquidos.map((v) => (somaLiq > 0 ? arred2((valorTaxa * v) / somaLiq) : 0));
     fretes[fretes.length - 1] = arred2(fretes[fretes.length - 1] + valorTaxa - fretes.reduce((s, v) => s + v, 0));
     items.forEach((it: any, k) => { if (fretes[k] > 0) it.valor_frete = fretes[k]; });
   }
 
+  // Tudo o que o cliente pagou está na nota (mercadorias + frete + gorjeta): pagamentos iguais aos da venda.
   const pagamentosVenda = venda.pagamentos.length ? venda.pagamentos : [{ forma: venda.formaPagamento, valor: venda.total, troco: null }];
-  // Taxa fora da nota: a nota soma só as mercadorias, então os pagamentos informados nela
-  // descontam a taxa (a partir do último pagamento).
-  let restanteTaxa = arred2((modoTaxa === 'FORA' ? valorTaxa : 0) + valorServico);
-  const pagamentos = [...pagamentosVenda].reverse().map((p: any) => {
-    const tirar = Math.min(restanteTaxa, Number(p.valor));
-    restanteTaxa = arred2(restanteTaxa - tirar);
-    return { ...p, valor: arred2(Number(p.valor) - tirar) };
-  }).reverse().filter((p: any) => Number(p.valor) > 0 || Number(p.troco ?? 0) > 0);
+  const pagamentos = pagamentosVenda.filter((p: any) => Number(p.valor) > 0 || Number(p.troco ?? 0) > 0);
   const troco = venda.pagamentos.reduce((s, p) => s + Number(p.troco ?? 0), 0);
-  const doc = String(venda.cliente?.documento ?? '').replace(/\D/g, '');
+  const doc = docCliente;
   return {
     nota: {
       cnpj_emitente: cnpj, data_emissao: new Date().toISOString(), natureza_operacao: 'VENDA AO CONSUMIDOR',
-      presenca_comprador: 1, modalidade_frete: modoTaxa === 'FRETE' && valorTaxa > 0 ? modalidadeFrete : 9, local_destino: 1, consumidor_final: 1,
+      // 4 = NFC-e em operação com entrega a domicílio.
+      presenca_comprador: entrega ? 4 : 1, modalidade_frete: valorTaxa > 0 && cfgTaxas ? cfgTaxas.modalidadeFrete : 9, local_destino: 1, consumidor_final: 1,
       ...(doc.length === 11 ? { cpf_destinatario: doc } : doc.length === 14 ? { cnpj_destinatario: doc } : {}),
+      ...(entrega && end ? {
+        nome_destinatario: String(venda.cliente?.nome ?? '').slice(0, 60),
+        logradouro_destinatario: String(end.logradouro).slice(0, 60), numero_destinatario: String(end.numero).slice(0, 60),
+        ...(end.complemento ? { complemento_destinatario: String(end.complemento).slice(0, 60) } : {}),
+        bairro_destinatario: String(end.bairro).slice(0, 60), municipio_destinatario: municipioEntrega.slice(0, 60), uf_destinatario: ufFilial,
+        pais_destinatario: 'Brasil', indicador_inscricao_estadual_destinatario: 9,
+      } : {}),
       items,
       formas_pagamento: pagamentos.map((p: any) => ({
         forma_pagamento: FORMA_SEFAZ[String(p.forma)] ?? '99', valor_pagamento: arred2(Number(p.valor) + Number(p.troco ?? 0)),
@@ -355,7 +390,7 @@ export async function montarNfe(empresaId: string, vendaId: string): Promise<{ n
   if (faltando.length || 'faltando' in base) return { faltando: [...new Set(faltando)] };
 
   const nfce = base.nota as Record<string, any>;
-  const { cpf_destinatario: _cpf, cnpj_destinatario: _cnpj, consumidor_final: _cf, natureza_operacao: _no, presenca_comprador: _pc, local_destino: _ld, ...resto } = nfce;
+  const { cpf_destinatario: _cpf, cnpj_destinatario: _cnpj, complemento_destinatario: _comp, consumidor_final: _cf, natureza_operacao: _no, presenca_comprador: _pc, local_destino: _ld, ...resto } = nfce;
   const contribuinte = c!.indicadorIe === 'CONTRIBUINTE';
   return {
     nota: {
