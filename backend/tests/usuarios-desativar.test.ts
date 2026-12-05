@@ -54,6 +54,17 @@ test('usuários: desativar derruba o acesso, reativar devolve; travas de seguran
     assert.equal(rea.statusCode, 200, rea.body);
     assert.equal((await prisma.usuario.findUnique({ where: { id: opId } }))?.status, 'ATIVO');
 
+    // Excluir (ARQUIVADO): sai da lista ativa, sessões caem, histórico fica; não reativa direto; restaurar volta INATIVO.
+    const exc = await put(gestorId, opId, 'ARQUIVADO');
+    assert.equal(exc.statusCode, 200, exc.body);
+    assert.equal((await prisma.usuario.findUnique({ where: { id: opId } }))?.status, 'ARQUIVADO');
+    assert.notEqual((await app.inject({ method: 'GET', url: '/usuarios', headers: { authorization: `Bearer ${tok(opId)}` } })).statusCode, 200, 'excluído não entra');
+    assert.equal((await put(gestorId, opId, 'ATIVO')).statusCode, 422, 'excluído precisa ser restaurado antes');
+    const res = await put(gestorId, opId, 'INATIVO');
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal((await prisma.usuario.findUnique({ where: { id: opId } }))?.status, 'INATIVO');
+    assert.equal((await put(gestorId, opId, 'ATIVO')).statusCode, 200);
+
     // Último gestor ativo não pode ser desativado.
     assert.equal((await put(gestorId, gestor2Id, 'INATIVO')).statusCode, 200);
     const ultimo = await put(gestor2Id, gestorId, 'INATIVO');
@@ -63,6 +74,7 @@ test('usuários: desativar derruba o acesso, reativar devolve; travas de seguran
     const so = await put(gestorId, gestor2Id, 'INATIVO');
     assert.equal(so.statusCode, 422, so.body);
     assert.match(so.json().message ?? so.json().error, /único gestor/);
+    assert.equal((await put(gestorId, gestor2Id, 'ARQUIVADO')).statusCode, 422, 'nem excluir o único gestor');
 
     // Outra empresa: não encontra.
     assert.equal((await put(gestorId, 'nao-existe-' + runId, 'INATIVO')).statusCode, 404);
