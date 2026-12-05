@@ -127,7 +127,7 @@ export async function analisarXml(empresaId: string, xml: string) {
     prisma.compraNotaFiscal.findFirst({ where: { empresaId, chaveAcesso: nota.chave }, select: { compraId: true, compra: { select: { numero: true } } } }),
   ]);
   const vinculos = fornecedor
-    ? await prisma.fornecedorProduto.findMany({ where: { empresaId, fornecedorId: fornecedor.id, codigoFornecedor: { in: nota.itens.map((i) => i.codigo) } }, select: { produtoId: true, codigoFornecedor: true } })
+    ? await prisma.fornecedorProduto.findMany({ where: { empresaId, fornecedorId: fornecedor.id, codigoFornecedor: { in: nota.itens.map((i) => i.codigo) } }, select: { produtoId: true, codigoFornecedor: true, unidadeNota: true, fatorNota: true } })
     : [];
   const eans = nota.itens.map((i) => i.ean).filter((e): e is string => !!e);
   const porEan = eans.length ? await prisma.produto.findMany({ where: { empresaId, codigoBarras: { in: eans } }, select: { id: true, codigoBarras: true } }) : [];
@@ -140,12 +140,16 @@ export async function analisarXml(empresaId: string, xml: string) {
     const e = i.ean ? porEan.find((p) => p.codigoBarras === i.ean) : undefined;
     const produtoId = v?.produtoId ?? e?.id ?? null;
     const produto = produtoId ? porId.get(produtoId) ?? null : null;
+    // Fator lembrado: o que foi usado na última nota deste fornecedor, para este produto e esta unidade.
+    const lembrado = v && v.produtoId === produto?.id && v.fatorNota && Number(v.fatorNota) > 0
+      && (v.unidadeNota ?? '').trim().toUpperCase() === i.unidade.trim().toUpperCase() ? Number(v.fatorNota) : null;
     return {
       ...i,
       sugestao: produto ? {
         produtoId: produto.id, nome: produto.nome, sku: produto.sku, unidadeEstoque: produto.unidadeBase?.simbolo ?? produto.unidade,
         motivo: v ? 'Código já usado com este fornecedor' : 'Mesmo código de barras', ativo: produto.status === 'ATIVO',
-        fator: await fatorSugerido(empresaId, produto.id, i.unidade, fornecedor?.id ?? null),
+        fator: lembrado ?? await fatorSugerido(empresaId, produto.id, i.unidade, fornecedor?.id ?? null),
+        fatorLembrado: lembrado !== null,
       } : null,
     };
   }));
@@ -235,12 +239,14 @@ export async function importarXml(p: {
         });
         fornecedor = criado; fornecedorNovo = true;
       }
-      // Aprende o código do fornecedor → produto (a próxima nota já vem ligada).
+      // Aprende o código do fornecedor → produto e o fator da embalagem (ex.: 1 CX = 10 UN):
+      // a próxima nota deste fornecedor já vem ligada e com o fator preenchido.
       for (const l of linhas) {
+        const aprendido = { codigoFornecedor: l.item.codigo, descricaoComercial: l.item.descricao.slice(0, 200), unidadeNota: l.item.unidade.trim().slice(0, 10), fatorNota: l.fator };
         await tx.fornecedorProduto.upsert({
           where: { fornecedorId_produtoId: { fornecedorId: fornecedor.id, produtoId: l.produtoId } },
-          create: { empresaId: p.empresaId, fornecedorId: fornecedor.id, produtoId: l.produtoId, codigoFornecedor: l.item.codigo, descricaoComercial: l.item.descricao.slice(0, 200) },
-          update: { codigoFornecedor: l.item.codigo, descricaoComercial: l.item.descricao.slice(0, 200) },
+          create: { empresaId: p.empresaId, fornecedorId: fornecedor.id, produtoId: l.produtoId, ...aprendido },
+          update: aprendido,
         });
       }
       const agora = new Date();

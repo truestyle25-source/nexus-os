@@ -26,7 +26,7 @@ export interface SaldoFilial {
   precoEfetivo?: number; estoqueMinimoEfetivo?: number; estoqueMaximoEfetivo?: number; custoEfetivo?: number;
 }
 
-export interface CodigoBarras { id: Id; codigo: string; tipo: string; principal: boolean; descricao: string | null; createdAt: string }
+export interface CodigoBarras { id: Id; codigo: string; tipo: string; principal: boolean; descricao: string | null; quantidade?: string | number | null; createdAt: string }
 
 export interface Ficha {
   produto: Record<string, any> & { id: Id; nome: string; status: string; codigosBarras: CodigoBarras[]; fiscal: Record<string, any> | null; fatoresConversao: Array<{ id: Id; fator: string | number; unidadeOrigemId: Id; unidadeDestinoId: Id; unidadeOrigem: { simbolo: string }; unidadeDestino: { simbolo: string } }> };
@@ -143,7 +143,7 @@ export const fichaApi = {
   excluirCategoria: (id: Id) => api.delete(`/categorias/${id}`).then((r) => r.data),
   novaCategoria: (nome: string, categoriaPaiId?: Id) => api.post<Categoria>('/categorias', { nome, ...(categoriaPaiId ? { categoriaPaiId } : {}) }).then((r) => r.data),
   codigos: (id: Id) => api.get<CodigoBarras[]>(`/produtos/${id}/codigos-barras`).then((r) => r.data),
-  addCodigo: (id: Id, dados: { codigo: string; tipo?: string; descricao?: string; principal?: boolean }) => api.post<CodigoBarras>(`/produtos/${id}/codigos-barras`, dados).then((r) => r.data),
+  addCodigo: (id: Id, dados: { codigo: string; tipo?: string; descricao?: string; principal?: boolean; quantidade?: number | null }) => api.post<CodigoBarras>(`/produtos/${id}/codigos-barras`, dados).then((r) => r.data),
   delCodigo: (id: Id, codigoId: Id) => api.delete(`/produtos/${id}/codigos-barras/${codigoId}`).then((r) => r.data),
   filiais: (id: Id) => api.get<SaldoFilial[]>(`/produtos/${id}/filiais`).then((r) => r.data),
   salvarFiliais: (id: Id, filiais: Array<Record<string, unknown>>, justificativa?: string) => api.put(`/produtos/${id}/filiais`, { filiais, ...(justificativa ? { justificativa } : {}) }).then((r) => r.data),

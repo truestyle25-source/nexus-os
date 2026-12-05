@@ -66,6 +66,16 @@ export async function buscarPorCodigoBarras(empresaId: string, filialId: string,
     .filter((p) => Array.isArray(p.codigosBarras) && p.codigosBarras.includes(limpo)).first();
 }
 
+/**
+ * Quantas unidades o código bipado representa: o código de uma caixa/fardo (cadastrado na aba
+ * Código de Barras com "Unidades neste código") vale a quantidade da embalagem; os demais valem 1.
+ */
+export function quantidadeDoCodigo(produto: Pick<ProdutoLocal, 'codigosEmbalagem'> | undefined | null, codigo: string): number {
+  const limpo = codigo.trim();
+  const achado = produto?.codigosEmbalagem?.find((c) => c.codigo === limpo);
+  return achado && achado.quantidade > 1 ? achado.quantidade : 1;
+}
+
 /** Busca por SKU exato. */
 export async function buscarPorSku(empresaId: string, filialId: string, sku: string): Promise<ProdutoLocal | undefined> {
   const limpo = sku.trim();

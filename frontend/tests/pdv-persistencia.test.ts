@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { novoBanco, destruirBanco } from './helpers-idb';
-import { sincronizarCatalogo, resolverBipagem, buscarPorNome } from '../lib/pdv/catalogo';
+import { sincronizarCatalogo, resolverBipagem, buscarPorNome, quantidadeDoCodigo } from '../lib/pdv/catalogo';
 import { recuperarCarrinho, salvarCarrinho } from '../lib/pdv/cartSession';
 
 const contexto = { empresaId: 'empresa-1', usuarioId: 'operador-1' };
@@ -94,4 +94,13 @@ test('Pagamentos da venda (inclusive PIX já pago) sobrevivem a um recarregament
     assert.equal(recuperado?.pagamentos?.[1].referencia, 'txid-teste-1');
     assert.equal(recuperado?.pagamentos?.[1].valor, 30);
   } finally { await destruirBanco(banco); }
+});
+
+test('código da caixa vale a quantidade da embalagem; os demais valem 1', () => {
+  const p = { codigosEmbalagem: [{ codigo: '17890000000014', quantidade: 10 }] };
+  assert.equal(quantidadeDoCodigo(p, '17890000000014'), 10);
+  assert.equal(quantidadeDoCodigo(p, ' 17890000000014 '), 10);
+  assert.equal(quantidadeDoCodigo(p, '7890000000017'), 1);
+  assert.equal(quantidadeDoCodigo({}, '17890000000014'), 1);
+  assert.equal(quantidadeDoCodigo(undefined, 'x'), 1);
 });
