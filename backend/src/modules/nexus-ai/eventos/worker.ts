@@ -26,6 +26,9 @@ export function descrever(tipo: string, d: any): Conteudo {
     case 'LOGIN_FALHO': return { modulo: 'usuarios', tipoAlerta: 'SEGURANCA', entidade: 'Usuario', entidadeId: d.usuarioId,
       titulo: `${d.tentativas} tentativas de login falhas — ${d.usuario}`,
       descricao: `A conta ${d.email} teve ${d.tentativas} senhas erradas em até ${d.janelaMinutos} minutos, de ${d.ipsDistintos} endereço(s) IP diferente(s), entre ${hora(d.primeira)} e ${hora(d.ultima)}. Verifique com o usuário se foi ele; se não, troque a senha.` };
+    case 'LOGIN_SUSPEITO': return { modulo: 'usuarios', tipoAlerta: 'SEGURANCA', entidade: 'Usuario', entidadeId: d.usuarioId,
+      titulo: `Login suspeito — ${d.usuario}`,
+      descricao: `A conta ${d.email} entrou em ${hora(d.quando)} (IP ${d.ip || 'desconhecido'}) logo depois de várias senhas erradas. A pessoa recebeu um e-mail perguntando se foi ela. Confirme com ela; se não foi, troque a senha e encerre as sessões abertas.` };
     case 'PERMISSAO_ALTERADA': return { modulo: 'usuarios', tipoAlerta: 'SEGURANCA', entidade: 'Auditoria', entidadeId: d.auditoriaId,
       titulo: `Permissões alteradas — ${d.usuarioAlterado}`,
       descricao: `${d.alteradoPor} alterou as permissões de ${d.usuarioAlterado} em ${hora(d.quando)}. Confirme se a alteração foi autorizada.` };
