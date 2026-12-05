@@ -169,6 +169,65 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  // 05/12 — Desativar / Reativar o login pela tela Configurações › Usuários.
+  // Desativar: o login passa a INATIVO e as sessões abertas caem na hora (igual ao
+  // desligamento no RH). Reativar: volta a ATIVO, mas conta no limite de usuários
+  // do plano (pergunta o valor do usuário extra, como ao criar). Nada é apagado.
+  app.put(
+    '/usuarios/:id/status',
+    { preHandler: [app.authenticate, await permissaoMiddleware('usuarios', 'editar')] },
+    async (req: FastifyRequest, reply: any) => {
+      const { id } = req.params as { id: string };
+      const { status } = z.object({ status: z.enum(['ATIVO', 'INATIVO']) }).parse(req.body);
+      if (id === req.user.id) return reply.code(403).send({ error: 'Você não pode desativar o próprio acesso. Peça a outro gestor.' });
+      const alvo = await prisma.usuario.findFirst({
+        where: { id, empresaId: req.user.empresaId },
+        select: { id: true, nome: true, email: true, status: true, cargo: true },
+      });
+      if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
+      if (alvo.status === status) return { ok: true, status };
+      if (alvo.status === 'ARQUIVADO') throw new ErroDeNegocio('Usuário arquivado não pode ser reativado por aqui.', 422);
+
+      let depoisCobranca: () => Promise<void> = async () => undefined;
+      if (status === 'INATIVO') {
+        // A empresa nunca fica sem um gestor com acesso.
+        if (alvo.cargo === 'GESTOR') {
+          const outrosGestores = await prisma.usuario.count({
+            where: { empresaId: req.user.empresaId, status: 'ATIVO', cargo: 'GESTOR', NOT: { id } },
+          });
+          if (outrosGestores === 0) throw new ErroDeNegocio('Este é o único gestor ativo da empresa. Ative ou crie outro gestor antes de desativar.', 422);
+        }
+      } else {
+        depoisCobranca = await exigirLimiteDoPlano(req.user.empresaId, 'usuarios', valorExtraConfirmado(req as any));
+      }
+
+      const agora = new Date();
+      await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        await tx.usuario.update({
+          where: { id },
+          data: status === 'INATIVO' ? { status, sessoesValidasDesde: agora } : { status },
+        });
+        if (status === 'INATIVO') {
+          await tx.sessaoLogin.updateMany({ where: { usuarioId: id, encerradaEm: null }, data: { encerradaEm: agora } });
+        }
+      });
+      await registrarAuditoria({
+        usuarioId: req.user.id,
+        empresaId: req.user.empresaId,
+        acao: 'EDITAR',
+        entidade: 'Usuario',
+        entidadeId: id,
+        valorAnterior: { status: alvo.status },
+        valorNovo: { status },
+        origem: 'MANUAL',
+        ip: req.ip,
+        contexto: status === 'INATIVO' ? 'Login desativado em Configurações › Usuários' : 'Login reativado em Configurações › Usuários',
+      });
+      await depoisCobranca();
+      return { ok: true, status };
+    },
+  );
+
   // Alçadas do caixa (supervisor, descontos): liga/desliga SÓ essas, sem
   // mexer nas demais permissões do usuário.
   app.get(

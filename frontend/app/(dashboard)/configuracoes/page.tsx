@@ -1269,6 +1269,30 @@ export default function ConfiguracoesPage() {
     [addToast, carregarUsuarios, empresa],
   );
 
+  // 05/12 — Desativar / Reativar o login (antes só o desligamento no RH desligava).
+  const [trocandoStatus, setTrocandoStatus] = useState<string | null>(null);
+  const alternarStatus = useCallback(
+    async (u: UsuarioResumo) => {
+      const desativar = u.status === 'ATIVO';
+      const nome = u.nome || u.email;
+      const pergunta = desativar
+        ? `Desativar o acesso de ${nome}? A pessoa sai do sistema na hora e não consegue mais entrar. Nada é apagado e você pode reativar depois.`
+        : `Reativar o acesso de ${nome}? A pessoa volta a entrar com a mesma senha e as mesmas permissões.`;
+      if (!window.confirm(pergunta)) return;
+      setTrocandoStatus(u.id);
+      try {
+        await api.put(`/usuarios/${encodeURIComponent(u.id)}/status`, { status: desativar ? 'INATIVO' : 'ATIVO' });
+        addToast(desativar ? `Acesso de ${nome} desativado.` : `Acesso de ${nome} reativado.`, 'success');
+        await carregarUsuarios();
+      } catch (err) {
+        addToast(err instanceof Error && err.message ? err.message : 'Não foi possível alterar o acesso.', 'error');
+      } finally {
+        setTrocandoStatus(null);
+      }
+    },
+    [addToast, carregarUsuarios],
+  );
+
   const salvarUsuario = useCallback(
     async (evento: React.FormEvent<HTMLFormElement>) => {
       evento.preventDefault();
@@ -2317,9 +2341,26 @@ export default function ConfiguracoesPage() {
                           </span>
                         }
                         badge={
-                          <Badge tone={toneForStatus(u.status)} dot>
-                            {u.status || '—'}
-                          </Badge>
+                          <span className="inline-flex items-center gap-2">
+                            {(u.status === 'ATIVO' || u.status === 'INATIVO') && (
+                              <button
+                                type="button"
+                                onClick={() => void alternarStatus(u)}
+                                disabled={trocandoStatus === u.id || u.id === usuarioAtual?.id}
+                                title={u.id === usuarioAtual?.id ? 'Você não pode desativar o próprio acesso' : u.status === 'ATIVO' ? 'Tirar o acesso desta pessoa ao sistema' : 'Devolver o acesso desta pessoa ao sistema'}
+                                className={`h-[30px] px-3 rounded-[8px] border text-[12px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                  u.status === 'ATIVO'
+                                    ? 'border-red-500/30 text-red-300 hover:bg-red-500/10'
+                                    : 'border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10'
+                                }`}
+                              >
+                                {trocandoStatus === u.id ? 'Salvando…' : u.status === 'ATIVO' ? 'Desativar' : 'Reativar'}
+                              </button>
+                            )}
+                            <Badge tone={toneForStatus(u.status)} dot>
+                              {u.status || '—'}
+                            </Badge>
+                          </span>
                         }
                       />
                     ))}
