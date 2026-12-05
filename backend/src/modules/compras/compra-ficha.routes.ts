@@ -8,7 +8,7 @@ import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js';
 import { STATUS_QUE_RECEBEM_PEDIDO } from '../fornecedores/fornecedor-ficha.service.js';
-import { baixarObjeto, configStorage, contentTypeDe, enviarObjeto, extensaoDe, montaChave, storageConfigurado, validaTamanho } from '../../lib/storage.js';
+import { baixarObjeto, configStorage, contentTypeDe, enviarObjeto, extensaoDe, montaChave, storageConfigurado, validaConteudo, validaTamanho } from '../../lib/storage.js';
 import {
   EDITAVEIS, ENVIAVEIS, RECEBEM, ROTULO_STATUS, calcularTotais, confirmarRecebimento, cronograma, numeroExibido, pdfDoPedido, proximoNumeroCompra,
 } from './compra.service.js';
@@ -565,6 +565,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
     if (!storageConfigurado()) throw new ErroDeNegocio('Armazenamento de arquivos não configurado (STORAGE_BUCKET). Configure o storage para anexar documentos.', 503);
     const buffer = Buffer.from(d.arquivo.base64, 'base64');
     validaTamanho(buffer.length);
+    validaConteudo(buffer, d.arquivo.nome);
     let ext = extensaoDe(d.arquivo.nome);
     // XML da NF-e: o storage aceita a lista do RH; o XML é guardado como texto.
     const xml = ext === 'xml';

@@ -68,6 +68,7 @@ export const PROVEDORES: readonly DefinicaoProvedor[] = [
     documentacao: 'https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-preferences/additional-content/credentials',
     campos: [
       { chave: 'accessToken', rotulo: 'Access Token', tipo: 'segredo', obrigatorio: true, secreto: true, ajuda: 'Suas integrações › Credenciais. Use o token de teste para homologar e o de produção para receber de verdade.' },
+      { chave: 'webhookSecret', rotulo: 'Assinatura secreta do webhook', tipo: 'segredo', obrigatorio: false, secreto: true, avancado: true, ajuda: 'Suas integrações › Webhooks › Assinatura secreta. Com ela preenchida, o NEXUS só aceita avisos de pagamento assinados pelo Mercado Pago.' },
       { chave: 'pointDeviceId', rotulo: 'Maquininha Point (ID do terminal)', tipo: 'texto', obrigatorio: false, secreto: false, avancado: true, ajuda: 'Para cobrar cartão no caixa. É o ID da maquininha Point em modo integrado (PDV), no formato MODELO__SERIAL, por exemplo PAX_A910__SMARTPOS1234567890.' },
     ],
   },

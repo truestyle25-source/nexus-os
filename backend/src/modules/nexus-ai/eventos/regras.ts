@@ -26,6 +26,7 @@ export const LIMIARES = {
 
 export const DESCRICAO_REGRAS = [
   { tipo: 'LOGIN_FALHO', nome: 'Logins falhos em sequência', regra: `${LIMIARES.loginFalhos.tentativas} ou mais senhas erradas para o mesmo usuário em ${LIMIARES.loginFalhos.minutos} minutos`, severidade: 'CRITICA' },
+  { tipo: 'LOGIN_SUSPEITO', nome: 'Login depois de várias senhas erradas', regra: 'Entrada com a senha certa logo depois de 5 ou mais senhas erradas na mesma conta em 15 minutos (a pessoa também recebe um e-mail "foi você?")', severidade: 'CRITICA' },
   { tipo: 'PERMISSAO_ALTERADA', nome: 'Alteração de permissões', regra: 'Toda alteração de permissões de um usuário', severidade: 'ALTA' },
   { tipo: 'CANCELAMENTOS', nome: 'Cancelamentos e estornos fora do padrão', regra: `${LIMIARES.cancelamentos.quantidade} ou mais vendas canceladas, estornadas ou devolvidas pelo mesmo operador em ${LIMIARES.cancelamentos.minutos} minutos`, severidade: 'ALTA' },
   { tipo: 'AJUSTE_ESTOQUE', nome: 'Ajuste de estoque grande ou fora do horário', regra: `Ajuste, perda, avaria ou descarte de R$ ${LIMIARES.ajusteEstoque.valorMinimo} ou mais a custo, ou feito entre ${LIMIARES.ajusteEstoque.foraDoHorario.de}h e ${LIMIARES.ajusteEstoque.foraDoHorario.ate}h`, severidade: 'ALTA' },
@@ -67,6 +68,17 @@ async function loginsFalhos(desde: Date): Promise<EventoDetectado[]> {
     return [{ empresaId: u.empresaId, tipo: 'LOGIN_FALHO', chave: `login:${u.id}:${g.b}`, severidade: 'CRITICA' as const,
       dados: { usuarioId: u.id, usuario: u.nome, email: mascararEmail(u.email), tentativas: g.n, ipsDistintos: g.ips.size, primeira: g.primeira.toISOString(), ultima: g.ultima.toISOString(), janelaMinutos: L.minutos } }];
   });
+}
+
+/** Auditoria 05/12/2026: o login certo depois de várias senhas erradas fica na auditoria como "LOGIN SUSPEITO" (auth.routes.ts). */
+async function loginsSuspeitos(desde: Date): Promise<EventoDetectado[]> {
+  const linhas = await prisma.auditoria.findMany({
+    where: { acao: 'LOGIN', empresaId: { not: null }, contexto: { startsWith: 'LOGIN SUSPEITO' }, createdAt: { gte: desde } },
+    select: { id: true, empresaId: true, usuarioId: true, ip: true, contexto: true, createdAt: true, usuario: { select: { nome: true, email: true } } },
+    take: 2000,
+  });
+  return linhas.map((l) => ({ empresaId: l.empresaId!, tipo: 'LOGIN_SUSPEITO', chave: `login-suspeito:${l.id}`, severidade: 'CRITICA' as const,
+    dados: { usuarioId: l.usuarioId, usuario: l.usuario?.nome ?? '(desconhecido)', email: mascararEmail(l.usuario?.email ?? ''), ip: l.ip ?? '', detalhe: l.contexto ?? '', quando: l.createdAt.toISOString() } }));
 }
 
 async function permissoesAlteradas(desde: Date): Promise<EventoDetectado[]> {
@@ -163,7 +175,7 @@ async function exportacoes(desde: Date): Promise<EventoDetectado[]> {
   return eventos;
 }
 
-export const REGRAS: Record<string, (desde: Date) => Promise<EventoDetectado[]>> = { loginsFalhos, permissoesAlteradas, cancelamentos, ajustesEstoque, integracoes, manipulacaoIA, exportacoes };
+export const REGRAS: Record<string, (desde: Date) => Promise<EventoDetectado[]>> = { loginsFalhos, loginsSuspeitos, permissoesAlteradas, cancelamentos, ajustesEstoque, integracoes, manipulacaoIA, exportacoes };
 
 /** Grava eventos na outbox; os já existentes (mesma chave) são ignorados. */
 export async function registrarEventos(eventos: EventoDetectado[]): Promise<number> {

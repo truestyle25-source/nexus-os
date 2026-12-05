@@ -19,7 +19,7 @@ import { caixaDeEntrada, enviarEmail, listarEnvios } from './email.service.js';
 import { atualizarCobranca, conferirPagamento, credenciaisPorRegistro, gerarCobranca } from './cobrancas.service.js';
 import { importarPedidosWoo } from './woocommerce-pedidos.service.js';
 import { testarServidor } from './servidor.service.js';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { definirSistemaDaRequisicao } from '../../../lib/tenant-context.js';
 import { createRateLimiter } from '../../../middlewares/rateLimiter.js';
 
@@ -204,6 +204,30 @@ export async function whatsappWebhookRoutes(app: FastifyInstance): Promise<void>
  *    na query (data.id / id) e consulta GET /v1/payments/{id}.
  * Sempre 200 rápido quando autenticado (o provedor reenvia em erro; a baixa é idempotente).
  */
+/**
+ * Assinatura do aviso do Mercado Pago (cabeçalho x-signature: "ts=...,v1=...").
+ * Texto assinado: "id:<data.id>;request-id:<x-request-id>;ts:<ts>;" (partes ausentes ficam de fora),
+ * HMAC-SHA256 com a assinatura secreta da aplicação, em hexadecimal.
+ */
+export function assinaturaMercadoPagoValida(p: { assinatura: unknown; requestId: unknown; dataId: string; segredo: string }): boolean {
+  const cab = Array.isArray(p.assinatura) ? p.assinatura[0] : p.assinatura;
+  if (typeof cab !== 'string' || !p.segredo) return false;
+  const partes = Object.fromEntries(cab.split(',').map((x) => x.split('=').map((y) => y.trim()) as [string, string]));
+  const ts = partes.ts; const v1 = partes.v1;
+  if (!ts || !v1 || !/^\d{1,16}$/.test(ts) || !/^[0-9a-f]{64}$/i.test(v1)) return false;
+  // Sem recusar aviso antigo de propósito: o Mercado Pago reenvia avisos que falharam, e o
+  // aviso é só um gatilho (o pagamento é consultado na API), então repetir um não faz mal.
+  const rid = Array.isArray(p.requestId) ? p.requestId[0] : p.requestId;
+  const dataId = /^[a-z0-9]+$/i.test(p.dataId) ? p.dataId.toLowerCase() : p.dataId;
+  let texto = '';
+  if (dataId) texto += `id:${dataId};`;
+  if (typeof rid === 'string' && rid) texto += `request-id:${rid};`;
+  texto += `ts:${ts};`;
+  const esperado = createHmac('sha256', p.segredo).update(texto).digest();
+  const recebido = Buffer.from(v1, 'hex');
+  return recebido.length === esperado.length && timingSafeEqual(recebido, esperado);
+}
+
 export async function cobrancasWebhookRoutes(app: FastifyInstance): Promise<void> {
   const IdReg = z.object({ registroId: z.string().regex(/^[a-z0-9]{20,40}$/) });
 
@@ -235,6 +259,17 @@ export async function cobrancasWebhookRoutes(app: FastifyInstance): Promise<void
     if (!cred) return reply.code(404).send();
     const tipo = String(req.body?.type ?? req.query?.type ?? req.query?.topic ?? '');
     const id = String(req.body?.data?.id ?? req.query?.['data.id'] ?? req.query?.id ?? '');
+    // Auditoria 05/12/2026: com a "Assinatura secreta" salva na Central, o aviso só vale
+    // com a assinatura x-signature do Mercado Pago. Sem ela, o aviso continua sendo só um
+    // gatilho: o pagamento é sempre consultado na API com o token da loja e o valor é conferido.
+    const segredoWebhook = (cred.segredos as Record<string, string | undefined>).webhookSecret;
+    if (segredoWebhook && !assinaturaMercadoPagoValida({
+      assinatura: req.headers['x-signature'], requestId: req.headers['x-request-id'],
+      dataId: String(req.query?.['data.id'] ?? req.body?.data?.id ?? ''), segredo: segredoWebhook,
+    })) {
+      await registrarEvento({ empresaId: cred.empresaId, provedor: 'mercadopago', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'ASSINATURA_INVALIDA', mensagem: 'Aviso de webhook recusado: assinatura inválida.' }).catch(() => undefined);
+      return reply.code(401).send();
+    }
     if (tipo === 'payment' && id) await conferirPagamento(cred.empresaId, 'mercadopago', id);
     return reply.code(200).send({ ok: true });
   });

@@ -150,6 +150,44 @@ export function contentTypeDe(nomeArquivo: string): string {
   return tipo;
 }
 
+/**
+ * Confere se o CONTEÚDO bate com a extensão (assinatura do arquivo, os "magic bytes").
+ * Auditoria de segurança 05/12/2026: antes só o nome era conferido, então um HTML ou
+ * um executável renomeado para ".pdf" era aceito e guardado. Agora:
+ *  - pdf, png, jpg, gif, webp: a assinatura do formato;
+ *  - docx, xlsx, odt: ZIP; doc, xls: o formato antigo do Office (OLE);
+ *  - csv, txt, xml: texto (sem byte nulo e sem cara de HTML/script).
+ */
+export function validaConteudo(conteudo: Buffer, nomeArquivo: string): void {
+  const ext = extensaoDe(nomeArquivo).toLowerCase();
+  const comeca = (...bytes: number[]) => bytes.every((b, i) => conteudo[i] === b);
+  const ascii = (inicio: number, texto: string) => conteudo.subarray(inicio, inicio + texto.length).toString('latin1') === texto;
+  const ehTexto = () => {
+    const amostra = conteudo.subarray(0, 64 * 1024);
+    if (amostra.includes(0)) return false;
+    return !/<\s*(script|html|iframe|object|embed|svg)\b/i.test(amostra.toString('utf8'));
+  };
+  const confere: Record<string, () => boolean> = {
+    pdf: () => ascii(0, '%PDF-'),
+    png: () => comeca(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+    jpg: () => comeca(0xff, 0xd8, 0xff),
+    jpeg: () => comeca(0xff, 0xd8, 0xff),
+    gif: () => ascii(0, 'GIF87a') || ascii(0, 'GIF89a'),
+    webp: () => ascii(0, 'RIFF') && ascii(8, 'WEBP'),
+    docx: () => comeca(0x50, 0x4b, 0x03, 0x04),
+    xlsx: () => comeca(0x50, 0x4b, 0x03, 0x04),
+    odt: () => comeca(0x50, 0x4b, 0x03, 0x04),
+    doc: () => comeca(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1),
+    xls: () => comeca(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1),
+    csv: ehTexto,
+    txt: ehTexto,
+    xml: () => conteudo.subarray(0, 64 * 1024).includes(0) === false && /^\uFEFF?\s*</.test(conteudo.subarray(0, 200).toString('utf8')),
+  };
+  const regra = confere[ext];
+  if (!regra) throw new Error(`Tipo de arquivo não permitido: .${ext}.`);
+  if (!regra()) throw new Error(`O conteúdo do arquivo não é um .${ext} de verdade. Envie o arquivo original, sem renomear.`);
+}
+
 export function validaTamanho(bytes: number): void {
   if (bytes <= 0) throw new Error('Arquivo vazio.');
   if (bytes > TAMANHO_MAXIMO_BYTES) {

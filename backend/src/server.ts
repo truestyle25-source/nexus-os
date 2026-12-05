@@ -81,7 +81,7 @@ import { opcoesDeLog } from './lib/logger.js';
 import { avisoConfiguracaoProxy, configuracaoTrustProxy } from './lib/client-ip.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { createRateLimiter } from './middlewares/rateLimiter.js';
+import { createRateLimiter, criarLimiteGeralPorIp } from './middlewares/rateLimiter.js';
 import { iniciarAgendadorDeSnapshot, pararAgendadorDeSnapshot, TAREFAS_DIARIAS } from './scripts/scheduler.js';
 import { tarefasAtrasadas } from './lib/tarefa-agendada.js';
 import { iniciarAgendadorML, pararAgendadorML } from './modules/integracoes/agendador-ml.js';
@@ -155,6 +155,9 @@ app.addHook('onSend', async (request, reply, payload) => {
 
 // Métodos declarados e origens normalizadas: ver lib/cors.ts.
 await app.register(cors, opcoesCors());
+// Limite geral por IP em toda a API (auditoria de segurança 05/12/2026). Depois do CORS,
+// para a resposta 429 também levar os cabeçalhos de CORS e a tela mostrar a mensagem.
+app.addHook('onRequest', criarLimiteGeralPorIp());
 await app.register(cookie);
 validarJwtSecret();
 await app.register(jwt, { secret: process.env.JWT_SECRET! });

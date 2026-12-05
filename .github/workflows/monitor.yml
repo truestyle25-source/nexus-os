@@ -1,4 +1,4 @@
-# Monitor de disponibilidade da produção (a cada 10 minutos).
+# Monitor de disponibilidade da produção (1 vez por hora).
 #
 # Confere, de fora:
 #   - API viva (/health) — com tolerância ao "despertar" do Render Free (até ~60 s);
@@ -6,13 +6,15 @@
 #   - frontend respondendo (/login).
 # Falha = execução vermelha = e-mail do GitHub para o dono do repositório (alerta).
 #
-# Efeito colateral intencional: a chamada periódica impede que o Render Free hiberne
-# por inatividade (o que também deixaria de rodar as tarefas diárias embutidas).
+# 05/12/2026: era a cada 10 minutos (~4.300 min/mês de Actions). Com o repositório
+# privado, o GitHub grátis dá 2.000 min/mês; de hora em hora cabe junto com o CI e o backup.
+# Com isso, este monitor deixou de impedir que o Render Free hiberne: para manter o
+# servidor acordado, use um pinger externo gratuito (ex.: UptimeRobot a cada 5 min em /health).
 name: Monitor de produção
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
       api:

@@ -6,7 +6,8 @@ import { prisma } from '../../lib/prisma.js';
 import { verificarSenha } from '../../lib/auth.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
-import { createLoginRateLimiter } from '../../middlewares/rateLimiter.js';
+import { createLoginRateLimiter, registrarLoginSucesso } from '../../middlewares/rateLimiter.js';
+import { ipDoCliente } from '../../lib/client-ip.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 
 /**
@@ -82,6 +83,9 @@ export async function autorizacaoSupervisorRoutes(app: FastifyInstance) {
     if (!supervisor || !(await verificarSenha(body.senha, supervisor.senhaHash))) {
       throw new ErroDeNegocio('E-mail ou senha do supervisor incorretos.', 401);
     }
+    // Senha certa: a tentativa deixa de contar como erro (senão cada autorização no caixa
+    // somava como "senha errada" e 5 delas disparavam o alerta de logins falhos).
+    await registrarLoginSucesso(ipDoCliente(req), body.email);
     if (supervisor.id === req.user.id) {
       throw new ErroDeNegocio('A autorização precisa ser de outra pessoa (supervisor ou gerente).', 403);
     }

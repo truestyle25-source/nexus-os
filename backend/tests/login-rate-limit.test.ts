@@ -57,10 +57,19 @@ function criarPrismaMock() {
         if (orderBy?.createdAt === 'asc') {
           candidatos.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
         }
+        if (orderBy?.createdAt === 'desc') {
+          candidatos.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        }
         const row = candidatos[0];
         if (select?.createdAt) {
           return { ...row, createdAt: row.createdAt };
         }
+        return row;
+      },
+      async update({ where, data }: { where: { id: string }; data: Partial<LoginAttemptRow> }): Promise<LoginAttemptRow> {
+        const row = rows.find((r) => r.id === where.id);
+        if (!row) throw new Error('registro não encontrado');
+        Object.assign(row, data);
         return row;
       },
       async create({ data }: { data: any }): Promise<LoginAttemptRow> {
@@ -221,10 +230,15 @@ test('login-rate-limit: tentativa bem-sucedida não consome limite de falha', as
   const ip = '70.0.0.1';
   const email = 'sucesso@example.com';
 
-  await limiter(criarReq(ip, email), criarReply());
-  await registrarLoginSucesso(ip, email, prisma);
+  // Auditoria 05/12/2026: com o limite 2, três logins CERTOS seguidos não podem travar o
+  // quarto (antes cada acerto deixava a tentativa pendente marcada como falha).
+  for (let i = 0; i < 3; i++) {
+    await limiter(criarReq(ip, email), criarReply());
+    await registrarLoginSucesso(ip, email, prisma);
+  }
 
   const reply = criarReply();
   await limiter(criarReq(ip, email), reply);
   assert.strictEqual(reply.statusCode, 200, 'Tentativa bem-sucedida não deve contar como falha');
+  assert.strictEqual(await prisma.loginAttempt.count({ where: { email, sucesso: false } }), 1, 'só a tentativa em andamento fica pendente');
 });

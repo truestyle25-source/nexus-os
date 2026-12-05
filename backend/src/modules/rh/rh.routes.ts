@@ -43,7 +43,7 @@ import { dataNoFuso, instanteNaHoraLocal, normalizarFuso } from '../../lib/fuso.
 import { fecharExpediente } from './ponto-fechamento.service.js';
 import {
   TAMANHO_MAXIMO_BYTES, baixarObjeto, configStorage, contentTypeDe, enviarObjeto,
-  extensaoDe, montaChave, removerObjeto, storageConfigurado, validaTamanho,
+  extensaoDe, montaChave, removerObjeto, storageConfigurado, validaConteudo, validaTamanho,
 } from '../../lib/storage.js';
 import { montarVerbas, devePagarMulta, diasDeContrato, TIPOS_DESLIGAMENTO } from './verbas.js';
 import { dataBr, valorBr, empresaDoUsuario } from './rh.utils.js';
@@ -1515,6 +1515,7 @@ export async function rhRoutes(app: FastifyInstance) {
     const contentType = contentTypeDe(dados.nomeArquivo);
     const bruto = Buffer.from(dados.conteudoBase64, 'base64');
     validaTamanho(bruto.length);
+    validaConteudo(bruto, dados.nomeArquivo);
 
     const cfg = configStorage();
     const chave = montaChave(empresaId, dados.entidadeTipo, extensao);
