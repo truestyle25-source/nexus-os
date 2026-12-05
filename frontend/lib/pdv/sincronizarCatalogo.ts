@@ -33,6 +33,11 @@ export async function atualizarCatalogoLocal(contexto: ContextoLocal, filialId: 
       sku: produto.sku ?? null,
       codigoBarras: produto.codigoBarras ?? null,
       codigosBarras: Array.isArray(produto.codigosBarras) ? produto.codigosBarras.map(String) : [],
+      codigosEmbalagem: Array.isArray(produto.codigosEmbalagem)
+        ? produto.codigosEmbalagem
+          .map((c: any) => ({ codigo: String(c?.codigo ?? ''), quantidade: Number(c?.quantidade) }))
+          .filter((c: { codigo: string; quantidade: number }) => c.codigo && Number.isFinite(c.quantidade) && c.quantidade > 1)
+        : [],
       posicaoPdv: produto.posicaoPdv ?? null,
       precoVenda: Number(produto.precoVenda),
       precoPromocional: produto.precoPromocional == null ? null : Number(produto.precoPromocional),

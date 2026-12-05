@@ -17,6 +17,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  adicionarEmbalagem,
   adicionarProduto,
   alterarQuantidade,
   removerProduto,
@@ -168,4 +169,21 @@ test('5b: desconto de membro na tela segue as regras do produto e o limite', () 
   assert.equal(_beneficio([linha('N', 10, 10)] as any, regra), 5, 'limite por compra');
   assert.equal(_beneficio(itens as any, null), 0, 'quem não é membro');
   assert.equal(Math.round(_total(itens as any, 0, 2.8).total * 100) / 100, 48.2);
+});
+
+test('caixa bipada pelo código da embalagem lança as unidades de uma vez e soma ao carrinho', () => {
+  const refri: ProdutoEntrada = { id: 'p-refri', nome: 'Refri', precoVenda: 4, estoqueFilial: 25, imagem: null };
+  let r = adicionarEmbalagem([], refri, 10);
+  assert.equal(r.erro, null);
+  assert.equal(r.itens[0].quantidade, 10);
+  assert.equal(subtotalDoCarrinho(r.itens), 40);
+  r = adicionarProduto(r.itens, refri);
+  r = adicionarEmbalagem(r.itens, refri, 10);
+  assert.equal(r.itens.length, 1, 'mesma linha');
+  assert.equal(r.itens[0].quantidade, 21);
+  const semCaber = adicionarEmbalagem(r.itens, refri, 10);
+  assert.match(semCaber.erro ?? '', /Estoque insuficiente/);
+  assert.equal(semCaber.itens[0].quantidade, 21, 'não lança caixa pela metade');
+  assert.match(adicionarEmbalagem([], semEstoque, 10).erro ?? '', /Sem estoque/);
+  assert.equal(adicionarEmbalagem([], { ...refri, estoqueFilial: 5 }, 10).itens.length, 0, 'sem estoque para a caixa: carrinho intacto');
 });

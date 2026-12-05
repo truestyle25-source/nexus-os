@@ -4,7 +4,8 @@
  *  - análise: sugere o produto pelo código de barras; fornecedor novo; aviso de outro CNPJ;
  *  - importação: cadastra o fornecedor, aprende o código dele, cria a compra, registra a NF,
  *    dá entrada no estoque (CX × 12 → UN) e gera as contas a pagar nas datas das duplicatas;
- *  - a mesma nota não entra duas vezes; a próxima análise já reconhece o código do fornecedor;
+ *  - a mesma nota não entra duas vezes; a próxima análise já reconhece o código do fornecedor
+ *    e traz preenchido o fator da embalagem usado na nota anterior (1 CX = 12 UN);
  *  - isolamento entre empresas.
  */
 import { test } from 'node:test';
@@ -142,6 +143,13 @@ test('xml da NF-e — análise e entrada no estoque', { skip: !BANCO_DE_TESTE &&
   assert.equal(an2.b.itens[0].sugestao.produtoId, arroz.id);
   assert.equal(an2.b.itens[1].sugestao.produtoId, oleo.id);
   assert.equal(an2.b.itens[1].sugestao.motivo, 'Código já usado com este fornecedor');
+  // O fator digitado na nota anterior (1 CX = 12 UN) volta preenchido, sem cadastro na ficha.
+  assert.equal(an2.b.itens[1].sugestao.fator, 12);
+  assert.equal(an2.b.itens[1].sugestao.fatorLembrado, true);
+  assert.equal(an2.b.itens[0].sugestao.fator, 1);
+  const vinc = await prisma.fornecedorProduto.findFirst({ where: { produtoId: oleo.id }, select: { unidadeNota: true, fatorNota: true } });
+  assert.equal(vinc?.unidadeNota, 'CX');
+  assert.equal(Number(vinc?.fatorNota), 12);
   const an1 = await call('/api/v1/compras/xml/analisar', A.H, { xml });
   assert.equal(an1.b.jaImportada.compraId, compra.id);
 

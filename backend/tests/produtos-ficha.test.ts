@@ -191,6 +191,28 @@ test('módulo Produtos (ERP) — ficha por abas', { skip: !BANCO_DE_TESTE && 'ex
     assert.equal(ficha.b.produto.codigosBarras.length, 3);
   });
 
+  await t.test('código da caixa: GTIN-14 com 10 unidades vai para o PDV com a quantidade', async () => {
+    const principalCaixa = await call('POST', `/produtos/${produtoId}/codigos-barras`, H, { codigo: '17890000000014', tipo: 'GTIN14', principal: true, quantidade: 10 });
+    assert.equal(principalCaixa.s, 422, 'código da caixa não pode ser o principal');
+    const fracao = await call('POST', `/produtos/${produtoId}/codigos-barras`, H, { codigo: '17890000000014', tipo: 'GTIN14', quantidade: 2.5 });
+    assert.equal(fracao.s, 400, 'unidades da caixa: número inteiro');
+    const caixa = await call('POST', `/produtos/${produtoId}/codigos-barras`, H, { codigo: '17890000000014', tipo: 'GTIN14', descricao: 'Caixa com 10', quantidade: 10 });
+    assert.equal(caixa.s, 200, JSON.stringify(caixa.b));
+    assert.equal(Number(caixa.b.quantidade), 10);
+    const unidade = await call('POST', `/produtos/${produtoId}/codigos-barras`, H, { codigo: 'INT-UN-1', tipo: 'INTERNO', quantidade: 1 });
+    assert.equal(unidade.b.quantidade, null, '1 unidade fica nulo (código da própria unidade)');
+    const busca = await call('GET', '/produtos/codigo/17890000000014', H);
+    assert.equal(busca.b.id, produtoId);
+    assert.equal(busca.b.quantidadeCodigo, 10);
+    assert.equal((await call('GET', '/produtos/codigo/96385074', H)).b.quantidadeCodigo, 1);
+    const cat = await call('GET', `/pdv/catalogo?filialId=${A.fA.id}`, H);
+    const p = cat.b.produtos.find((x: any) => x.id === produtoId);
+    assert.deepEqual(p.codigosEmbalagem, [{ codigo: '17890000000014', quantidade: 10 }]);
+    assert.ok(p.codigosBarras.includes('17890000000014'), 'continua reconhecido como código do produto');
+    // Limpa para não mudar as contagens dos passos seguintes.
+    for (const c of [caixa.b, unidade.b]) assert.equal((await call('DELETE', `/produtos/${produtoId}/codigos-barras/${c.id}`, H)).s, 200);
+  });
+
   await t.test('estoque: rastreabilidade completa e regras do cadastro', async () => {
     const e1 = await call('POST', '/estoque/movimentar', H, { produtoId, filialId: A.fA.id, tipo: 'ENTRADA', quantidade: 20, motivo: 'saldo inicial', documento: `NM-${SUF}` });
     assert.equal(e1.s, 200, JSON.stringify(e1.b).slice(0, 200));

@@ -1027,6 +1027,10 @@ model FornecedorProduto {
   precoAtualizadoEm  DateTime?
   prazoEntregaDias   Int?
   pedidoMinimo       Decimal?   @db.Decimal(14, 3)
+  // Entrada por XML: unidade da nota deste fornecedor (ex.: CX) e quantas unidades do estoque vêm em 1 dela.
+  // Guardado na importação para a próxima nota já vir com o fator preenchido.
+  unidadeNota        String?
+  fatorNota          Decimal?   @db.Decimal(14, 6)
   status             String     @default("ATIVO") // ATIVO | SUSPENSO
   principal          Boolean    @default(false) // espelhado em Produto.fornecedorId
   createdAt          DateTime   @default(now())
@@ -3888,16 +3892,19 @@ model ProdutoFiscal {
 // Códigos de identificação do produto (vários por produto, únicos por empresa).
 // O código principal continua espelhado em Produto.codigoBarras (compatibilidade com o PDV offline).
 model ProdutoCodigoBarras {
-  id        String   @id @default(cuid())
-  empresaId String
-  empresa   Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
-  produtoId String
-  produto   Produto  @relation(fields: [produtoId], references: [id], onDelete: Cascade)
-  codigo    String
-  tipo      String // EAN13 | EAN8 | GTIN14 | UPCA | INTERNO | BALANCA
-  principal Boolean  @default(false)
-  descricao String?
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  empresaId  String
+  empresa    Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  produtoId  String
+  produto    Produto  @relation(fields: [produtoId], references: [id], onDelete: Cascade)
+  codigo     String
+  tipo       String // EAN13 | EAN8 | GTIN14 | UPCA | INTERNO | BALANCA
+  principal  Boolean  @default(false)
+  descricao  String?
+  // Quantas unidades este código representa (ex.: GTIN-14 da caixa = 10). Nulo = 1 unidade.
+  // No PDV, bipar este código lança essa quantidade do produto.
+  quantidade Decimal? @db.Decimal(14, 3)
+  createdAt  DateTime @default(now())
 
   @@unique([empresaId, codigo])
   @@index([empresaId, produtoId])

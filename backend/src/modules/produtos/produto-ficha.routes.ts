@@ -323,8 +323,14 @@ export async function produtoFichaRoutes(app: FastifyInstance): Promise<void> {
       tipo: z.enum(TIPOS_CODIGO).optional(),
       descricao: z.string().trim().max(120).optional(),
       principal: z.boolean().optional(),
+      // Caixa/fardo: quantas unidades do produto este código representa (1 = a própria unidade).
+      quantidade: z.coerce.number().int('A quantidade da embalagem precisa ser um número inteiro.').min(1).max(100000).nullable().optional(),
     }).parse(req.body);
     await produtoDaEmpresa(empresaId, id);
+    const quantidade = corpo.quantidade && corpo.quantidade > 1 ? corpo.quantidade : null;
+    if (quantidade && corpo.principal) {
+      throw new ErroDeNegocio('O código de uma embalagem com várias unidades não pode ser o principal: o principal é o da unidade.', 422);
+    }
     const tipo: TipoCodigo = corpo.tipo ?? inferirTipoCodigo(corpo.codigo);
     const erro = validarCodigo(corpo.codigo, tipo);
     if (erro) throw new ErroDeNegocio(erro, 422);
@@ -339,11 +345,11 @@ export async function produtoFichaRoutes(app: FastifyInstance): Promise<void> {
         await tx.produtoCodigoBarras.updateMany({ where: { empresaId, produtoId: id }, data: { principal: false } });
         await tx.produto.update({ where: { id }, data: { codigoBarras: corpo.codigo } });
       }
-      const c = await tx.produtoCodigoBarras.create({ data: { empresaId, produtoId: id, codigo: corpo.codigo, tipo, descricao: corpo.descricao, principal: corpo.principal ?? false } });
+      const c = await tx.produtoCodigoBarras.create({ data: { empresaId, produtoId: id, codigo: corpo.codigo, tipo, descricao: corpo.descricao, principal: corpo.principal ?? false, quantidade } });
       await tocarProduto(tx, id);
       return c;
     });
-    await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: 'Produto', entidadeId: id, valorNovo: { codigo: criado.codigo, tipo, principal: criado.principal }, origem: 'MANUAL', ip: req.ip, contexto: 'Aba Código de Barras' });
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: 'Produto', entidadeId: id, valorNovo: { codigo: criado.codigo, tipo, principal: criado.principal, quantidade }, origem: 'MANUAL', ip: req.ip, contexto: 'Aba Código de Barras' });
     return criado;
   });
 
@@ -366,13 +372,13 @@ export async function produtoFichaRoutes(app: FastifyInstance): Promise<void> {
     const { codigo } = req.params as { codigo: string };
     const empresaId = req.user.empresaId;
     const limpo = codigo.trim();
-    const adicional = await prisma.produtoCodigoBarras.findFirst({ where: { empresaId, codigo: limpo }, select: { produtoId: true, tipo: true } });
+    const adicional = await prisma.produtoCodigoBarras.findFirst({ where: { empresaId, codigo: limpo }, select: { produtoId: true, tipo: true, quantidade: true } });
     const produto = await prisma.produto.findFirst({
       where: { empresaId, OR: [{ id: adicional?.produtoId ?? '__nenhum__' }, { codigoBarras: limpo }, { sku: limpo }, { referencia: limpo }] },
       select: { id: true, nome: true, sku: true, codigoBarras: true, precoVenda: true, status: true },
     });
     if (!produto) throw NaoEncontrado('Nenhum produto com este código.');
-    return { ...produto, precoVenda: Number(produto.precoVenda), tipoCodigo: adicional?.tipo ?? null };
+    return { ...produto, precoVenda: Number(produto.precoVenda), tipoCodigo: adicional?.tipo ?? null, quantidadeCodigo: adicional?.quantidade ? Number(adicional.quantidade) : 1 };
   });
 
   // ------------------------------------------------------------------ filiais

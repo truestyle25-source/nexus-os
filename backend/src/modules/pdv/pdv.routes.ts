@@ -76,6 +76,7 @@ export async function pdvRoutes(app: FastifyInstance) {
         disponivelPdv: boolean; posicaoPdv: number | null; vendaFracionada: boolean; controlaEstoque: boolean;
         precoFilial: Prisma.Decimal | null; ativoFilial: boolean | null; disponivelFilial: boolean | null;
         codigosBarras: string[] | null;
+        codigosEmbalagem: Array<{ codigo: string; quantidade: number }> | null;
       }>>(Prisma.sql`
         SELECT p."id", p."empresaId", ${filial.id}::text AS "filialId", p."nome", p."sku",
           p."codigoBarras", p."precoVenda", p."precoPromocional", p."promocaoInicio", p."promocaoFim",
@@ -89,7 +90,10 @@ export async function pdvRoutes(app: FastifyInstance) {
           p."disponivelPdv", p."posicaoPdv", p."vendaFracionada", p."controlaEstoque",
           pf."precoVenda" AS "precoFilial", pf."ativo" AS "ativoFilial", pf."disponivelVenda" AS "disponivelFilial",
           (SELECT array_agg(c."codigo" ORDER BY c."principal" DESC, c."codigo") FROM "ProdutoCodigoBarras" c
-            WHERE c."produtoId" = p."id" AND c."empresaId" = p."empresaId") AS "codigosBarras"
+            WHERE c."produtoId" = p."id" AND c."empresaId" = p."empresaId") AS "codigosBarras",
+          -- Códigos de caixa/fardo: bipar lança a quantidade da embalagem (ex.: GTIN-14 da caixa = 10 un).
+          (SELECT json_agg(json_build_object('codigo', c."codigo", 'quantidade', c."quantidade"::float8) ORDER BY c."codigo") FROM "ProdutoCodigoBarras" c
+            WHERE c."produtoId" = p."id" AND c."empresaId" = p."empresaId" AND c."quantidade" > 1) AS "codigosEmbalagem"
         FROM "Produto" p
         LEFT JOIN "Estoque" e ON e."produtoId" = p."id" AND e."filialId" = ${filial.id}
         LEFT JOIN "ProdutoFilial" pf ON pf."produtoId" = p."id" AND pf."filialId" = ${filial.id}
@@ -123,6 +127,7 @@ export async function pdvRoutes(app: FastifyInstance) {
         precoFilial: undefined,
         precoPromocional: produto.precoPromocional == null ? null : Number(produto.precoPromocional),
         codigosBarras: produto.codigosBarras ?? [],
+        codigosEmbalagem: produto.codigosEmbalagem ?? [],
         // Vendável no PDV desta filial: ativo, disponível no PDV e não bloqueado na filial.
         ativo: produto.status === 'ATIVO' && produto.disponivelPdv && produto.ativoFilial !== false && produto.disponivelFilial !== false,
         atualizadoEm: produto.atualizadoEm.toISOString(),

@@ -61,6 +61,8 @@ export interface ProdutoLocal {
   codigoBarras?: string | null;
   /** Todos os códigos do produto (principal + adicionais da aba Código de Barras). */
   codigosBarras?: string[];
+  /** Códigos de caixa/fardo: bipar um deles lança `quantidade` unidades do produto (ex.: caixa com 10). */
+  codigosEmbalagem?: Array<{ codigo: string; quantidade: number }>;
   /** Ordem de exibição configurada na aba PDV do cadastro (menor primeiro). */
   posicaoPdv?: number | null;
   precoVenda: number;

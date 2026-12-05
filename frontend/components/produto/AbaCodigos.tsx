@@ -30,16 +30,21 @@ export default function AbaCodigos({ ficha, podeEditar, aoAtualizar, avisar }: {
   const [descricao, setDescricao] = useState('');
   const [principal, setPrincipal] = useState(codigos.length === 0);
   const [enviando, setEnviando] = useState(false);
-  const erro = codigo ? validar(codigo, tipo) : null;
+  const [unidades, setUnidades] = useState('1');
+  const qtdUnidades = Number(unidades.replace(',', '.'));
+  const erroUnidades = unidades.trim() && !(Number.isInteger(qtdUnidades) && qtdUnidades >= 1 && qtdUnidades <= 100000)
+    ? 'Número inteiro de 1 a 100000.' : null;
+  const ehEmbalagem = !erroUnidades && qtdUnidades > 1;
+  const erro = codigo ? validar(codigo, tipo) ?? (ehEmbalagem && principal ? 'O código da caixa não pode ser o principal (o principal é o da unidade).' : null) : null;
   const [etiquetaCodigo, setEtiquetaCodigo] = useState('');
   const [quantidade, setQuantidade] = useState('6');
 
   async function adicionar() {
-    if (validar(codigo, tipo)) return;
+    if (validar(codigo, tipo) || erroUnidades || (ehEmbalagem && principal)) return;
     setEnviando(true);
     try {
-      await fichaApi.addCodigo(ficha.produto.id, { codigo: codigo.trim(), tipo, descricao: descricao.trim() || undefined, principal });
-      setCodigo(''); setDescricao(''); setPrincipal(false);
+      await fichaApi.addCodigo(ficha.produto.id, { codigo: codigo.trim(), tipo, descricao: descricao.trim() || undefined, principal, quantidade: ehEmbalagem ? qtdUnidades : null });
+      setCodigo(''); setDescricao(''); setPrincipal(false); setUnidades('1');
       await aoAtualizar();
       avisar('Código adicionado.');
     } catch (e) { avisar(mensagemDeErro(e), true); } finally { setEnviando(false); }
@@ -73,6 +78,8 @@ export default function AbaCodigos({ ficha, podeEditar, aoAtualizar, avisar }: {
             <CampoSelecao l={3} rotulo="Tipo" valor={tipo} onChange={setTipo} opcoes={TIPOS} />
             <CampoTexto l={3} rotulo="Descrição" valor={descricao} onChange={setDescricao} maxLength={120} placeholder="Ex.: caixa com 12" />
             <Alternador l={2} rotulo="Principal" ligado={principal} onChange={setPrincipal} alinharCampo />
+            <CampoTexto l={4} rotulo="Unidades neste código" valor={unidades} onChange={setUnidades} numero inputMode="numeric" erro={erroUnidades ?? undefined}
+              ajuda={ehEmbalagem ? `Caixa/fardo: no PDV, bipar este código lança ${qtdUnidades} un e baixa ${qtdUnidades} do estoque.` : '1 = código da própria unidade. Para o código da caixa, informe quantas unidades vêm nela (ex.: 10).'} />
             <Celula l={12}><Botao primario desabilitado={!!erro || !codigo || enviando} onClick={adicionar}>{enviando ? 'Adicionando…' : 'Adicionar código'}</Botao></Celula>
           </Grade>
         </Secao>
@@ -85,6 +92,7 @@ export default function AbaCodigos({ ficha, podeEditar, aoAtualizar, avisar }: {
             { chave: 'codigo', titulo: 'Código', render: (c) => <span className={estilos.nowrap}>{c.codigo}</span>, ordenar: (c) => c.codigo },
             { chave: 'tipo', titulo: 'Tipo', render: (c) => NOME_TIPO[c.tipo] ?? c.tipo, ordenar: (c) => c.tipo },
             { chave: 'descricao', titulo: 'Descrição', render: (c) => c.descricao ?? '—' },
+            { chave: 'quantidade', titulo: 'Unidades', render: (c) => (Number(c.quantidade) > 1 ? <Selo tom="ok">Caixa com {fmtNum(Number(c.quantidade), 0)} un</Selo> : '1 un') },
             { chave: 'principal', titulo: 'Principal', render: (c) => (c.principal ? <Selo tom="ok">Principal</Selo> : '—') },
             { chave: 'criado', titulo: 'Cadastrado em', render: (c) => fmtData(c.createdAt, false) },
             ...(podeEditar ? [{ chave: 'acoes', titulo: '', render: (c: CodigoBarras) => <Botao pequeno perigo onClick={() => excluir(c)}>Excluir</Botao> }] : []),

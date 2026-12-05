@@ -10,7 +10,7 @@ import { api } from '@/lib/api';
 import { Aviso, Botao, Secao, Selo, estilos as s } from '@/components/produto/ui';
 import { fmtNum, mensagemDeErro } from '@/lib/produto-ficha';
 
-type Sugestao = { produtoId: string; nome: string; sku: string | null; unidadeEstoque: string; motivo: string; ativo: boolean; fator: number | null };
+type Sugestao = { produtoId: string; nome: string; sku: string | null; unidadeEstoque: string; motivo: string; ativo: boolean; fator: number | null; fatorLembrado?: boolean };
 type Item = { nItem: number; codigo: string; ean: string | null; descricao: string; unidade: string; quantidade: number; valorUnit: number; valorProdutos: number; desconto: number; sugestao: Sugestao | null };
 type Analise = {
   nota: { chave: string; numero: string; serie: string | null; dataEmissao: string | null; autorizada: boolean; totais: { produtos: number; desconto: number; frete: number; outros: number; total: number }; duplicatas: Array<{ numero: string | null; vencimento: string; valor: number }> };
@@ -147,6 +147,12 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
                             <input className={s.entrada} style={{ width: 80 }} inputMode="decimal" value={e.fator} placeholder="?" aria-label={`Unidades por ${i.unidade} no item ${i.nItem}`}
                               onChange={(ev) => setEscolhas((x) => ({ ...x, [i.nItem]: { ...e, fator: ev.target.value } }))} /> {e.unidadeEstoque}</span>
                         ))}
+                        {e && !mesmaUnidade && Number(e.fator.replace(',', '.')) > 0 && (
+                          <div style={{ fontSize: 11.5, opacity: 0.7, marginTop: 4 }}>
+                            Entra {fmtNum(Math.round(i.quantidade * Number(e.fator.replace(',', '.')) * 1000) / 1000)} {e.unidadeEstoque} no estoque
+                            {i.sugestao?.produtoId === e.produtoId && i.sugestao.fatorLembrado && String(i.sugestao.fator) === e.fator ? ' · fator da última nota deste fornecedor' : ''}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -157,7 +163,7 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--pf-3)', flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12.5, opacity: 0.7 }}>
-              {pendentes.length ? `Falta escolher o produto ou a quantidade por embalagem de ${pendentes.length} ${pendentes.length === 1 ? 'item' : 'itens'}.` : 'Tudo ligado. Na próxima nota deste fornecedor os itens já vêm reconhecidos.'}
+              {pendentes.length ? `Falta escolher o produto ou a quantidade por embalagem de ${pendentes.length} ${pendentes.length === 1 ? 'item' : 'itens'}.` : 'Tudo ligado. Na próxima nota deste fornecedor os itens e as quantidades por embalagem já vêm preenchidos.'}
             </span>
             <Botao primario desabilitado={bloqueado} onClick={() => void darEntrada()}>{ocupado ? 'Lançando…' : 'Dar entrada no estoque'}</Botao>
           </div>
