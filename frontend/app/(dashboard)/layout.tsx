@@ -160,7 +160,9 @@ export default function DashboardLayout({
       .catch(() => {});
     return () => { vivo = false; };
   }, []);
-  const SEMPRE_VISIVEIS = ['/', '/assinatura', '/configuracoes', '/ajuda'];
+  // 05/12 — Central de Integrações em todos os planos: Focus NFe, Mercado Pago, Asaas e e-mail
+  // valem no Essencial; dentro dela, os canais do adicional aparecem com cadeado.
+  const SEMPRE_VISIVEIS = ['/', '/assinatura', '/configuracoes', '/ajuda', '/central-integracoes'];
   const visivelNoPlano = (href: string) => {
     if (href === '/plataforma') return adminPlataforma;
     if (SEMPRE_VISIVEIS.includes(href) || !assin?.modulos) return true;

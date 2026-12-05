@@ -169,6 +169,70 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  // 05/12 — Desativar / Reativar / Excluir o login pela tela Configurações › Usuários.
+  // Excluir = ARQUIVADO: some da lista (fica no filtro "Mostrar excluídos"), mas o
+  // cadastro continua no banco porque vendas, caixas, ponto e auditoria apontam para ele.
+  // Restaurar um excluído volta para INATIVO (não ocupa vaga do plano até reativar).
+  // Desativar: o login passa a INATIVO e as sessões abertas caem na hora (igual ao
+  // desligamento no RH). Reativar: volta a ATIVO, mas conta no limite de usuários
+  // do plano (pergunta o valor do usuário extra, como ao criar). Nada é apagado.
+  app.put(
+    '/usuarios/:id/status',
+    { preHandler: [app.authenticate, await permissaoMiddleware('usuarios', 'editar')] },
+    async (req: FastifyRequest, reply: any) => {
+      const { id } = req.params as { id: string };
+      const { status } = z.object({ status: z.enum(['ATIVO', 'INATIVO', 'ARQUIVADO']) }).parse(req.body);
+      if (id === req.user.id) return reply.code(403).send({ error: 'Você não pode desativar nem excluir o próprio acesso. Peça a outro gestor.' });
+      const alvo = await prisma.usuario.findFirst({
+        where: { id, empresaId: req.user.empresaId },
+        select: { id: true, nome: true, email: true, status: true, cargo: true },
+      });
+      if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
+      if (alvo.status === status) return { ok: true, status };
+      if (alvo.status === 'ARQUIVADO' && status === 'ATIVO') throw new ErroDeNegocio('Restaure o usuário excluído antes de reativar o acesso.', 422);
+
+      let depoisCobranca: () => Promise<void> = async () => undefined;
+      if (status !== 'ATIVO') {
+        // A empresa nunca fica sem um gestor com acesso.
+        if (alvo.cargo === 'GESTOR' && alvo.status === 'ATIVO') {
+          const outrosGestores = await prisma.usuario.count({
+            where: { empresaId: req.user.empresaId, status: 'ATIVO', cargo: 'GESTOR', NOT: { id } },
+          });
+          if (outrosGestores === 0) throw new ErroDeNegocio('Este é o único gestor ativo da empresa. Ative ou crie outro gestor antes de desativar ou excluir.', 422);
+        }
+      } else {
+        depoisCobranca = await exigirLimiteDoPlano(req.user.empresaId, 'usuarios', valorExtraConfirmado(req as any));
+      }
+
+      const agora = new Date();
+      await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        await tx.usuario.update({
+          where: { id },
+          data: status !== 'ATIVO' ? { status, sessoesValidasDesde: agora } : { status },
+        });
+        if (status !== 'ATIVO') {
+          await tx.sessaoLogin.updateMany({ where: { usuarioId: id, encerradaEm: null }, data: { encerradaEm: agora } });
+        }
+      });
+      await registrarAuditoria({
+        usuarioId: req.user.id,
+        empresaId: req.user.empresaId,
+        acao: 'EDITAR',
+        entidade: 'Usuario',
+        entidadeId: id,
+        valorAnterior: { status: alvo.status },
+        valorNovo: { status },
+        origem: 'MANUAL',
+        ip: req.ip,
+        contexto: status === 'ARQUIVADO' ? 'Usuário excluído da lista em Configurações › Usuários (histórico mantido)'
+          : status === 'INATIVO' ? (alvo.status === 'ARQUIVADO' ? 'Usuário excluído restaurado (inativo) em Configurações › Usuários' : 'Login desativado em Configurações › Usuários')
+          : 'Login reativado em Configurações › Usuários',
+      });
+      await depoisCobranca();
+      return { ok: true, status };
+    },
+  );
+
   // Alçadas do caixa (supervisor, descontos): liga/desliga SÓ essas, sem
   // mexer nas demais permissões do usuário.
   app.get(

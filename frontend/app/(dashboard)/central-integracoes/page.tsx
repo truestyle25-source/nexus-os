@@ -193,6 +193,24 @@ const VENDORS: Vendor[] = [
   { id: 'email', nome: 'E-mail Transacional', descricao: 'Resend: recuperação de senha e avisos de venda.', categoria: 'infra', icone: Mail, meta: 'RESEND_API_KEY • somente no backend', match: (i) => i.categoria === 'EMAIL_TRANSACIONAL' },
 ];
 
+/**
+ * 05/12 — a Central aparece em todos os planos (Focus NFe, Mercado Pago, Asaas, PIX e e-mail
+ * valem no Essencial). Os cards abaixo dependem de um módulo que o plano pode não ter: no
+ * Essencial sem o adicional, aparecem com cadeado e um atalho para a tela Assinatura.
+ * Quem barra de verdade é o servidor (ROTAS_DO_MODULO em backend/src/modules/assinatura/planos.ts).
+ */
+const MODULO_DO_CARD: Record<string, { modulo: string; rotulo: string }> = {
+  mercadolivre: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
+  shopee: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
+  woocommerce: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
+  whatsapp: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
+  'google-maps': { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
+  gemini: { modulo: 'ia', rotulo: 'Adicional IA' },
+  ahgora: { modulo: 'rh', rotulo: 'Plano Completo' },
+  solides: { modulo: 'rh', rotulo: 'Plano Completo' },
+  pontotel: { modulo: 'ponto', rotulo: 'Plano Completo' },
+};
+
 const ESCOPOS: Escopo[] = [
   { id: 'produtos:leitura', rotulo: 'Produtos', descricao: 'Consultar catálogo, preços e códigos', icone: Package, modo: 'leitura' },
   { id: 'estoque:leitura', rotulo: 'Estoque', descricao: 'Consultar saldos por filial e produto', icone: Boxes, modo: 'leitura' },
@@ -267,6 +285,15 @@ export default function CentralIntegracoes() {
   const [central, setCentral] = useState<Central | null>(null);
   const [modalProvedor, setModalProvedor] = useState<string | null>(null);
   const [testandoServidor, setTestandoServidor] = useState<string | null>(null);
+  // Módulos do plano (null = sem restrição: Completo, Rede ou empresa sem plano).
+  const [modulosPlano, setModulosPlano] = useState<string[] | null>(null);
+  const foraDoPlano = useCallback(
+    (vendorId: string) => {
+      const req = MODULO_DO_CARD[vendorId];
+      return !!(req && modulosPlano && !modulosPlano.includes(req.modulo));
+    },
+    [modulosPlano],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -274,8 +301,15 @@ export default function CentralIntegracoes() {
         api.get('/integracoes'),
         api.get('/api-publica/chaves'),
       ]);
-      let shopeeItems: ItemIntegracao[] = [];
+      let modulos: string[] | null = null;
       try {
+        const { data: acesso } = await api.get<{ modulos: string[] | null }>('/assinatura/acesso');
+        modulos = Array.isArray(acesso?.modulos) ? acesso.modulos : null;
+      } catch { modulos = null; }
+      setModulosPlano(modulos);
+      const canaisNoPlano = !modulos || modulos.includes('central-integracoes');
+      let shopeeItems: ItemIntegracao[] = [];
+      if (canaisNoPlano) try {
         const [{ data: connections }, { data: central }] = await Promise.all([
           api.get<{ lojas: ShopeeConnection[] }>('/integracoes/shopee'),
           api.get<ItemIntegracao[]>('/integracoes/shopee/central'),
@@ -284,7 +318,7 @@ export default function CentralIntegracoes() {
         shopeeItems = Array.isArray(central) ? central : [];
       } catch {
         setLojasShopee([]);
-      }
+      } else setLojasShopee([]);
       try { setCentral(await centralApi.carregar()); } catch { setCentral(null); }
       const itens = [...(Array.isArray(i?.itens) ? i.itens : []), ...shopeeItems];
       setIntegracoes({
@@ -299,7 +333,7 @@ export default function CentralIntegracoes() {
       });
       setChaves(Array.isArray(c) ? c : []);
       const ml = (i?.itens ?? []).some((item: ItemIntegracao) => item.categoria === 'MERCADO_LIVRE' && item.configurado);
-      if (ml) {
+      if (ml && canaisNoPlano) {
         try {
           const { data } = await api.get<AgendamentoML>('/integracoes/mercadolivre/sync/agendamento');
           setAgendamentoML(data);
@@ -735,6 +769,7 @@ export default function CentralIntegracoes() {
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                 {daSecao.map(({ vendor, provedor, status, contaCentral, ultimaSincronizacao, nomeReal, configuradoAmbiente }) => {
                   const Icone = vendor.icone;
+                  const bloqueado = foraDoPlano(vendor.id);
                   const ehIa = vendor.id === 'gemini';
                   const corStatus =
                     status === 'CONECTADO' ? 'var(--nx-green)' : status === 'ERRO' || status === 'EXPIRADO' ? 'var(--nx-amber)' : 'var(--nx-ink-3)';
@@ -763,6 +798,12 @@ export default function CentralIntegracoes() {
                                 {vendor.badge}
                               </span>
                             )}
+                            {bloqueado && (
+                              <span className="inline-flex items-center gap-1 rounded bg-[color-mix(in_srgb,var(--nx-amber)_12%,transparent)] border border-[color-mix(in_srgb,var(--nx-amber)_30%,var(--nx-border))] px-1.5 py-0.5 text-[10px] font-medium text-[var(--nx-amber)]">
+                                <Lock className="w-3 h-3" aria-hidden="true" />
+                                {MODULO_DO_CARD[vendor.id].rotulo}
+                              </span>
+                            )}
                           </div>
                           <p className={`mt-1 ${ehIa ? 'text-[13px]' : 'text-[12px] line-clamp-2'} text-[var(--nx-ink-2)]`}>{vendor.descricao}</p>
                           {ehIa && (
@@ -773,7 +814,7 @@ export default function CentralIntegracoes() {
                           )}
                         </div>
                         {/* Mercado Livre e Shopee: a janela de configuração (autorização, sincronização e histórico) abre pela engrenagem. */}
-                        {(vendor.id === 'mercadolivre' || vendor.id === 'shopee') && (
+                        {(vendor.id === 'mercadolivre' || vendor.id === 'shopee') && !bloqueado && (
                           <button
                             type="button"
                             onClick={() => setModalProvedor(vendor.id)}
@@ -808,7 +849,9 @@ export default function CentralIntegracoes() {
                           </span>
                           )}
                           {!ehIa && <p className={`mt-1 text-[10px] truncate ${(vendor.id === 'mercadolivre' || vendor.id === 'shopee') && configuradoAmbiente === false ? 'text-[var(--nx-amber)]' : 'text-[var(--nx-ink-3)]'}`}>
-                            {ultimaSincronizacao
+                            {bloqueado
+                              ? 'não incluído no seu plano'
+                              : ultimaSincronizacao
                               ? `sync ${formatDateTime(ultimaSincronizacao)}`
                               : status === 'CONECTADO'
                                 ? `ativo${contaCentral ? ` • ${contaCentral}` : nomeReal ? ` • ${nomeReal}` : ''}`
@@ -850,7 +893,16 @@ export default function CentralIntegracoes() {
                           authUrl oficial; testar/desconectar batem em
                           endpoints autenticados com o token criptografado).
                         */}
-                        {vendor.id === 'shopee' ? (
+                        {bloqueado ? (
+                          <Link
+                            href="/assinatura"
+                            title="Este item não faz parte do seu plano. Veja os planos e adicionais na tela Assinatura."
+                            className="h-8 px-3 shrink-0 rounded-[10px] border border-[color-mix(in_srgb,var(--nx-amber)_40%,var(--nx-border))] text-[var(--nx-amber)] text-[12px] font-medium hover:bg-[color-mix(in_srgb,var(--nx-amber)_10%,transparent)] transition-colors inline-flex items-center gap-1.5"
+                          >
+                            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                            Ver planos
+                          </Link>
+                        ) : vendor.id === 'shopee' ? (
                           <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"

@@ -780,6 +780,8 @@ export default function ConfiguracoesPage() {
 
   // Filtros das listas (usados nos useMemo abaixo).
   const [buscaUsuario, setBuscaUsuario] = useState('');
+  // Excluídos (ARQUIVADO) ficam fora da lista; o filtro mostra só eles.
+  const [verExcluidos, setVerExcluidos] = useState(false);
   const [buscaIntegracao, setBuscaIntegracao] = useState('');
   const [filtroChave, setFiltroChave] = useState('TODAS');
 
@@ -1269,6 +1271,39 @@ export default function ConfiguracoesPage() {
     [addToast, carregarUsuarios, empresa],
   );
 
+  // 05/12 — Desativar / Reativar o login (antes só o desligamento no RH desligava).
+  const [trocandoStatus, setTrocandoStatus] = useState<string | null>(null);
+  const mudarStatus = useCallback(
+    async (u: UsuarioResumo, status: 'ATIVO' | 'INATIVO' | 'ARQUIVADO') => {
+      const nome = u.nome || u.email;
+      const pergunta =
+        status === 'ARQUIVADO'
+          ? `Excluir ${nome} da lista? ${u.status === 'ATIVO' ? 'O acesso é desligado na hora. ' : ''}As vendas, caixas e o histórico dessa pessoa continuam guardados. Você encontra o usuário depois em "Mostrar excluídos".`
+          : status === 'INATIVO' && u.status === 'ARQUIVADO'
+            ? `Restaurar ${nome} para a lista? Volta como inativo: para entrar de novo, use Reativar.`
+            : status === 'INATIVO'
+              ? `Desativar o acesso de ${nome}? A pessoa sai do sistema na hora e não consegue mais entrar. Nada é apagado e você pode reativar depois.`
+              : `Reativar o acesso de ${nome}? A pessoa volta a entrar com a mesma senha e as mesmas permissões.`;
+      if (!window.confirm(pergunta)) return;
+      setTrocandoStatus(u.id);
+      try {
+        await api.put(`/usuarios/${encodeURIComponent(u.id)}/status`, { status });
+        addToast(
+          status === 'ARQUIVADO' ? `${nome} foi excluído da lista.`
+            : status === 'INATIVO' && u.status === 'ARQUIVADO' ? `${nome} voltou para a lista como inativo.`
+            : status === 'INATIVO' ? `Acesso de ${nome} desativado.` : `Acesso de ${nome} reativado.`,
+          'success',
+        );
+        await carregarUsuarios();
+      } catch (err) {
+        addToast(err instanceof Error && err.message ? err.message : 'Não foi possível alterar o acesso.', 'error');
+      } finally {
+        setTrocandoStatus(null);
+      }
+    },
+    [addToast, carregarUsuarios],
+  );
+
   const salvarUsuario = useCallback(
     async (evento: React.FormEvent<HTMLFormElement>) => {
       evento.preventDefault();
@@ -1481,13 +1516,15 @@ export default function ConfiguracoesPage() {
     [usuarios, usuarioAtual.id],
   );
 
+  const qtdExcluidos = usuarios.filter((u) => u.status === 'ARQUIVADO').length;
   const usuariosFiltrados = useMemo(() => {
     const termo = buscaUsuario.trim().toLocaleLowerCase('pt-BR');
-    if (!termo) return usuarios;
-    return usuarios.filter((usuario) =>
+    const base = usuarios.filter((u) => (u.status === 'ARQUIVADO') === verExcluidos);
+    if (!termo) return base;
+    return base.filter((usuario) =>
       `${usuario.nome ?? ''} ${usuario.email}`.toLocaleLowerCase('pt-BR').includes(termo),
     );
-  }, [buscaUsuario, usuarios]);
+  }, [buscaUsuario, usuarios, verExcluidos]);
 
   const itensIntegracao = useMemo(() => {
     const termo = buscaIntegracao.trim().toLocaleLowerCase('pt-BR');
@@ -2239,7 +2276,13 @@ export default function ConfiguracoesPage() {
                   aria-label={traduzir('label_buscar_usuarios', 'Buscar usuários')}
                   className="input-nexus max-w-xs"
                 />
-                <Badge tone="neutral">{usuarios.length} usuário(s)</Badge>
+                <Badge tone="neutral">{usuarios.length - qtdExcluidos} usuário(s)</Badge>
+                {(qtdExcluidos > 0 || verExcluidos) && (
+                  <label className="inline-flex items-center gap-2 text-[12px] text-white/60 cursor-pointer select-none">
+                    <input type="checkbox" checked={verExcluidos} onChange={(e) => setVerExcluidos(e.target.checked)} />
+                    Mostrar excluídos ({qtdExcluidos})
+                  </label>
+                )}
                 <div className="ml-auto flex items-center gap-2">
                   <Link
                     href="/admin"
@@ -2317,9 +2360,48 @@ export default function ConfiguracoesPage() {
                           </span>
                         }
                         badge={
-                          <Badge tone={toneForStatus(u.status)} dot>
-                            {u.status || '—'}
-                          </Badge>
+                          <span className="inline-flex items-center gap-2">
+                            {u.id !== usuarioAtual?.id && (u.status === 'ATIVO' || u.status === 'INATIVO') && (
+                              <button
+                                type="button"
+                                onClick={() => void mudarStatus(u, u.status === 'ATIVO' ? 'INATIVO' : 'ATIVO')}
+                                disabled={trocandoStatus === u.id}
+                                title={u.status === 'ATIVO' ? 'Tirar o acesso desta pessoa ao sistema' : 'Devolver o acesso desta pessoa ao sistema'}
+                                className={`h-[30px] px-3 rounded-[8px] border text-[12px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                  u.status === 'ATIVO'
+                                    ? 'border-amber-500/30 text-amber-300 hover:bg-amber-500/10'
+                                    : 'border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10'
+                                }`}
+                              >
+                                {trocandoStatus === u.id ? 'Salvando…' : u.status === 'ATIVO' ? 'Desativar' : 'Reativar'}
+                              </button>
+                            )}
+                            {u.id !== usuarioAtual?.id && (u.status === 'ATIVO' || u.status === 'INATIVO') && (
+                              <button
+                                type="button"
+                                onClick={() => void mudarStatus(u, 'ARQUIVADO')}
+                                disabled={trocandoStatus === u.id}
+                                title="Tira da lista. Vendas, caixas e histórico continuam guardados."
+                                className="h-[30px] px-3 rounded-[8px] border border-red-500/30 text-red-300 text-[12px] font-medium hover:bg-red-500/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                Excluir
+                              </button>
+                            )}
+                            {u.status === 'ARQUIVADO' && (
+                              <button
+                                type="button"
+                                onClick={() => void mudarStatus(u, 'INATIVO')}
+                                disabled={trocandoStatus === u.id}
+                                title="Volta para a lista como inativo"
+                                className="h-[30px] px-3 rounded-[8px] border border-[var(--border)] text-white/70 text-[12px] font-medium hover:text-white transition-colors disabled:opacity-40"
+                              >
+                                {trocandoStatus === u.id ? 'Salvando…' : 'Restaurar'}
+                              </button>
+                            )}
+                            <Badge tone={toneForStatus(u.status)} dot>
+                              {u.status === 'ARQUIVADO' ? 'EXCLUÍDO' : u.status || '—'}
+                            </Badge>
+                          </span>
                         }
                       />
                     ))}
