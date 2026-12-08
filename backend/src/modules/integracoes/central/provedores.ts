@@ -133,12 +133,45 @@ export const PROVEDORES: readonly DefinicaoProvedor[] = [
     ],
     pendencia: 'Login com Google/Microsoft (OAuth) exige um aplicativo do NEXUS OS aprovado no Google Cloud e no Microsoft Entra; até lá, use senha de app.',
   },
-  { id: 'shopify', tipo: 'SHOPIFY', nome: 'Shopify', autenticacao: 'OAuth (app Shopify)', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige um aplicativo do NEXUS OS registrado no Shopify Partners.' },
-  { id: 'nuvemshop', tipo: 'NUVEMSHOP', nome: 'Nuvemshop', autenticacao: 'OAuth (app Nuvemshop)', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige um aplicativo do NEXUS OS registrado no portal de parceiros da Nuvemshop.' },
-  { id: 'melhor-envio', tipo: 'MELHOR_ENVIO', nome: 'Melhor Envio', autenticacao: 'OAuth 2.0 (app Melhor Envio)', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige um aplicativo do NEXUS OS cadastrado no Melhor Envio.' },
-  { id: 'correios', tipo: 'CORREIOS', nome: 'Correios', autenticacao: 'Token do contrato (API Correios)', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige contrato com os Correios e acesso ao portal CWS.' },
-  { id: 'jadlog', tipo: 'JADLOG', nome: 'Jadlog', autenticacao: 'Token do contrato', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige contrato com a Jadlog para liberar o token da API.' },
-  { id: 'open-banking', tipo: 'OPEN_BANKING', nome: 'Bancos Open Banking', autenticacao: 'Consentimento via agregador autorizado', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige contrato com um agregador autorizado (ex.: Pluggy, Belvo). O NEXUS OS nunca pede senha bancária.' },
+  {
+    // Sem app do NEXUS em portal de parceiros: o lojista cria o app na própria loja (Dev Dashboard)
+    // e cola Client ID + Client Secret; lojas com app personalizado antigo podem usar o token shpat_.
+    id: 'shopify', tipo: 'SHOPIFY', nome: 'Shopify', autenticacao: 'App da própria loja (Dev Dashboard): Client ID + Client Secret', disponibilidade: 'CREDENCIAIS',
+    documentacao: 'https://shopify.dev/docs/apps/build/dev-dashboard/get-api-access-tokens',
+    campos: [
+      { chave: 'loja', rotulo: 'Endereço da loja', tipo: 'texto', obrigatorio: true, secreto: false, ajuda: 'O endereço .myshopify.com da loja, por exemplo minhaloja.myshopify.com (aparece em Configurações › Domínios).' },
+      { chave: 'clientId', rotulo: 'Client ID', tipo: 'texto', obrigatorio: false, secreto: false, ajuda: 'No Shopify: Configurações › Apps › Desenvolver apps › Criar app no Dev Dashboard. Em Acessos, marque read_orders, read_products e read_inventory, instale o app na loja e copie o Client ID em Configurações do app.' },
+      { chave: 'clientSecret', rotulo: 'Client Secret', tipo: 'segredo', obrigatorio: false, secreto: true, ajuda: 'Na mesma tela do Client ID. O NEXUS troca por um token de 24 h sozinho, sem você precisar renovar.' },
+      { chave: 'accessToken', rotulo: 'Token de acesso (app antigo)', tipo: 'segredo', obrigatorio: false, secreto: true, avancado: true, ajuda: 'Só para lojas que já têm um app personalizado criado antes de 2026 (token começa com shpat_). Com ele, Client ID e Secret não são necessários.' },
+      { chave: 'importarAutomatico', rotulo: 'Importar pedidos automaticamente', tipo: 'selecao', obrigatorio: false, secreto: false, avancado: true, opcoes: [{ valor: 'NAO', rotulo: 'Não (só manual)' }, { valor: 'SIM', rotulo: 'Sim, a cada 15 minutos' }] },
+      { chave: 'filialPedidos', rotulo: 'Filial dos pedidos automáticos (ID)', tipo: 'texto', obrigatorio: false, secreto: false, avancado: true, ajuda: 'Escolha pela aba Sincronização.' },
+    ],
+  },
+  {
+    id: 'nuvemshop', tipo: 'NUVEMSHOP', nome: 'Nuvemshop', autenticacao: 'Aplicativo sob medida da loja (token de acesso)', disponibilidade: 'CREDENCIAIS',
+    documentacao: 'https://atendimento.nuvemshop.com.br/pt_BR/aplicativos/como-criar-aplicativos-sob-medida-e-gerar-tokens-para-minha-loja-nuvemshop',
+    campos: [
+      { chave: 'lojaId', rotulo: 'ID da loja', tipo: 'texto', obrigatorio: true, secreto: false, ajuda: 'Número da loja na Nuvemshop (aparece no painel em Minha conta › Dados da loja, ou no endereço do painel depois de /admin/).' },
+      { chave: 'accessToken', rotulo: 'Token de acesso', tipo: 'segredo', obrigatorio: true, secreto: true, ajuda: 'Painel da Nuvemshop › Aplicativos › Aplicativos sob medida › Criar aplicativo. Em Perfis de acesso, dê leitura de Pedidos e Produtos (evite Acesso total), salve, clique em Revelar e copie o token. Ele só aparece uma vez.' },
+      { chave: 'importarAutomatico', rotulo: 'Importar pedidos automaticamente', tipo: 'selecao', obrigatorio: false, secreto: false, avancado: true, opcoes: [{ valor: 'NAO', rotulo: 'Não (só manual)' }, { valor: 'SIM', rotulo: 'Sim, a cada 15 minutos' }] },
+      { chave: 'filialPedidos', rotulo: 'Filial dos pedidos automáticos (ID)', tipo: 'texto', obrigatorio: false, secreto: false, avancado: true, ajuda: 'Escolha pela aba Sincronização.' },
+    ],
+  },
+  {
+    id: 'melhor-envio', tipo: 'MELHOR_ENVIO', nome: 'Melhor Envio', autenticacao: 'Token gerado no painel do Melhor Envio (Bearer)', disponibilidade: 'CREDENCIAIS',
+    documentacao: 'https://docs.melhorenvio.com.br/',
+    campos: [
+      { chave: 'ambiente', rotulo: 'Ambiente', tipo: 'selecao', obrigatorio: true, secreto: false, opcoes: [{ valor: 'PRODUCAO', rotulo: 'Produção' }, { valor: 'SANDBOX', rotulo: 'Sandbox (testes)' }], ajuda: 'O sandbox tem conta e token próprios, em sandbox.melhorenvio.com.br.' },
+      { chave: 'token', rotulo: 'Token', tipo: 'segredo', obrigatorio: true, secreto: true, ajuda: 'Melhor Envio › Integrações › Permissões de acesso › Gerar novo token. Marque ao menos "shipping-calculate" (cotação).' },
+      { chave: 'cepOrigem', rotulo: 'CEP de origem (de onde sai o pacote)', tipo: 'texto', obrigatorio: false, secreto: false, ajuda: 'Usado como padrão na cotação. Só números.' },
+    ],
+  },
+  { id: 'correios', tipo: 'CORREIOS', nome: 'Correios', autenticacao: 'Token do contrato (API Correios / CWS)', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige contrato comercial com os Correios e código de acesso gerado no portal CWS. Sem contrato, cote PAC e SEDEX pelo card Melhor Envio.' },
+  { id: 'jadlog', tipo: 'JADLOG', nome: 'Jadlog', autenticacao: 'Token do contrato', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige contrato com a Jadlog para liberar o token da API. Sem contrato, cote Jadlog pelo card Melhor Envio.' },
+  { id: 'open-banking', tipo: 'OPEN_BANKING', nome: 'Bancos Open Banking', autenticacao: 'Consentimento via agregador autorizado', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige contrato do NEXUS OS com um agregador autorizado pelo Banco Central (ex.: Pluggy, Belvo). O NEXUS OS nunca pede senha bancária. Enquanto isso, importe o extrato do banco (OFX ou CSV) no Fluxo de Caixa.' },
+  { id: 'ahgora', tipo: 'AHGORA', nome: 'Ahgora', autenticacao: 'Token de integração liberado pela Ahgora', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige contrato com a Ahgora para liberar o acesso à API. Hoje o NEXUS lê as batidas direto do relógio Control iD (RH › Ponto).' },
+  { id: 'pontotel', tipo: 'PONTOTEL', nome: 'Pontotel', autenticacao: 'Token de integração liberado pela Pontotel', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige contrato com a Pontotel para liberar o acesso à API. Hoje o NEXUS lê as batidas direto do relógio Control iD (RH › Ponto).' },
+  { id: 'solides', tipo: 'SOLIDES', nome: 'Sólides', autenticacao: 'Token de integração liberado pela Sólides', disponibilidade: 'BLOQUEIO_EXTERNO', campos: [], pendencia: 'Exige contrato com a Sólides para liberar o acesso à API. Hoje o NEXUS lê as batidas direto do relógio Control iD (RH › Ponto).' },
 ];
 
 export function provedorPorId(id: string): DefinicaoProvedor | undefined {

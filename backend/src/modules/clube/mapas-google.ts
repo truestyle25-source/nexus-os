@@ -21,6 +21,20 @@ export class ErroMapas extends Error {
   constructor(message: string, readonly tipo: 'CHAVE' | 'NAO_ENCONTRADO' | 'SEM_ROTA' | 'INDISPONIVEL') { super(message); this.name = 'ErroMapas'; }
 }
 
+/**
+ * Traduz o motivo que o Google dá ao recusar a chave (error_message), sem repetir a chave.
+ * O caso mais comum em conta nova é faturamento: o Google exige cartão cadastrado no projeto,
+ * mesmo dentro da cota grátis.
+ */
+export function motivoRecusaGoogle(mensagem: string, api: 'Geocoding API' | 'Routes API'): string {
+  const m = mensagem.toLowerCase();
+  if (m.includes('billing')) return 'O Google exige o faturamento ativo no projeto do Google Cloud (cadastrar um cartão em Faturamento). A cota grátis continua valendo; sem o cartão, o Google recusa a chave.';
+  if (m.includes('not authorized') || m.includes('not enabled') || m.includes('has not been used') || m.includes('disabled')) return `A "${api}" não está ativada para esta chave. No Google Cloud, ative a ${api} no projeto e, se a chave tiver restrição de API, inclua a ${api} nela.`;
+  if (m.includes('referer') || m.includes('ip address') || m.includes('restrict')) return 'A chave tem restrição de site ou de IP que bloqueia o servidor do NEXUS. Em Credenciais, deixe "Restrições de aplicativo" em Nenhuma e restrinja só por API (Geocoding API e Routes API).';
+  if (m.includes('invalid') || m.includes('expired')) return 'O Google diz que a chave é inválida ou expirou. Copie a chave de novo em Google Cloud › Credenciais.';
+  return `O Google recusou a chave do Maps (confira a chave e se a "${api}" está ativada no projeto).`;
+}
+
 async function chamar(url: string, init: RequestInit): Promise<{ status: number; json: any }> {
   try {
     const r = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -37,7 +51,7 @@ export async function geocodificarGoogle(apiKey: string, endereco: string): Prom
   const q = new URLSearchParams({ address: endereco, key: apiKey, region: 'br', language: 'pt-BR', components: 'country:BR' });
   const r = await chamar(`${URL_GEOCODE}?${q}`, { method: 'GET', headers: { Accept: 'application/json' } });
   const st = String(r.json?.status ?? '');
-  if (st === 'REQUEST_DENIED') throw new ErroMapas('O Google recusou a chave do Maps (confira a chave e se a "Geocoding API" está ativada no projeto).', 'CHAVE');
+  if (st === 'REQUEST_DENIED') throw new ErroMapas(motivoRecusaGoogle(String(r.json?.error_message ?? ''), 'Geocoding API'), 'CHAVE');
   if (st === 'OVER_QUERY_LIMIT' || st === 'OVER_DAILY_LIMIT' || r.status === 429) throw new ErroMapas('Limite de consultas do Google Maps atingido.', 'INDISPONIVEL');
   if (r.status >= 500 || st === 'UNKNOWN_ERROR') throw new ErroMapas('O Google Maps está indisponível no momento.', 'INDISPONIVEL');
   if (st === 'ZERO_RESULTS' || st === 'INVALID_REQUEST') throw new ErroMapas('Não achamos esse endereço no mapa. Confira rua, número, bairro e cidade.', 'NAO_ENCONTRADO');
@@ -62,7 +76,7 @@ export async function distanciaPelaRuaGoogle(apiKey: string, origem: Ponto, dest
       travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE', languageCode: 'pt-BR', units: 'METRIC',
     }),
   });
-  if (r.status === 401 || r.status === 403) throw new ErroMapas('O Google recusou a chave do Maps para rotas (confira se a "Routes API" está ativada no projeto).', 'CHAVE');
+  if (r.status === 401 || r.status === 403) throw new ErroMapas(motivoRecusaGoogle(String(r.json?.error?.message ?? ''), 'Routes API'), 'CHAVE');
   if (r.status === 429) throw new ErroMapas('Limite de consultas do Google Maps atingido.', 'INDISPONIVEL');
   if (r.status >= 500) throw new ErroMapas('O Google Maps está indisponível no momento.', 'INDISPONIVEL');
   if (r.status !== 200) throw new ErroMapas(`Resposta inesperada do Google Maps (HTTP ${r.status}).`, 'INDISPONIVEL');

@@ -11,13 +11,15 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { permissaoMiddleware } from '../../../middlewares/auth.js';
 import { catalogoPublico } from './provedores.js';
-import { desconectar, estadosDaEmpresa, historico, obterConfiguracao, remover, resumir, salvar, testar, registrarEvento } from './central.service.js';
+import { credenciaisInternas, desconectar, estadosDaEmpresa, historico, obterConfiguracao, remover, resumir, salvar, testar, registrarEvento } from './central.service.js';
 import { assinaturaValida, definirDescadastro, desafioValido, enviarWhatsApp, listarDescadastros, listarMensagens, processarWebhook, verificarAssinaturaWebhook } from './whatsapp.service.js';
 import { prisma } from '../../../lib/prisma.js';
 import { ErroDeNegocio } from '../../../lib/erros.js';
 import { caixaDeEntrada, enviarEmail, listarEnvios } from './email.service.js';
 import { atualizarCobranca, conferirPagamento, credenciaisPorRegistro, gerarCobranca } from './cobrancas.service.js';
 import { importarPedidosWoo } from './woocommerce-pedidos.service.js';
+import { importarPedidosLoja } from './pedidos-lojas.service.js';
+import { cotarMelhorEnvio, ErroLoja } from './lojas-online.js';
 import { testarServidor } from './servidor.service.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { definirSistemaDaRequisicao } from '../../../lib/tenant-context.js';
@@ -110,11 +112,14 @@ export async function centralIntegracoesRoutes(app: FastifyInstance): Promise<vo
     return definirDescadastro(req.user.empresaId, d.telefone, d.descadastrar);
   });
 
-  // --- WooCommerce: liga/desliga a importação automática (sem novo teste de credencial) ---
-  app.put('/integracoes/central/woocommerce/automatico', { preHandler: [auth, editar] }, async (req: any) => {
+  // --- Lojas online (WooCommerce, Shopify, Nuvemshop): importação automática liga/desliga ----
+  const CanalPedidos = z.object({ provedor: z.enum(['woocommerce', 'shopify', 'nuvemshop']) });
+  const TIPO_CANAL = { woocommerce: 'WOOCOMMERCE', shopify: 'SHOPIFY', nuvemshop: 'NUVEMSHOP' } as const;
+  app.put('/integracoes/central/:provedor/automatico', { preHandler: [auth, editar] }, async (req: any) => {
+    const { provedor } = CanalPedidos.parse(req.params);
     const d = z.object({ ativo: z.boolean(), filialId: z.string().min(1).max(40).optional() }).parse(req.body ?? {});
-    const reg = await prisma.integracaoExterno.findUnique({ where: { empresaId_tipo: { empresaId: req.user.empresaId, tipo: 'WOOCOMMERCE' } } });
-    if (!reg) throw new ErroDeNegocio('Configure a loja WooCommerce antes.', 409);
+    const reg = await prisma.integracaoExterno.findUnique({ where: { empresaId_tipo: { empresaId: req.user.empresaId, tipo: TIPO_CANAL[provedor] } } });
+    if (!reg) throw new ErroDeNegocio('Configure a loja antes.', 409);
     if (d.ativo) {
       if (!d.filialId || !(await prisma.filial.findFirst({ where: { id: d.filialId, empresaId: req.user.empresaId, status: 'ATIVO' }, select: { id: true } }))) throw new ErroDeNegocio('Escolha uma filial ativa desta empresa.', 400);
     }
@@ -123,10 +128,37 @@ export async function centralIntegracoesRoutes(app: FastifyInstance): Promise<vo
     return { importarAutomatico: config.importarAutomatico, filialPedidos: config.filialPedidos ?? null };
   });
 
-  // --- WooCommerce: importação de pedidos para Vendas (manual, por filial) ---------------
-  app.post('/integracoes/central/woocommerce/pedidos/importar', { preHandler: [auth, editar, limiteConexao] }, async (req: any) => {
+  // --- Lojas online: importação de pedidos para Vendas (manual, por filial) ------------------
+  app.post('/integracoes/central/:provedor/pedidos/importar', { preHandler: [auth, editar, limiteConexao] }, async (req: any) => {
+    const { provedor } = CanalPedidos.parse(req.params);
     const d = z.object({ filialId: z.string().min(1).max(40), limite: z.number().int().min(1).max(200).default(50) }).parse(req.body ?? {});
-    return importarPedidosWoo(req.user.empresaId, req.user.id, d.filialId, d.limite);
+    return provedor === 'woocommerce'
+      ? importarPedidosWoo(req.user.empresaId, req.user.id, d.filialId, d.limite)
+      : importarPedidosLoja(provedor, req.user.empresaId, req.user.id, d.filialId, d.limite);
+  });
+
+  // --- Melhor Envio: cotação de frete real (não compra etiqueta) -----------------------------
+  const Cotacao = z.object({
+    cepOrigem: z.string().transform((v) => v.replace(/\D/g, '')).pipe(z.string().length(8, 'CEP de origem com 8 dígitos.')).optional(),
+    cepDestino: z.string().transform((v) => v.replace(/\D/g, '')).pipe(z.string().length(8, 'CEP de destino com 8 dígitos.')),
+    pesoKg: z.number().positive().max(300),
+    alturaCm: z.number().positive().max(300),
+    larguraCm: z.number().positive().max(300),
+    comprimentoCm: z.number().positive().max(300),
+    valorDeclarado: z.number().min(0).max(1_000_000).optional(),
+  });
+  app.post('/integracoes/central/melhor-envio/cotar', { preHandler: [auth, ver, limiteEnvio] }, async (req: any) => {
+    const d = Cotacao.parse(req.body ?? {});
+    const cred = await credenciaisInternas(req.user.empresaId, 'melhor-envio');
+    if (!cred || cred.status !== 'CONECTADO') throw new ErroDeNegocio('Conecte o Melhor Envio na Central de Integrações antes de cotar.', 409);
+    const cepOrigem = d.cepOrigem ?? String(cred.config.cepOrigem ?? '').replace(/\D/g, '');
+    if (cepOrigem.length !== 8) throw new ErroDeNegocio('Informe o CEP de origem (ou salve um CEP padrão na configuração do Melhor Envio).', 400);
+    try {
+      return { opcoes: await cotarMelhorEnvio(cred.config, cred.segredos, { ...d, cepOrigem }) };
+    } catch (e) {
+      if (e instanceof ErroLoja) throw new ErroDeNegocio(e.message, e.codigo === 'CONFIGURACAO_INCOMPLETA' ? 400 : 502);
+      throw e;
+    }
   });
 
   app.get('/integracoes/central/email/caixa', { preHandler: [auth, ver, limiteConexao] }, async (req: any) =>

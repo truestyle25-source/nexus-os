@@ -81,7 +81,7 @@ test('central de integrações — Asaas, estados, segurança e isolamento', { s
     assert.equal(asaas.disponibilidade, 'CREDENCIAIS');
     assert.ok(asaas.campos.find((c: any) => c.chave === 'apiKey').secreto);
     assert.equal(r.b.estados.find((e: any) => e.provedor === 'asaas').status, 'NAO_CONFIGURADO');
-    assert.equal(r.b.estados.find((e: any) => e.provedor === 'shopify').status, 'INDISPONIVEL');
+    assert.equal(r.b.estados.find((e: any) => e.provedor === 'correios').status, 'INDISPONIVEL');
     assert.equal(r.b.resumo.saude, null);
   });
 
@@ -147,8 +147,8 @@ test('central de integrações — Asaas, estados, segurança e isolamento', { s
   });
 
   await t.test('provedor indisponível e inexistente', async () => {
-    const r = await call('PUT', '/integracoes/central/shopify', H, { x: 'y' });
-    assert.equal(r.s, 409); assert.match(r.b.error, /Shopify Partners/);
+    const r = await call('PUT', '/integracoes/central/correios', H, { x: 'y' });
+    assert.equal(r.s, 409); assert.match(r.b.error, /contrato comercial com os Correios/);
     assert.equal((await call('GET', '/integracoes/central/inexistente', H)).s, 404);
     assert.equal((await call('GET', '/integracoes/central/..%2Fadmin', H)).s, 400);
   });

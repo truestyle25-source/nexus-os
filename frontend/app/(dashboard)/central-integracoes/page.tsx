@@ -159,8 +159,8 @@ const VENDORS: Vendor[] = [
   // ---- Vendas ----
   { id: 'mercadolivre', nome: 'Mercado Livre', descricao: 'Anúncios, pedidos e estoque sincronizados com Vendas e Estoque.', categoria: 'vendas', icone: Store, meta: 'OAuth 2.0 • API oficial', match: (i) => /mercado\s*livre|mercadolivre/i.test(i.nome) },
   { id: 'shopee', nome: 'Shopee', descricao: 'Conecte lojas, consulte produtos e monitore automaticamente o status dos pedidos.', categoria: 'vendas', icone: ShoppingBag, meta: 'Open Platform v2', match: (i) => i.categoria === 'SHOPEE' },
-  { id: 'shopify', nome: 'Shopify', descricao: 'Catálogo, pedidos e webhooks de estoque em tempo real.', categoria: 'vendas', icone: Globe, meta: 'Admin API • Webhooks' },
-  { id: 'nuvemshop', nome: 'Nuvemshop', descricao: 'Loja online integrada a Produtos, Estoque e Vendas.', categoria: 'vendas', icone: Globe, meta: 'API pública' },
+  { id: 'shopify', nome: 'Shopify', descricao: 'Pedidos da loja viram vendas no NEXUS, com baixa de estoque pelo SKU.', categoria: 'vendas', icone: Globe, meta: 'Admin API • app da própria loja' },
+  { id: 'nuvemshop', nome: 'Nuvemshop', descricao: 'Pedidos da loja viram vendas no NEXUS, com baixa de estoque pelo SKU.', categoria: 'vendas', icone: Globe, meta: 'API • aplicativo sob medida' },
   { id: 'woocommerce', nome: 'WooCommerce', descricao: 'Loja WordPress com sync de produtos e pedidos.', categoria: 'vendas', icone: ShoppingCart, meta: 'REST API • chave de consumidor' },
   // ---- Financeiro ----
   { id: 'open-banking', nome: 'Bancos Open Banking', descricao: 'Conciliação automática de extratos e movimentações.', categoria: 'financeiro', icone: Landmark, meta: 'Pluggy / Belvo • Open Banking', badge: 'Financeiro' },
@@ -168,17 +168,19 @@ const VENDORS: Vendor[] = [
   { id: 'mercadopago', nome: 'Mercado Pago', descricao: 'Recebimentos e estornos conciliados no Financeiro.', categoria: 'financeiro', icone: CreditCard, meta: 'API REST • Access Token', badge: 'Financeiro' },
   // Fase 4 · plano 3 — NFC-e do PDV. Certificado A1, IE e CSC ficam no painel da Focus (por CNPJ).
   { id: 'focusnfe', nome: 'Focus NFe', descricao: 'Emissão de NFC-e das vendas do PDV, com DANFE, consulta e cancelamento.', categoria: 'financeiro', icone: Receipt, meta: 'API REST • token • homologação/produção', badge: 'Fiscal' },
-  { id: 'pix', nome: 'PIX', descricao: 'Recebimento BR Code (EMV BACEN) direto na conta da empresa.', categoria: 'financeiro', icone: QrCode, meta: 'BR Code • EMV • BACEN', badge: 'Financeiro', destino: '/configuracoes' },
+  { id: 'pix', nome: 'PIX', descricao: 'Recebimento BR Code (EMV BACEN) direto na conta da empresa.', categoria: 'financeiro', icone: QrCode, meta: 'BR Code • EMV • BACEN', badge: 'Financeiro', match: (i) => i.categoria === 'PIX', destino: '/configuracoes' },
   // ---- Logística ----
   // Loja do NEXUS CLUB — taxa de entrega por km pela rua.
   { id: 'google-maps', nome: 'Google Maps', descricao: 'Distância pela rua da loja até o cliente, para cobrar a entrega do Clube por km.', categoria: 'logistica', icone: MapPin, meta: 'Geocoding API + Routes API • chave', badge: 'Logística' },
-  { id: 'melhor-envio', nome: 'Melhor Envio', descricao: 'Cotação e compra de frete direto no PDV.', categoria: 'logistica', icone: Truck, meta: 'API pública', badge: 'Logística' },
+  { id: 'melhor-envio', nome: 'Melhor Envio', descricao: 'Cotação de frete em Correios, Jadlog e outras transportadoras.', categoria: 'logistica', icone: Truck, meta: 'API • token da conta', badge: 'Logística' },
   { id: 'correios', nome: 'Correios', descricao: 'Rastreio de encomendas e cálculo de prazo.', categoria: 'logistica', icone: Package, meta: 'Rastreio • PAC/SEDEX', badge: 'Logística' },
   { id: 'jadlog', nome: 'Jadlog', descricao: 'Coleta e rastreio Jadlog com leitura de código de barras.', categoria: 'logistica', icone: Truck, meta: 'Rastreio • Jadlog', badge: 'Logística' },
   // ---- Time ----
-  { id: 'ahgora', nome: 'Ahgora', descricao: 'Conecta direto com os módulos Ponto e RH do NEXUS.', categoria: 'time', icone: Users, meta: 'API oficial', badge: 'RH/Ponto', match: (i) => /ahgora/i.test(i.nome), destino: '/rh' },
-  { id: 'pontotel', nome: 'Pontotel', descricao: 'Sincroniza batidas direto para o módulo de Ponto.', categoria: 'time', icone: Users, meta: 'API oficial', badge: 'RH/Ponto', match: (i) => /pontotel/i.test(i.nome), destino: '/ponto' },
-  { id: 'solides', nome: 'Sólides', descricao: 'Apontações e batidas tratadas no RH do NEXUS.', categoria: 'time', icone: Users, meta: 'API oficial', badge: 'RH/Ponto', match: (i) => /s[oó]lides/i.test(i.nome), destino: '/rh' },
+  // Ahgora, Pontotel e Sólides dependem de contrato com o fornecedor (status e motivo vêm do catálogo da Central).
+  // Antes o botão "Configurar" levava ao RH, onde só existe a integração Control iD: parecia configurável e não era.
+  { id: 'ahgora', nome: 'Ahgora', descricao: 'Conecta direto com os módulos Ponto e RH do NEXUS.', categoria: 'time', icone: Users, meta: 'API oficial', badge: 'RH/Ponto' },
+  { id: 'pontotel', nome: 'Pontotel', descricao: 'Sincroniza batidas direto para o módulo de Ponto.', categoria: 'time', icone: Users, meta: 'API oficial', badge: 'RH/Ponto' },
+  { id: 'solides', nome: 'Sólides', descricao: 'Apontações e batidas tratadas no RH do NEXUS.', categoria: 'time', icone: Users, meta: 'API oficial', badge: 'RH/Ponto' },
   // ---- Inteligência ----
   // Cartão único da IA (mockup aprovado 11-nexus-ai-card-v2, versão B). O motor real é o Google Gemini
   // (chave GEMINI_API_KEY no servidor); OpenAI, Claude e o cartão separado de visão saíram por não terem integração.
@@ -203,6 +205,9 @@ const MODULO_DO_CARD: Record<string, { modulo: string; rotulo: string }> = {
   mercadolivre: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
   shopee: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
   woocommerce: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
+  shopify: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
+  nuvemshop: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
+  'melhor-envio': { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
   whatsapp: { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
   'google-maps': { modulo: 'central-integracoes', rotulo: 'Adicional Canais' },
   gemini: { modulo: 'ia', rotulo: 'Adicional IA' },
@@ -611,6 +616,7 @@ export default function CentralIntegracoes() {
         provedor: central?.provedores.find((p) => p.id === v.id) ?? null,
         status: (estadoCentral?.status ?? real?.status ?? 'NAO_CONFIGURADO') as StatusIntegracao,
         contaCentral: estadoCentral?.conta ?? null,
+        erroCentral: estadoCentral?.erro ?? null,
         configuradoAmbiente: real?.configuradoAmbiente,
         ultimaSincronizacao: real?.ultimaSincronizacao ?? null,
         qtdRegistros: real?.qtdRegistros ?? null,
@@ -767,9 +773,11 @@ export default function CentralIntegracoes() {
               )}
 
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                {daSecao.map(({ vendor, provedor, status, contaCentral, ultimaSincronizacao, nomeReal, configuradoAmbiente }) => {
+                {daSecao.map(({ vendor, provedor, status, contaCentral, erroCentral, ultimaSincronizacao, nomeReal, configuradoAmbiente }) => {
                   const Icone = vendor.icone;
                   const bloqueado = foraDoPlano(vendor.id);
+                  // Motivo real do erro (ex.: Google recusou a chave por falta de faturamento) no lugar de "sem sincronização".
+                  const mostraErro = (status === 'ERRO' || status === 'EXPIRADO') && !!erroCentral;
                   const ehIa = vendor.id === 'gemini';
                   const corStatus =
                     status === 'CONECTADO' ? 'var(--nx-green)' : status === 'ERRO' || status === 'EXPIRADO' ? 'var(--nx-amber)' : 'var(--nx-ink-3)';
@@ -848,9 +856,16 @@ export default function CentralIntegracoes() {
                             {STATUS_LABEL[status]}
                           </span>
                           )}
-                          {!ehIa && <p className={`mt-1 text-[10px] truncate ${(vendor.id === 'mercadolivre' || vendor.id === 'shopee') && configuradoAmbiente === false ? 'text-[var(--nx-amber)]' : 'text-[var(--nx-ink-3)]'}`}>
+                          {!ehIa && <p
+                            title={mostraErro ? erroCentral! : undefined}
+                            className={`mt-1 text-[10px] ${mostraErro ? 'line-clamp-2' : 'truncate'} ${mostraErro || ((vendor.id === 'mercadolivre' || vendor.id === 'shopee' || vendor.id === 'pix') && configuradoAmbiente === false) ? 'text-[var(--nx-amber)]' : 'text-[var(--nx-ink-3)]'}`}
+                          >
                             {bloqueado
                               ? 'não incluído no seu plano'
+                              : mostraErro
+                              ? erroCentral
+                              : vendor.id === 'pix' && status !== 'CONECTADO'
+                              ? configuradoAmbiente === false ? 'conecte o Asaas ou o Mercado Pago primeiro' : 'falta ligar a chave PIX em Configurações'
                               : ultimaSincronizacao
                               ? `sync ${formatDateTime(ultimaSincronizacao)}`
                               : status === 'CONECTADO'

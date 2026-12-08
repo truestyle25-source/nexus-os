@@ -20,6 +20,7 @@ import { enfileirarNotificacaoML } from './mercadolivre-notificacoes.service.js'
 import { consultarAgendamentoML } from './agendador-ml.js';
 import { registrarEvento } from './central/central.service.js';
 import { statusServidor } from './central/servidor.service.js';
+import { pixDisponivel } from '../payments/pix-dinamico.js';
 import {
   consultarUsuarioML,
   atualizarUsuarioML,
@@ -76,10 +77,12 @@ export async function integracoesRoutes(app: FastifyInstance): Promise<void> {
       const cfg = obterConfiguracoes();
       // Gemini e Resend: status real (teste nas últimas 24 h), não só a presença da variável.
       const [statusGemini, statusResend] = await Promise.all([statusServidor(req.user.empresaId, 'gemini'), statusServidor(req.user.empresaId, 'email-transacional')]);
-      const [pdv, ponto, ml] = await Promise.all([
+      const [pdv, ponto, ml, pixCfg, pixProvedor] = await Promise.all([
         prisma.integracaoPDV.findMany({ where: { empresaId: req.user.empresaId }, orderBy: { createdAt: 'desc' } }),
         prisma.integracaoPonto.findMany({ where: { empresaId: req.user.empresaId }, orderBy: { createdAt: 'desc' } }),
         prisma.integracaoExterno.findFirst({ where: { empresaId: req.user.empresaId, tipo: 'MERCADO_LIVRE' } }),
+        prisma.pixSettings.findUnique({ where: { empresaId: req.user.empresaId }, select: { enabled: true } }),
+        pixDisponivel(req.user.empresaId).catch(() => false),
       ]);
 
       const itens = [
@@ -103,6 +106,16 @@ export async function integracoesRoutes(app: FastifyInstance): Promise<void> {
           categoria: 'EMAIL_TRANSACIONAL', nome: 'E-mail (Resend — recuperação de senha)',
           status: statusResend,
           configurado: Boolean(process.env.RESEND_API_KEY),
+          ultimaSincronizacao: null, proximaSincronizacao: null, qtdRegistros: null, erros: null,
+        },
+        {
+          // PIX do caixa: só está ligado de verdade com a chave PIX ativa em Configurações E um
+          // provedor (Asaas ou Mercado Pago) conectado, que gera o QR e confirma o pagamento.
+          // configuradoAmbiente = há provedor conectado (o card diz o que falta).
+          categoria: 'PIX', nome: 'PIX',
+          status: pixCfg?.enabled && pixProvedor ? 'CONECTADO' : 'NAO_CONFIGURADO',
+          configurado: Boolean(pixCfg?.enabled && pixProvedor),
+          configuradoAmbiente: pixProvedor,
           ultimaSincronizacao: null, proximaSincronizacao: null, qtdRegistros: null, erros: null,
         },
         {

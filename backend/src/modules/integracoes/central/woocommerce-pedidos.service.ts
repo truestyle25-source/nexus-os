@@ -65,10 +65,12 @@ export function formaPagamentoWoo(p: PedidoWoo): FormaPagamento {
 }
 
 /** Importa UM pedido (sem rede). Exportada para os testes. */
-export async function importarPedidoWoo(params: { empresaId: string; filialId: string; usuarioId: string; loja: string; inicioIntegracao: Date | null; fusoHorario: string | null; pedido: PedidoWoo }): Promise<ItemRelatorioWoo> {
+export async function importarPedidoWoo(params: { empresaId: string; filialId: string; usuarioId: string; loja: string; inicioIntegracao: Date | null; fusoHorario: string | null; pedido: PedidoWoo; canal?: { prefixo: string; nome: string } }): Promise<ItemRelatorioWoo> {
   const { empresaId, filialId, usuarioId, loja, pedido } = params;
+  // Shopify e Nuvemshop reaproveitam esta importação (pedido convertido para o formato Woo).
+  const canal = params.canal ?? { prefixo: 'woo', nome: 'WooCommerce' };
   const idPedido = String(pedido.id);
-  const key = `woo:order:${loja}:${idPedido}`;
+  const key = `${canal.prefixo}:order:${loja}:${idPedido}`;
   const status = statusVendaWoo(pedido);
   const criadoEm = pedido.date_created_gmt ? new Date(`${pedido.date_created_gmt.replace(/Z?$/, 'Z')}`) : null;
   const aplicarEstoque = !params.inicioIntegracao || !criadoEm || Number.isNaN(criadoEm.getTime()) || criadoEm >= params.inicioIntegracao;
@@ -83,7 +85,7 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
       const movs = await tx.estoqueMovimentacao.findMany({ where: { empresaId, documento: key, tipo: { in: ['VENDA', 'DEVOLUCAO'] } }, select: { tipo: true } });
       const baixado = movs.some((m) => m.tipo === 'VENDA'); const devolvido = movs.some((m) => m.tipo === 'DEVOLUCAO');
       if (status === 'CANCELADA' && baixado && !devolvido) {
-        for (const i of atual.itens) await aplicarMovimento(tx, { empresaId, filialId, produtoId: i.produtoId, usuarioId, tipo: 'DEVOLUCAO', quantidade: Number(i.quantidade), motivo: `Cancelamento WooCommerce ${idPedido}`, documento: key, origem: 'INTEGRACAO' });
+        for (const i of atual.itens) await aplicarMovimento(tx, { empresaId, filialId, produtoId: i.produtoId, usuarioId, tipo: 'DEVOLUCAO', quantidade: Number(i.quantidade), motivo: `Cancelamento ${canal.nome} ${idPedido}`, documento: key, origem: 'INTEGRACAO' });
       }
       const permitido = status === 'CANCELADA' || (atual.status === 'ABERTA' && status === 'FINALIZADA');
       if (!permitido) return false;
@@ -142,11 +144,11 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
           id: vendaId, empresaId, filialId, formaPagamento: forma, status, subtotal, desconto, total, origem: 'INTEGRACAO', idempotencyKey: key,
           dataOperacional: dataOperacionalDate(instante, params.fusoHorario),
           itens: { create: itens.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade, preco: i.preco, custoUnitario: i.custo, desconto: 0, total: i.preco * i.quantidade })) },
-          ...(status === 'FINALIZADA' ? { pagamentos: { create: [{ empresaId, forma, valor: total, referencia: `WooCommerce ${idPedido}`, status: 'CONFIRMADO' }] } } : {}),
+          ...(status === 'FINALIZADA' ? { pagamentos: { create: [{ empresaId, forma, valor: total, referencia: `${canal.nome} ${idPedido}`, status: 'CONFIRMADO' }] } } : {}),
         },
       });
       if (aplicarEstoque && status !== 'CANCELADA') {
-        for (const i of itens) await aplicarMovimento(tx, { empresaId, filialId, produtoId: i.produtoId, usuarioId, tipo: 'VENDA', quantidade: i.quantidade, motivo: `Pedido WooCommerce ${idPedido}`, documento: key, origem: 'INTEGRACAO' });
+        for (const i of itens) await aplicarMovimento(tx, { empresaId, filialId, produtoId: i.produtoId, usuarioId, tipo: 'VENDA', quantidade: i.quantidade, motivo: `Pedido ${canal.nome} ${idPedido}`, documento: key, origem: 'INTEGRACAO' });
       }
     });
     await concluirIdempotencia(aquisicao.id, { status: 'CONFIRMADA', vendaId, responseStatus: 201, responseBody: { pedido: idPedido, vendaId } });

@@ -131,7 +131,7 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   [/^\/ponto(\/|$)/, 'ponto'],
   [/^\/radar(\/|$)/, 'radar-organizacional'],
   [/^\/integracoes\/(mercadolivre|shopee|whatsapp)(\/|$)/, 'central-integracoes'],
-  [/^\/integracoes\/central\/(woocommerce|whatsapp|google-maps)(\/|$)/, 'central-integracoes'],
+  [/^\/integracoes\/central\/(woocommerce|shopify|nuvemshop|melhor-envio|whatsapp|google-maps)(\/|$)/, 'central-integracoes'],
   // 04/12 — telas de ramo barradas também no servidor (antes só sumiam do menu).
   // Gôndola: validade e lote, sugestão de compra, etiquetas e balança. A leitura do formato
   // da balança (GET /empresa/balanca) fica livre porque o PDV usa ao abrir.

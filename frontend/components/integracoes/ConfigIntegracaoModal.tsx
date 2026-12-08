@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState, type ComponentType } from 'react';
 import { CheckCircle2, ChevronDown, Copy, ExternalLink, Eye, EyeOff, Info, Lock, Wifi, X, AlertTriangle } from 'lucide-react';
 import { DescadastrosWhatsApp, EnvioEmail, EnvioWhatsApp, HistoricoEmail, HistoricoWhatsApp } from './PainelComunicacao';
 import { ImportarPedidosWoo } from './PainelWoo';
+import { CotacaoMelhorEnvio } from './CotacaoMelhorEnvio';
 import { mensagemDeErroApi } from '@/lib/erros-api';
 import { formatDateTime } from '@/lib/format';
 import {
@@ -25,6 +26,14 @@ interface Props {
   onClose: () => void;
   onAlterado: () => void;
 }
+
+/** Onde cada integração por chave é usada no dia a dia (aba Sincronização). */
+const ONDE_E_USADA: Record<string, string> = {
+  asaas: 'Usada no Financeiro (Contas a receber › Gerar cobrança, boleto ou PIX) e no PIX do caixa. Com o token do webhook, a baixa do pagamento chega sozinha.',
+  mercadopago: 'Usada no PIX do caixa, na cobrança do Financeiro e na maquininha Point do PDV (ID do terminal em Configurações avançadas).',
+  focusnfe: 'Usada na tela Fiscal para emitir, consultar e cancelar NFC-e. Com "Emitir ao finalizar a venda" ligado, o PDV emite sozinho.',
+  'google-maps': 'Usada pela loja do NEXUS CLUB para cobrar a entrega por km (Clientes › NEXUS CLUB › Loja e entrega › Por distância).',
+};
 
 const entrada = 'h-10 w-full rounded-[10px] border border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-3 text-[13px] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink-3)] focus:outline-none focus:border-[var(--nx-accent)]';
 const botaoSec = 'h-10 px-4 rounded-[10px] border border-[var(--nx-border)] text-[13px] font-medium text-[var(--nx-ink-2)] hover:border-[var(--nx-border-strong)] disabled:opacity-40 inline-flex items-center gap-2';
@@ -45,6 +54,8 @@ export default function ConfigIntegracaoModal({ provedor, descricao, icone: Icon
   const credenciais = provedor.disponibilidade === 'CREDENCIAIS';
   // WhatsApp e E-mail têm envio e histórico próprios (aba "Enviar" no lugar de "Sincronização").
   const comunicacao = provedor.id === 'whatsapp' || provedor.id === 'email-conta';
+  // Lojas online cujos pedidos viram vendas (aba Sincronização com importação).
+  const lojaOnline = provedor.id === 'woocommerce' || provedor.id === 'shopify' || provedor.id === 'nuvemshop' ? provedor.id : null;
   const [copiado, setCopiado] = useState(false);
 
   const carregar = useCallback(async () => {
@@ -150,7 +161,7 @@ export default function ConfigIntegracaoModal({ provedor, descricao, icone: Icon
           <button type="button" onClick={onClose} aria-label="Fechar" className="h-8 w-8 shrink-0 rounded-[10px] border border-[var(--nx-border)] text-[var(--nx-ink-3)] hover:text-[var(--nx-ink)] inline-flex items-center justify-center"><X className="w-4 h-4" /></button>
         </div>
         <div className="shrink-0 flex gap-4 px-5 border-b border-[var(--nx-border)] overflow-x-auto" role="tablist">
-          {([['config', 'Configuração'], ['sync', comunicacao ? 'Enviar' : 'Sincronização'], ['historico', 'Histórico']] as const).map(([id, rotulo]) => (
+          {([['config', 'Configuração'], ['sync', comunicacao ? 'Enviar' : provedor.id === 'melhor-envio' ? 'Cotar frete' : 'Sincronização'], ['historico', 'Histórico']] as const).map(([id, rotulo]) => (
             <button key={id} type="button" role="tab" aria-selected={aba === id} onClick={() => setAba(id)} className={`h-10 shrink-0 text-[13px] font-medium border-b-2 ${aba === id ? 'border-[var(--nx-accent)] text-[var(--nx-ink)]' : 'border-transparent text-[var(--nx-ink-3)] hover:text-[var(--nx-ink-2)]'}`}>{rotulo}</button>
           ))}
         </div>
@@ -227,13 +238,14 @@ export default function ConfigIntegracaoModal({ provedor, descricao, icone: Icon
 
           {aba === 'sync' && provedor.id === 'whatsapp' && <EnvioWhatsApp conectado={status === 'CONECTADO'} />}
           {aba === 'sync' && provedor.id === 'email-conta' && <EnvioEmail conectado={status === 'CONECTADO'} recebe={estado?.configuracao?.config.receber === 'SIM'} />}
-          {aba === 'sync' && provedor.id === 'woocommerce' && <ImportarPedidosWoo conectado={status === 'CONECTADO'} ultimoSyncEm={estado?.ultimoSyncEm ?? null} config={estado?.configuracao?.config ?? {}} onAlterado={() => void carregar()} />}
-          {aba === 'sync' && !comunicacao && provedor.id !== 'woocommerce' && (
+          {aba === 'sync' && lojaOnline && <ImportarPedidosWoo provedor={lojaOnline} conectado={status === 'CONECTADO'} ultimoSyncEm={estado?.ultimoSyncEm ?? null} config={estado?.configuracao?.config ?? {}} onAlterado={() => void carregar()} />}
+          {aba === 'sync' && provedor.id === 'melhor-envio' && <CotacaoMelhorEnvio conectado={status === 'CONECTADO'} cepOrigemPadrao={estado?.configuracao?.config.cepOrigem ?? ''} />}
+          {aba === 'sync' && !comunicacao && !lojaOnline && provedor.id !== 'melhor-envio' && (
             oauth?.sincronizacao ?? (
               <div className="space-y-2 text-[13px] text-[var(--nx-ink-2)]">
                 <p>Última validação: {estado?.ultimoTesteEm ? formatDateTime(estado.ultimoTesteEm) : '—'}</p>
                 <p>Última sincronização: {estado?.ultimoSyncEm ? formatDateTime(estado.ultimoSyncEm) : '—'}</p>
-                <p className="text-[12px] text-[var(--nx-ink-3)]">Esta integração ainda não sincroniza dados automaticamente. A conexão com Financeiro e demais módulos chega na próxima fase.</p>
+                <p className="text-[12px] text-[var(--nx-ink-3)]">{ONDE_E_USADA[provedor.id] ?? 'Esta integração não sincroniza dados sozinha: ela é usada sob demanda pelas telas do NEXUS.'}</p>
               </div>
             )
           )}
