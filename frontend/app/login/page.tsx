@@ -405,9 +405,17 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
             </div>
 
             <div className="mb-5">
-              <label className="block text-[11px] font-semibold tracking-[0.14em] text-[#8B8BA7] mb-2.5 uppercase">
-                Senha *
-              </label>
+              <div className="flex items-center justify-between mb-2.5">
+                <label className="block text-[11px] font-semibold tracking-[0.14em] text-[#8B8BA7] uppercase">
+                  Senha *
+                </label>
+                <a
+                  href="/esqueci-senha"
+                  className="text-[12px] text-[#8B8BA7] hover:text-white underline underline-offset-4 decoration-[#3A3A55] hover:decoration-[#7C3AED] transition-colors"
+                >
+                  Esqueci minha senha
+                </a>
+              </div>
 
               <div className="flex items-center rounded-[16px] bg-[#12121F] border border-[#2A2A3E] transition-all duration-200 focus-within:border-[#7C3AED] focus-within:shadow-[0_0_0_3px_rgba(124,92,255,0.15)]">
                 <div className="pl-4 pr-3 text-[#5A5A78]">
