@@ -157,7 +157,7 @@ export const acaoAprovavel = (id: string) => ACOES.get(id);
  */
 export function usuarioAlvoDoInsight(tipo: string, evidencias: unknown): string | null {
   const e = (evidencias ?? {}) as Record<string, unknown>;
-  const id = tipo === 'LOGIN_FALHO' ? e.usuarioId : tipo === 'PERMISSAO_ALTERADA' ? e.usuarioAlteradoId : tipo === 'EXPORTACAO_MASSA' ? e.usuarioId : null;
+  const id = tipo === 'LOGIN_FALHO' || tipo === 'LOGIN_SUSPEITO' ? e.usuarioId : tipo === 'PERMISSAO_ALTERADA' ? e.usuarioAlteradoId : tipo === 'EXPORTACAO_MASSA' ? e.usuarioId : null;
   return typeof id === 'string' && id !== 'desconhecido' ? id : null;
 }
 export const acoesAprovaveis = () => [...ACOES.values()];

@@ -21,7 +21,7 @@ const ROTULO_STATUS: Record<string, string> = { PENDENTE: 'Aguardando decisão',
 /** Alertas que apontam um usuário: dá para preparar o bloqueio (a decisão fica em Aprovações). */
 const alvoDoInsight = (i: InsightIA): string | null => {
   const e = (i.evidencias ?? {}) as Record<string, unknown>;
-  const id = i.tipo === 'LOGIN_FALHO' ? e.usuarioId : i.tipo === 'PERMISSAO_ALTERADA' ? e.usuarioAlteradoId : i.tipo === 'EXPORTACAO_MASSA' ? e.usuarioId : null;
+  const id = i.tipo === 'LOGIN_FALHO' || i.tipo === 'LOGIN_SUSPEITO' ? e.usuarioId : i.tipo === 'PERMISSAO_ALTERADA' ? e.usuarioAlteradoId : i.tipo === 'EXPORTACAO_MASSA' ? e.usuarioId : null;
   return typeof id === 'string' && id !== 'desconhecido' ? id : null;
 };
 

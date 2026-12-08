@@ -294,9 +294,10 @@ export function saveToken(token: string) {
   }
 
   localStorage.setItem('nexus_token', token);
-  // Flag de sessão para o middleware de rota (frontend/middleware.ts).
+  // Flag de sessão para o proxy de rota (frontend/proxy.ts).
   // Não é o token JWT — apenas indica que existe uma sessão ativa.
-  document.cookie = 'nexus_auth=1; path=/; max-age=28800; SameSite=Lax';
+  // Secure em https (auditoria 05/12/2026): o navegador nunca manda a flag por http.
+  document.cookie = `nexus_auth=1; path=/; max-age=28800; SameSite=Lax${typeof location !== 'undefined' && location.protocol === 'https:' ? '; Secure' : ''}`;
 }
 
 export function clearToken() {

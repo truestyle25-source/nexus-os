@@ -265,7 +265,7 @@ function BuscaComponentes({ kitId, catalogos, jaNaComposicao, podeVerCusto, aoEs
   const [itens, setItens] = useState<CandidatoKit[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const grupos = catalogos.categorias.filter((c) => c.nivel === 0 || !c.categoriaPaiId);
   const subgrupos = catalogos.categorias.filter((c) => grupo && c.categoriaPaiId === grupo);

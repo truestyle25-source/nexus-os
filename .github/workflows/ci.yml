@@ -110,8 +110,9 @@ jobs:
           NEXUS_TESTE_ESCOPO_PADRAO: sistema
         run: DATABASE_URL="$NEXUS_APP_URL" npx tsx --test --test-concurrency=1 tests/*.test.ts
 
-      # Bloqueante: o backend não tem vulnerabilidade alta nem crítica
-      # (restam 2 moderadas do exceljs, sem correção compatível).
+      # Bloqueante: o backend não tem vulnerabilidade alta nem crítica.
+      # O unzipper do exceljs é forçado para 0.12.5+ em package.json (overrides) desde 08/12/2026;
+      # restam moderadas do exceljs (glob/uuid), sem correção compatível.
       - name: Auditoria de dependências (bloqueia alta/crítica)
         run: npm audit --omit=dev --audit-level=high
 
@@ -136,13 +137,12 @@ jobs:
         run: npx tsx --test tests/*.test.ts
       - name: Build
         run: npm run build
-      # Bloqueante para QUALQUER pacote com falha alta/crítica, com uma exceção
-      # explícita e temporária: next (e o postcss embutido nele). A correção exige
-      # a migração major para o Next 15.5+/16 (docs/PLANO_EVOLUCAO_DEPENDENCIAS.md).
-      - name: Auditoria de dependências (bloqueia alta/crítica, exceto next)
+      # Bloqueante para QUALQUER pacote com falha alta/crítica. Sem exceções desde a
+      # migração para o Next 16 (08/12/2026), que corrigiu o next e o postcss embutido.
+      - name: Auditoria de dependências (bloqueia alta/crítica)
         run: |
           npm audit --omit=dev --json > audit.json || true
-          node scripts/verificar-auditoria.cjs audit.json next postcss
+          node scripts/verificar-auditoria.cjs audit.json
 
   docker:
     name: Imagem Docker do backend (build igual ao Render)

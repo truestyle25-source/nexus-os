@@ -8,7 +8,7 @@ import { createRateLimiter } from '../../middlewares/rateLimiter.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import {
-  TAMANHO_MAXIMO_BYTES, baixarObjeto, contentTypeDe, enviarObjeto, extensaoDe, montaChave, storageConfigurado, validaTamanho,
+  TAMANHO_MAXIMO_BYTES, baixarObjeto, contentTypeDe, enviarObjeto, extensaoDe, montaChave, storageConfigurado, validaConteudo, validaTamanho,
 } from '../../lib/storage.js';
 import {
   CAMPOS_BANCARIOS, atualizarFicha, codigoExibido, contatoSchema, criarFicha, diferencas, espelharContatoPrincipal,
@@ -498,6 +498,7 @@ export async function fornecedorFichaRoutes(app: FastifyInstance): Promise<void>
     if (!storageConfigurado()) throw new ErroDeNegocio('Armazenamento de arquivos não configurado (STORAGE_BUCKET). Configure o storage para anexar documentos.', 503);
     const buffer = Buffer.from(corpo.arquivo.base64, 'base64');
     validaTamanho(buffer.length);
+    validaConteudo(buffer, corpo.arquivo.nome);
     const ext = extensaoDe(corpo.arquivo.nome);
     if (!['pdf', 'png', 'jpg', 'jpeg', 'webp', 'xlsx', 'xls', 'csv', 'doc', 'docx'].includes(ext)) throw new ErroDeNegocio('Tipo de arquivo não permitido. Use PDF, imagem, planilha ou documento.', 400);
     const chave = montaChave(empresaId, 'fornecedor-documento', ext);

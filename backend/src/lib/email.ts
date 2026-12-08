@@ -95,7 +95,7 @@ export async function enviarEmailRecuperacaoSenha(params: { para: string; nome: 
     assunto: 'Recuperação de senha — NEXUS OS',
     texto: `Olá, ${params.nome}.\n\nRecebemos uma solicitação para redefinir sua senha no NEXUS OS.\nAcesse o link abaixo para criar uma nova senha (válido por 1 hora):\n${link}\n\nSe você não solicitou isso, ignore este e-mail.`,
     html: `
-      <p>Olá, ${params.nome}.</p>
+      <p>Olá, ${params.nome.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))}.</p>
       <p>Recebemos uma solicitação para redefinir sua senha no <strong>NEXUS OS</strong>.</p>
       <p><a href="${link}">Clique aqui para criar uma nova senha</a> (link válido por 1 hora).</p>
       <p>Se você não solicitou isso, pode ignorar este e-mail com segurança.</p>

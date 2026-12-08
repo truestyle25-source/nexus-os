@@ -54,6 +54,10 @@ const cabecalhosDeSeguranca = [
   // Microfone só para a própria aplicação (conversa por voz da IA do NEXUS).
   { key: 'Permissions-Policy', value: 'camera=(), geolocation=(), payment=(), usb=(), microphone=(self)' },
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+  // HTTPS obrigatório (auditoria 05/12/2026): a Vercel já manda HSTS no domínio dela,
+  // mas um domínio próprio dependeria da configuração do painel. Declarado aqui, vale
+  // em qualquer domínio. Só em produção (localhost continua em http).
+  ...(emDesenvolvimento ? [] : [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }]),
 ];
 
 const nextConfig = {

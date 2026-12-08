@@ -5,10 +5,10 @@ import type { Origem, Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { hashSenha, verificarSenha } from '../../lib/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { createRateLimiter, createLoginRateLimiter, registrarLoginSucesso } from '../../middlewares/rateLimiter.js';
+import { createRateLimiter, createLoginRateLimiter, registrarLoginSucesso, falhasRecentesDoEmail } from '../../middlewares/rateLimiter.js';
 import { permissoesDoCargo } from '../../lib/permissoes-catalogo.js';
 import { clean } from '../../lib/format.js';
-import { enviarEmailRecuperacaoSenha } from '../../lib/email.js';
+import { enviarEmail, enviarEmailRecuperacaoSenha } from '../../lib/email.js';
 import { isValidCnpj } from '../../domain/cnpj.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { diagnosticoCadeiaIp, ipDoCliente } from '../../lib/client-ip.js';
@@ -23,6 +23,24 @@ import { foraDoHorario } from '../parametros/acesso-regras.js';
 // Tempo de validade de um token de recuperação de senha (Seção 5).
 const VALIDADE_TOKEN_RECUPERACAO_MS = 60 * 60 * 1000; // 1 hora
 const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
+
+/**
+ * Auditoria 05/12/2026: com e-mail inexistente (ou conta inativa) o login respondia
+ * em ~10 ms, e com e-mail cadastrado em ~100 ms (o tempo do bcrypt). Pela demora dava
+ * para descobrir quais e-mails têm conta. Agora a senha é sempre conferida contra
+ * um hash (um falso, quando não há conta), e o tempo fica igual nos dois casos.
+ */
+let hashFalso: Promise<string> | null = null;
+async function conferirSenhaSemRevelarConta(senha: string, hash: string | null | undefined): Promise<boolean> {
+  if (hash) return verificarSenha(senha, hash);
+  hashFalso ??= hashSenha(randomBytes(16).toString('hex'));
+  await verificarSenha(senha, await hashFalso);
+  return false;
+}
+
+/** Senhas erradas antes de um login certo que fazem o NEXUS avisar a pessoa por e-mail. */
+const FALHAS_PARA_AVISO_LOGIN = 5;
+const JANELA_AVISO_LOGIN_MS = 15 * 60_000;
 
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
@@ -140,9 +158,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/auth/login', { preHandler: loginLimiter }, async (req: FastifyRequest, reply: FastifyReply) => {
     definirSistemaDaRequisicao('auth:login');
-    const { email, senha } = z.object({ email: z.string().email(), senha: z.string().min(6) }).parse(req.body);
+    const { email, senha } = z.object({ email: z.string().email().max(180), senha: z.string().min(6).max(200) }).parse(req.body);
     const usuario = await prisma.usuario.findUnique({ where: { email: email.toLowerCase().trim() } });
-    if (!usuario || usuario.status !== 'ATIVO' || !(await verificarSenha(senha, usuario.senhaHash))) {
+    const senhaConfere = await conferirSenhaSemRevelarConta(senha, usuario?.senhaHash);
+    if (!usuario || usuario.status !== 'ATIVO' || !senhaConfere) {
       return reply.status(401).send({ error: 'Credenciais inválidas.' });
     }
     const empresa = await prisma.empresa.findUnique({ where: { id: usuario.empresaId }, select: { status: true } });
@@ -189,9 +208,32 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       ip: req.ip,
       contexto: `Login ${usuario.email}`,
     });
-    await registrarLoginSucesso(req.ip, usuario.email);
+    await registrarLoginSucesso(ipDoCliente(req), usuario.email);
+    await avisarLoginSuspeito(req, usuario).catch((err) => req.log.warn({ err }, 'falha ao avisar login suspeito'));
 
     return { token, usuario: { id: usuario.id, nome: usuario.nome, email: usuario.email, empresaId: usuario.empresaId } };
+  }
+
+  /**
+   * Login certo logo depois de várias senhas erradas: pode ser alguém que acertou a
+   * senha de outra pessoa. Fica na auditoria como LOGIN SUSPEITO, a pessoa recebe um
+   * e-mail "foi você?" e o monitoramento de segurança gera o alerta para a gerência
+   * (regra LOGIN_SUSPEITO em nexus-ai/eventos/regras.ts).
+   */
+  async function avisarLoginSuspeito(req: FastifyRequest, usuario: { id: string; empresaId: string; email: string; nome: string }) {
+    const falhas = await falhasRecentesDoEmail(usuario.email, JANELA_AVISO_LOGIN_MS);
+    if (falhas < FALHAS_PARA_AVISO_LOGIN) return;
+    const ip = ipDoCliente(req);
+    const navegador = String(req.headers['user-agent'] ?? '').slice(0, 120);
+    await registrarAuditoria({
+      usuarioId: usuario.id, empresaId: usuario.empresaId, acao: 'LOGIN', entidade: 'Usuario', entidadeId: usuario.id, origem: 'MANUAL', ip,
+      contexto: `LOGIN SUSPEITO: entrada depois de ${falhas} senhas erradas em ${JANELA_AVISO_LOGIN_MS / 60_000} minutos`,
+    });
+    const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    const texto = `Olá, ${usuario.nome}.\n\nAlguém entrou na sua conta do NEXUS em ${quando}, depois de ${falhas} senhas erradas.\nIP: ${ip}\nNavegador: ${navegador || 'não informado'}\n\nSe foi você, ignore este aviso. Se NÃO foi você, troque a senha agora (Minha conta › Segurança) e avise o gerente.`;
+    const html = `<p>Olá, ${esc(usuario.nome)}.</p><p>Alguém entrou na sua conta do NEXUS em <b>${esc(quando)}</b>, depois de <b>${falhas} senhas erradas</b>.</p><p>IP: ${esc(ip)}<br>Navegador: ${esc(navegador || 'não informado')}</p><p>Se foi você, ignore este aviso. <b>Se não foi você, troque a senha agora</b> (Minha conta › Segurança) e avise o gerente.</p>`;
+    await enviarEmail({ para: usuario.email, assunto: 'NEXUS: entraram na sua conta depois de várias senhas erradas', texto, html });
   }
 
   await doisFatoresRoutes(app, { concluirLogin });
@@ -262,6 +304,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     await prisma.$transaction([
       prisma.usuario.update({ where: { id: registro.usuarioId }, data: { senhaHash, sessoesValidasDesde: new Date(), senhaAlteradaEm: new Date() } }),
       prisma.tokenRecuperacaoSenha.update({ where: { id: registro.id }, data: { usadoEm: new Date() } }),
+      // Auditoria 05/12/2026: os OUTROS links pedidos antes continuavam valendo até vencer (1 h).
+      // Depois da troca, nenhum link antigo abre mais nada.
+      prisma.tokenRecuperacaoSenha.updateMany({ where: { usuarioId: registro.usuarioId, usadoEm: null }, data: { usadoEm: new Date() } }),
     ]);
     const usuario = await prisma.usuario.findUnique({ where: { id: registro.usuarioId }, select: { empresaId: true } });
     await registrarAuditoria({

@@ -46,7 +46,7 @@ export default function CadastroFornecedorPage() {
   const [erroCarga, setErroCarga] = useState('');
   const [erros, setErros] = useState<Record<string, string>>({});
   const [mensagem, setMensagem] = useState<{ texto: string; erro?: boolean } | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const avisar = useCallback((texto: string, erro?: boolean) => {
     setMensagem({ texto, erro }); clearTimeout(timer.current);

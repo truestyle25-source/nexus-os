@@ -41,5 +41,8 @@
     "prisma": "^5.22.0",
     "tsx": "^4.23.13",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5"
   }
 }
