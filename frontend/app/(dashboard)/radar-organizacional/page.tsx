@@ -442,9 +442,9 @@ function avisoSemBackend(notificar: ToastFn, titulo: string, detalhe: string) {
  * deixavam o foco escapar para a página de trás.
  */
 function useModalAcessivel(
-  dialogRef: React.RefObject<HTMLDivElement>,
+  dialogRef: React.RefObject<HTMLDivElement | null>,
   onClose: () => void,
-  focoInicial?: React.RefObject<HTMLElement>,
+  focoInicial?: React.RefObject<HTMLElement | null>,
 ) {
   useEffect(() => {
     const overflowAnterior = document.body.style.overflow;

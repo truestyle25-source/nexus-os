@@ -50,7 +50,7 @@ export default function FichaProdutoPage() {
   const [sujoTributos, setSujoTributos] = useState(false);
   const [sujoFilial, setSujoFilial] = useState(false);
   const [sujoKit, setSujoKit] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const avisar = useCallback((texto: string, erro?: boolean) => {
     setMensagem({ texto, erro });

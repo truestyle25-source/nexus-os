@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 /**
- * Middleware de rota do NEXUS OS.
+ * Proxy de rota do NEXUS OS (antes "middleware"; o Next 16 trocou o nome do arquivo).
  *
  * O token JWT fica no localStorage (inacessível ao servidor), então o
  * middleware usa um cookie leve `nexus_auth` apenas como FLAG de presença
@@ -25,7 +25,7 @@ function ehPublica(pathname: string): boolean {
   );
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const autenticado = request.cookies.has('nexus_auth');
 
