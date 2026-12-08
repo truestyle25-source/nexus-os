@@ -1218,3 +1218,20 @@ textarea.rh3-input { height: auto; padding: 12px 14px; resize: vertical; font-fa
   .rh3-warn { background: #fff !important; border: 1px solid #000 !important; color: #000 !important; }
 }
 
+
+/* ───────────────────────────────────────────────────────────────────────────
+ * 08/12 — Celular. Classes que SÓ valem abaixo de 1024px (onde o menu vira
+ * gaveta). Muitas telas usam style={{...}} inline; por isso o !important.
+ * No computador (>= 1024px) nenhuma destas regras existe.
+ * ─────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 1023px) {
+  .nxm-col { flex-direction: column !important; align-items: stretch !important; }
+  .nxm-full { width: 100% !important; max-width: 100% !important; min-width: 0 !important; }
+  .nxm-g1 { grid-template-columns: minmax(0, 1fr) !important; }
+  .nxm-g2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .nxm-pad { padding: 16px 14px !important; }
+  .nxm-nomx { margin-left: 0 !important; margin-right: 0 !important; }
+  .nxm-hide { display: none !important; }
+  .nxm-wrap { flex-wrap: wrap !important; }
+  .nxm-scrollx { overflow-x: auto !important; max-width: 100% !important; }
+}

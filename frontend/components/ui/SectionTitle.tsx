@@ -31,7 +31,7 @@ export default function SectionTitle({
           {children}
         </div>
       </div>
-      {right && <div className="shrink-0">{right}</div>}
+      {right && <div className="shrink-0 max-lg:shrink max-lg:min-w-0 max-lg:max-w-full">{right}</div>}
     </div>
   );
 }

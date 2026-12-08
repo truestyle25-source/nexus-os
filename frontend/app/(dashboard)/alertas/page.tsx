@@ -1200,7 +1200,7 @@ export default function Alertas() {
   }
 
   return (
-    <div className="min-h-full bg-[var(--nx-canvas)] text-[var(--nx-ink)] font-['Inter',sans-serif] -m-6 lg:-m-6">
+    <div className="min-h-full bg-[var(--nx-canvas)] text-[var(--nx-ink)] font-['Inter',sans-serif] lg:-m-6">
       <style jsx global>{`
         @keyframes nxToastBar {
           from { width: 0%; }
