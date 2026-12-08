@@ -30,6 +30,7 @@ export interface Adaptador {
   testar(config: Record<string, string>, segredos: Record<string, string>): Promise<ResultadoTeste>;
 }
 
+import { testarMelhorEnvio, testarNuvemshop, testarShopify } from './lojas-online.js';
 import { distanciaPelaRuaGoogle, ErroMapas, geocodificarGoogle } from '../../clube/mapas-google.js';
 import { DestinoBloqueado, exigirHostPublico, getHttpsFixado, PORTAS_IMAP, PORTAS_SMTP, resolverUrlHttpsPublica } from '../../../lib/destino-seguro.js';
 
@@ -343,4 +344,7 @@ const googleMaps: Adaptador = {
   },
 };
 
-export const ADAPTADORES: Record<string, Adaptador> = { asaas, woocommerce, mercadopago, whatsapp, 'email-conta': email, focusnfe, 'google-maps': googleMaps };
+export const ADAPTADORES: Record<string, Adaptador> = {
+  asaas, woocommerce, mercadopago, whatsapp, 'email-conta': email, focusnfe, 'google-maps': googleMaps,
+  shopify: { testar: testarShopify }, nuvemshop: { testar: testarNuvemshop }, 'melhor-envio': { testar: testarMelhorEnvio },
+};

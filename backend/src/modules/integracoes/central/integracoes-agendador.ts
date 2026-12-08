@@ -1,7 +1,7 @@
 /**
  * Agendador da Central de Integrações (fora de requisições, escopo de sistema).
  *
- * 1) WooCommerce — importação automática de pedidos (quando "Importar automaticamente" = Sim
+ * 1) WooCommerce, Shopify e Nuvemshop — importação automática de pedidos (quando "Importar automaticamente" = Sim
  *    e a filial está escolhida na configuração), a cada 15 min por loja. Trava entre
  *    instâncias por lease no próprio registro (updateMany condicional: só uma instância vence).
  *    Falha → nova tentativa com espera crescente (até 6 h), registrada no histórico.
@@ -14,6 +14,9 @@
 import { prisma } from '../../../lib/prisma.js';
 import { logDe } from '../../../lib/logger.js';
 import { importarPedidosWoo } from './woocommerce-pedidos.service.js';
+import { importarPedidosLoja } from './pedidos-lojas.service.js';
+
+const PROVEDOR_DO_TIPO: Record<string, 'woocommerce' | 'shopify' | 'nuvemshop'> = { WOOCOMMERCE: 'woocommerce', SHOPIFY: 'shopify', NUVEMSHOP: 'nuvemshop' };
 import { registrarEvento } from './central.service.js';
 
 const log = logDe('agendador-integracoes');
@@ -31,8 +34,8 @@ let ultimaRetencao = 0;
 /** Pega UMA loja vencida, com trava. Exportada para os testes. */
 export async function reservarLojaWoo(agora = new Date()) {
   const candidatas = await prisma.integracaoExterno.findMany({
-    where: { tipo: 'WOOCOMMERCE', status: 'CONECTADO', OR: [{ proximoSyncEm: null }, { proximoSyncEm: { lte: agora } }], AND: [{ OR: [{ syncLeaseExpiraEm: null }, { syncLeaseExpiraEm: { lt: agora } }] }] },
-    select: { id: true, empresaId: true, config: true }, orderBy: { proximoSyncEm: 'asc' }, take: 10,
+    where: { tipo: { in: Object.keys(PROVEDOR_DO_TIPO) }, status: 'CONECTADO', OR: [{ proximoSyncEm: null }, { proximoSyncEm: { lte: agora } }], AND: [{ OR: [{ syncLeaseExpiraEm: null }, { syncLeaseExpiraEm: { lt: agora } }] }] },
+    select: { id: true, empresaId: true, tipo: true, config: true }, orderBy: { proximoSyncEm: 'asc' }, take: 10,
   });
   for (const c of candidatas) {
     const cfg = (c.config ?? {}) as Record<string, string>;
@@ -42,22 +45,24 @@ export async function reservarLojaWoo(agora = new Date()) {
       where: { id: c.id, OR: [{ syncLeaseExpiraEm: null }, { syncLeaseExpiraEm: { lt: agora } }] },
       data: { syncLeaseExpiraEm: lease },
     });
-    if (ok.count === 1) return { id: c.id, empresaId: c.empresaId, filialId: cfg.filialPedidos, lease };
+    if (ok.count === 1) return { id: c.id, empresaId: c.empresaId, provedor: PROVEDOR_DO_TIPO[c.tipo] ?? 'woocommerce', filialId: cfg.filialPedidos, lease };
   }
   return null;
 }
 
-export async function executarLojaWoo(job: { id: string; empresaId: string; filialId: string; lease: Date }) {
+export async function executarLojaWoo(job: { id: string; empresaId: string; filialId: string; lease: Date; provedor?: 'woocommerce' | 'shopify' | 'nuvemshop' }) {
+  const provedor = job.provedor ?? 'woocommerce';
   let proximo = INTERVALO_WOO_MS;
   try {
     const operador = await prisma.usuario.findFirst({ where: { empresaId: job.empresaId, status: 'ATIVO' }, orderBy: { createdAt: 'asc' }, select: { id: true } });
     if (!operador) throw new Error('Empresa sem usuário ativo para registrar a importação.');
-    await importarPedidosWoo(job.empresaId, operador.id, job.filialId, 50);
+    if (provedor === 'woocommerce') await importarPedidosWoo(job.empresaId, operador.id, job.filialId, 50);
+    else await importarPedidosLoja(provedor, job.empresaId, operador.id, job.filialId, 50);
     await prisma.integracaoExterno.update({ where: { id: job.id }, data: { erros: undefined } }).catch(() => {});
   } catch (e) {
-    const falhas = await prisma.integracaoEvento.count({ where: { empresaId: job.empresaId, provedor: 'woocommerce', operacao: 'SINCRONIZAR', resultado: 'FALHA', createdAt: { gte: new Date(Date.now() - 6 * 3600_000) } } });
+    const falhas = await prisma.integracaoEvento.count({ where: { empresaId: job.empresaId, provedor, operacao: 'SINCRONIZAR', resultado: 'FALHA', createdAt: { gte: new Date(Date.now() - 6 * 3600_000) } } });
     proximo = Math.min(6 * 3600_000, INTERVALO_WOO_MS * 2 ** Math.min(falhas, 5));
-    await registrarEvento({ empresaId: job.empresaId, provedor: 'woocommerce', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'AGENDADO', mensagem: `Importação automática falhou: ${e instanceof Error ? e.message.slice(0, 200) : 'erro'}` });
+    await registrarEvento({ empresaId: job.empresaId, provedor, operacao: 'SINCRONIZAR', ok: false, codigoErro: 'AGENDADO', mensagem: `Importação automática falhou: ${e instanceof Error ? e.message.slice(0, 200) : 'erro'}` });
   } finally {
     await prisma.integracaoExterno.updateMany({ where: { id: job.id, syncLeaseExpiraEm: job.lease }, data: { syncLeaseExpiraEm: null, proximoSyncEm: new Date(Date.now() + proximo) } });
   }

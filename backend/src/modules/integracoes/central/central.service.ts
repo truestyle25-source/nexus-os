@@ -92,7 +92,7 @@ export async function estadosDaEmpresa(empresaId: string) {
   const agora = Date.now();
   return PROVEDORES.map((def) => {
     if (def.disponibilidade === 'BLOQUEIO_EXTERNO' || def.disponibilidade === 'PLANEJADA') {
-      return { provedor: def.id, status: 'INDISPONIVEL' as StatusCentral, conta: null, ultimoTesteEm: null, ultimoSyncEm: null, conectadoEm: null };
+      return { provedor: def.id, status: 'INDISPONIVEL' as StatusCentral, conta: null, ultimoTesteEm: null, ultimoSyncEm: null, conectadoEm: null, erro: null };
     }
     if (def.id === 'shopee') {
       const ativas = lojasShopee.filter((l) => l.status !== 'DESCONECTADO');
@@ -100,10 +100,12 @@ export async function estadosDaEmpresa(empresaId: string) {
       const conectada = ativas.find((l) => l.status === 'CONECTADO' && (!l.refreshTokenExpiry || l.refreshTokenExpiry.getTime() > agora));
       const status: StatusCentral = conectada ? 'CONECTADO' : ativas.length ? normalizarStatus(ativas[0].status === 'CONECTADO' ? 'EXPIRADO' : ativas[0].status) : 'NAO_CONFIGURADO';
       const ref = conectada ?? ativas[0];
-      return { provedor: def.id, status, conta: ref ? (ativas.length > 1 ? `${ativas.length} lojas` : ref.shopName ?? null) : null, ultimoTesteEm: ref?.ultimoTesteEm ?? null, ultimoSyncEm: ref?.ultimoSyncEm ?? null, conectadoEm: ref?.connectedAt ?? null };
+      return { provedor: def.id, status, conta: ref ? (ativas.length > 1 ? `${ativas.length} lojas` : ref.shopName ?? null) : null, ultimoTesteEm: ref?.ultimoTesteEm ?? null, ultimoSyncEm: ref?.ultimoSyncEm ?? null, conectadoEm: ref?.connectedAt ?? null, erro: null };
     }
     const reg = externos.find((e) => e.tipo === def.tipo);
-    return { provedor: def.id, status: normalizarStatus(reg?.status), conta: reg?.accountName ?? null, ultimoTesteEm: reg?.ultimoTesteEm ?? null, ultimoSyncEm: reg?.ultimoSyncEm ?? null, conectadoEm: reg?.conectadoEm ?? null };
+    // Motivo do último erro (texto já tratado pelo adaptador, sem segredo): aparece no próprio card.
+    const erro = (reg?.erros as { message?: unknown } | null)?.message;
+    return { provedor: def.id, status: normalizarStatus(reg?.status), conta: reg?.accountName ?? null, ultimoTesteEm: reg?.ultimoTesteEm ?? null, ultimoSyncEm: reg?.ultimoSyncEm ?? null, conectadoEm: reg?.conectadoEm ?? null, erro: typeof erro === 'string' ? erro.slice(0, 300) : null };
   });
 }
 

@@ -11,7 +11,7 @@ export interface CampoProvedor {
   obrigatorio: boolean; secreto: boolean; opcoes?: { valor: string; rotulo: string }[]; ajuda?: string; avancado?: boolean;
 }
 export interface Provedor { id: string; nome: string; autenticacao: string; disponibilidade: Disponibilidade; campos: CampoProvedor[]; pendencia: string | null; documentacao: string | null }
-export interface EstadoProvedor { provedor: string; status: StatusCentral; conta: string | null; ultimoTesteEm: string | null; ultimoSyncEm: string | null; conectadoEm: string | null }
+export interface EstadoProvedor { provedor: string; status: StatusCentral; conta: string | null; ultimoTesteEm: string | null; ultimoSyncEm: string | null; conectadoEm: string | null; erro?: string | null }
 export interface ResumoCentral { conectadas: number; comErro: number; naoConfiguradas: number; indisponiveis: number; total: number; saude: number | null }
 export interface Central { provedores: Provedor[]; estados: EstadoProvedor[]; resumo: ResumoCentral }
 export interface ConfiguracaoProvedor extends EstadoProvedor { erro: string | null; webhookUrl?: string | null; configuracao: { config: Record<string, string>; segredosSalvos: Record<string, string | null> } | null }
@@ -77,7 +77,7 @@ export const comunicacaoApi = {
   enviarEmail: (corpo: { para: string[]; assunto: string; texto?: string; html?: string }) => api.post<ResultadoEnvio>('/integracoes/central/email/enviar', corpo).then((r) => r.data),
   descadastros: () => api.get<{ descadastros: { telefone: string; origem: string; createdAt: string }[] }>('/integracoes/central/whatsapp/descadastros').then((r) => r.data.descadastros),
   definirDescadastro: (telefone: string, descadastrar: boolean) => api.post('/integracoes/central/whatsapp/descadastros', { telefone, descadastrar }).then((r) => r.data),
-  wooAutomatico: (ativo: boolean, filialId?: string) => api.put<{ importarAutomatico: string; filialPedidos: string | null }>('/integracoes/central/woocommerce/automatico', { ativo, ...(filialId ? { filialId } : {}) }).then((r) => r.data),
+  wooAutomatico: (ativo: boolean, filialId?: string, provedor: 'woocommerce' | 'shopify' | 'nuvemshop' = 'woocommerce') => api.put<{ importarAutomatico: string; filialPedidos: string | null }>(`/integracoes/central/${provedor}/automatico`, { ativo, ...(filialId ? { filialId } : {}) }).then((r) => r.data),
   caixa: () => api.get<{ mensagens: MensagemCaixa[] }>('/integracoes/central/email/caixa').then((r) => r.data.mensagens),
 };
 

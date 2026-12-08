@@ -1,5 +1,5 @@
 'use client';
-// Aba "Sincronização" do WooCommerce: importa os pedidos mais recentes da loja para Vendas,
+// Aba "Sincronização" do WooCommerce, da Shopify e da Nuvemshop: importa os pedidos mais recentes da loja para Vendas,
 // na filial escolhida (baixa de estoque nessa filial). O relatório mostra pedido a pedido o
 // que aconteceu — inclusive os que não entraram (SKU sem produto no NEXUS, status ignorado).
 import { useEffect, useState } from 'react';
@@ -15,7 +15,7 @@ type Resultado = { resumo: { consultados: number; importados: number; atualizado
 const entrada = 'h-10 w-full rounded-[10px] border border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-3 text-[13px] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-accent)]';
 const ROTULO: Record<string, string> = { importada: 'Importada', atualizada: 'Status atualizado', duplicada: 'Já existia', semVinculoProduto: 'Sem produto (SKU)', ignorado: 'Ignorado', moedaNaoSuportada: 'Moeda não suportada', erro: 'Erro' };
 
-export function ImportarPedidosWoo({ conectado, ultimoSyncEm, config, onAlterado }: { conectado: boolean; ultimoSyncEm: string | null; config: Record<string, string>; onAlterado: () => void }) {
+export function ImportarPedidosWoo({ conectado, ultimoSyncEm, config, onAlterado, provedor = 'woocommerce' }: { conectado: boolean; ultimoSyncEm: string | null; config: Record<string, string>; onAlterado: () => void; provedor?: 'woocommerce' | 'shopify' | 'nuvemshop' }) {
   const automatico = config.importarAutomatico === 'SIM';
   const [salvandoAuto, setSalvandoAuto] = useState(false);
   const [filiais, setFiliais] = useState<{ id: string; nome: string }[]>([]);
@@ -33,13 +33,13 @@ export function ImportarPedidosWoo({ conectado, ultimoSyncEm, config, onAlterado
 
   async function alternarAutomatico() {
     setErro(null); setSalvandoAuto(true);
-    try { await comunicacaoApi.wooAutomatico(!automatico, filialId); onAlterado(); }
+    try { await comunicacaoApi.wooAutomatico(!automatico, filialId, provedor); onAlterado(); }
     catch (e) { setErro(mensagemDeErroApi(e, 'Não foi possível alterar a importação automática.')); } finally { setSalvandoAuto(false); }
   }
 
   async function importar() {
     setErro(null); setRes(null); setOcupado(true);
-    try { setRes((await api.post<Resultado>('/integracoes/central/woocommerce/pedidos/importar', { filialId, limite })).data); }
+    try { setRes((await api.post<Resultado>(`/integracoes/central/${provedor}/pedidos/importar`, { filialId, limite })).data); }
     catch (e) { setErro(mensagemDeErroApi(e, 'Não foi possível importar os pedidos.')); } finally { setOcupado(false); }
   }
 
