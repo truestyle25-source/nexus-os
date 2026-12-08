@@ -28,6 +28,9 @@ const [showSenha2, setShowSenha2] = useState(false);
 // diferença entre HTML do servidor e HTML do navegador.
 const [apiUrl, setApiUrl] = useState('');
 const [editingApi, setEditingApi] = useState(false);
+// Campo "API URL" só aparece em desenvolvimento (localhost) ou com ?avancado=1:
+// cliente final não precisa ver nem trocar o endereço do servidor.
+const [mostrarApiUrl, setMostrarApiUrl] = useState(false);
 const [loading, setLoading] = useState(false);
 const [error, setError] = useState('');
 const [reacao, setReacao] = useState<{ tipo: 'ok' | 'erro'; n: number } | null>(null);
@@ -36,6 +39,10 @@ const reagir = (tipo: 'ok' | 'erro') => setReacao(r => ({ tipo, n: (r?.n ?? 0) +
 // Carrega a URL da API somente depois que o componente monta no navegador.
 useEffect(() => {
 setApiUrl(API_URL);
+setMostrarApiUrl(
+  ['localhost', '127.0.0.1'].includes(window.location.hostname) ||
+  new URLSearchParams(window.location.search).get('avancado') === '1'
+);
 
 // Sessão antiga: token no localStorage mas sem o cookie nexus_auth
 // (ex.: login feito antes do middleware existir). Renova o cookie
@@ -405,9 +412,17 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
             </div>
 
             <div className="mb-5">
-              <label className="block text-[11px] font-semibold tracking-[0.14em] text-[#8B8BA7] mb-2.5 uppercase">
-                Senha *
-              </label>
+              <div className="flex items-center justify-between mb-2.5">
+                <label className="block text-[11px] font-semibold tracking-[0.14em] text-[#8B8BA7] uppercase">
+                  Senha *
+                </label>
+                <a
+                  href="/esqueci-senha"
+                  className="text-[12px] text-[#8B8BA7] hover:text-white underline underline-offset-4 decoration-[#3A3A55] hover:decoration-[#7C3AED] transition-colors"
+                >
+                  Esqueci minha senha
+                </a>
+              </div>
 
               <div className="flex items-center rounded-[16px] bg-[#12121F] border border-[#2A2A3E] transition-all duration-200 focus-within:border-[#7C3AED] focus-within:shadow-[0_0_0_3px_rgba(124,92,255,0.15)]">
                 <div className="pl-4 pr-3 text-[#5A5A78]">
@@ -463,6 +478,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
               </div>
             </div>
 
+            {mostrarApiUrl ? (
             <div className="mb-7">
               <label className="block text-[11px] font-semibold tracking-[0.14em] text-[#8B8BA7] mb-2.5 uppercase">
                 API URL
@@ -509,6 +525,7 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
                 </button>
               </div>
             </div>
+            ) : <div className="mb-7" />}
 
             <button
               disabled={loading}
