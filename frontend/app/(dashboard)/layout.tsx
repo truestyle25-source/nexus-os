@@ -62,6 +62,13 @@ const menuSistema = [
   { name: 'Configurações', href: '/configuracoes', icon: Settings },
 ];
 
+/**
+ * 08/12 — no celular (tela < 768px) estes módulos saem do menu: são telas de
+ * balcão/escritório que não cabem bem no telefone. Só some do MENU no celular;
+ * no tablet e no computador nada muda, e o endereço continua abrindo.
+ */
+const FORA_DO_MENU_NO_CELULAR = ['/pdv', '/rh', '/radar-organizacional', '/ponto', '/relatorios', '/central-integracoes'];
+
 const grupos = [
   { titulo: 'Principal', itens: menuPrincipal },
   { titulo: 'Gestão', itens: menuGestao },
@@ -321,7 +328,7 @@ export default function DashboardLayout({
         key={item.name}
         href={item.href}
         onClick={() => setSidebarOpen(false)}
-        className={`relative flex items-center gap-3 px-3 py-2 rounded-[10px] text-[13.5px] font-medium transition-colors ${sidebarCollapsed ? 'justify-center px-2' : ''}
+        className={`relative flex items-center gap-3 px-3 py-2 rounded-[10px] text-[13.5px] font-medium transition-colors ${sidebarCollapsed ? 'justify-center px-2' : ''} ${FORA_DO_MENU_NO_CELULAR.includes(item.href) ? 'max-md:hidden' : ''}
           ${
             isActive
               ? 'bg-[var(--nx-accent)]/15 text-[var(--nx-ink)]'
