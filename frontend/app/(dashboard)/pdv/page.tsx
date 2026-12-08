@@ -17,7 +17,7 @@ import { formatBRL, formatClock } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 import { db } from '@/lib/pdv/db';
 import { atualizarCatalogoLocal, listarCatalogoLocal } from '@/lib/pdv/sincronizarCatalogo';
-import { precoVigente, resolverBipagem } from '@/lib/pdv/catalogo';
+import { precoVigente, quantidadeDoCodigo, resolverBipagem } from '@/lib/pdv/catalogo';
 import { guardarConfigLocal, lerConfigLocal, lerEtiquetaBalanca, quantidadeDaEtiqueta, type ConfigBalanca } from '@/lib/pdv/etiqueta-balanca';
 import { cupomDaVenda, renderCupom } from '@/lib/pdv/cupom';
 import { renderCancelamentoVenda, renderMovimentacao, renderRelatorioFechamento } from '@/lib/pdv/comprovantes';
@@ -29,7 +29,7 @@ import { novaIdempotencyKey, novoId } from '@/lib/pdv/idempotency';
 import { backendAlcancavel, estaOnline } from '@/lib/pdv/offline';
 import { avaliarFormaOffline } from '@/lib/pdv/politicaOffline';
 import { recuperarCarrinho, salvarCarrinho, limparCarrinho as limparCarrinhoPersistido } from '@/lib/pdv/cartSession';
-import { adicionarProduto, alterarQuantidade, removerProduto, subtotalDoCarrinho, totalComDesconto, aplicarPrecosClube, brutoDaLinha, descricaoPrecoDaLinha, beneficioDoMembro, type PrecoClube, type RegraBeneficioMembro } from '@/lib/pdv/carrinho';
+import { adicionarEmbalagem, adicionarProduto, alterarQuantidade, removerProduto, subtotalDoCarrinho, totalComDesconto, aplicarPrecosClube, brutoDaLinha, descricaoPrecoDaLinha, beneficioDoMembro, type PrecoClube, type RegraBeneficioMembro } from '@/lib/pdv/carrinho';
 import type { ContextoLocal } from '@/lib/pdv/tipos';
 
 /** Uma parcela do pagamento múltiplo da venda. `recebido` = dinheiro entregue (troco = recebido − valor). */
@@ -993,6 +993,19 @@ export default function PDV() {
         setCarrinho(r.itens); setError(r.erro); setBusca(''); void carregarProdutos(''); buscaRef.current?.focus();
         return;
       }
+    }
+    // Código da caixa/fardo (aba Código de Barras, "Unidades neste código"): 1 caixa lança as
+    // unidades da embalagem de uma vez — "2*<código da caixa>" lança 2 caixas.
+    const porEmbalagem = achado ? quantidadeDoCodigo(achado as any, termo) : 1;
+    if (achado && porEmbalagem > 1) {
+      if (!Number.isInteger(fator)) { setError(`${achado.nome}: o código da caixa só aceita quantidade inteira de caixas.`); return; }
+      const unidades = porEmbalagem * vezes;
+      const r = adicionarEmbalagem(carrinho, achado as any, unidades);
+      setCarrinho(r.itens); setError(r.erro);
+      if (!r.erro) setNotice(`${vezes > 1 ? `${vezes} caixas` : 'Caixa'} de ${achado.nome}: +${unidades} un.`);
+      setBusca(''); void carregarProdutos('');
+      buscaRef.current?.focus();
+      return;
     }
     if (achado && !Number.isInteger(fator)) {
       // Quantidade fracionada: só para produto marcado como "vende fracionado".

@@ -307,10 +307,10 @@ const tabCount=(t:TabKey)=>{ if(t==='Todos') return productCounts.total; if(t===
 const categorias=categories.map(c=>c.nome);
 const marcas=brandOptions;
 const kpiData=[{l:'Total SKUs',v:String(kpis.total),d:'produtos',i:Package},{l:'Valor Estoque',v:kpis.valor===null?'Oculto':brl(kpis.valor),d:'custo',i:Layers},{l:'Sem Estoque',v:String(kpis.sem),d:'ruptura',i:AlertTriangle},{l:'Estoque Baixo',v:String(kpis.baixo),d:'até mínimo cadastrado',i:TrendingUp},{l:'Promocoes',v:String(products.filter(p=>p.promo).length),d:'ativas',i:Percent},{l:'Kits / Combos',v:'-',d:'ainda não implementado',i:CheckSquare}];
-return (<div className="nexus-products-page" style={{padding:24,maxWidth:1400,margin:'0 auto',fontFamily:'Inter,system-ui',color: 'var(--nx-ink)'}}>
+return (<div className="nexus-products-page nxm-pad" style={{padding:24,maxWidth:1400,margin:'0 auto',fontFamily:'Inter,system-ui',color: 'var(--nx-ink)'}}>
 <style>{'.nexus-products-page{--shadow:0 8px 32px rgba(0,0,0,0.28);--shadowPrimary:0 4px 16px rgba(124,92,255,0.3)} @keyframes nxSlide{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}} @keyframes nxShrink{from{width:100%}to{width:0%}} @keyframes nxPulse{0%,100%{opacity:1}50%{opacity:.55}} input:focus,select:focus,textarea:focus{border-color:var(--nx-accent)!important;box-shadow:0 0 0 2px rgba(124,92,255,.2)} ::placeholder{color: var(--nx-ink-3)}'}</style>
-<div style={{display:'flex',gap:24,alignItems:'flex-start'}}>
-<div style={{flex:1,minWidth:0}}>
+<div className="nxm-col" style={{display:'flex',gap:24,alignItems:'flex-start'}}>
+<div className="nxm-full" style={{flex:1,minWidth:0}}>
 <ModuleHeader kicker="Cadastro • Produtos" title={traduzir('produtos', "Produtos")} subtitle={`${totalProducts.toLocaleString('pt-BR')} produtos`} />
 <div className="kpi-row">
         <div className="kpi-card">
@@ -353,7 +353,7 @@ return (<div className="nexus-products-page" style={{padding:24,maxWidth:1400,ma
 <Field label="Margem mín %"><input value={advFilters.margemMin} onChange={e=>setAdvFilters({...advFilters,margemMin:e.target.value})} style={{...inpStyle,maxWidth:140}} placeholder={canViewCosts?'10':'Sem permissão'} disabled={!canViewCosts} /></Field>
 <Field label="Margem máx %"><input value={advFilters.margemMax} onChange={e=>setAdvFilters({...advFilters,margemMax:e.target.value})} style={{...inpStyle,maxWidth:140}} placeholder={canViewCosts?'80':'Sem permissão'} disabled={!canViewCosts} /></Field>
 </div>)}
-<div style={{display:'grid',gridTemplateColumns:'repeat(6,1fr)',gap:12,marginBottom:20}}>
+<div className="nxm-g2" style={{display:'grid',gridTemplateColumns:'repeat(6,1fr)',gap:12,marginBottom:20}}>
 {kpiData.map(k=>(<div key={k.l} style={{background:'var(--nx-surface)',border:'1px solid var(--nx-border)',borderRadius:14,padding:14,transition:'all .2s'}}><div style={{display:'flex',alignItems:'center',gap:8}}><span style={{width:26,height:26,display:'flex',alignItems:'center',justifyContent:'center',background:'var(--successBg)',borderRadius:8}}><k.i size={16} color="var(--nx-green)"/></span><span style={{fontSize:10,color: 'var(--nx-ink-3)',textTransform:'uppercase',letterSpacing:.8}}>{k.l}</span></div><div style={{fontSize:22,fontWeight:800,letterSpacing:-.44,marginTop:6}}>{k.v}</div><span style={{fontSize:11,background:'var(--successBg)',color:'var(--nx-green)',borderRadius:6,padding:'2px 6px'}}>{k.d}</span></div>))}
 </div>
 <Card>
@@ -387,7 +387,7 @@ return (<div className="nexus-products-page" style={{padding:24,maxWidth:1400,ma
 </tr>);})}
 </tbody></table></div>
 ):(
-<div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:14}}>
+<div className="nxm-g2" style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:14}}>
 {filteredProducts.map(p=>(<div key={p.id} onClick={()=>router.push(`/produtos/${p.id}`)} style={{background: 'var(--nx-surface-2)',border: '1px solid var(--nx-border)',borderRadius:12,padding:12,cursor:'pointer'}}>
 <div style={{width:'100%',height:160,borderRadius:12,background:'var(--nx-surface-2)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:48}}>{p.emoji||'📦'}</div>
 <div style={{fontSize:12,fontWeight:800,marginTop:8,color: 'var(--nx-ink-2)'}}>{p.nome}</div><div style={{fontSize:10,color:'var(--nx-ink-3)'}}>{p.sku}</div>
@@ -399,7 +399,7 @@ return (<div className="nexus-products-page" style={{padding:24,maxWidth:1400,ma
 )}
 </Card>
 </div>
-<div style={{width:320,display:'flex',flexDirection:'column',gap:16}}>
+<div className="nxm-full" style={{width:320,display:'flex',flexDirection:'column',gap:16}}>
 <div style={{background:'transparent',border:'none',borderRadius:16,padding:18}}>
 <div style={{display:'flex',gap:10,alignItems:'center'}}><span style={{width:42,height:42,borderRadius:12,background:'linear-gradient(135deg,var(--nx-accent),var(--nx-accent-2))',display:'flex',alignItems:'center',justifyContent:'center',animation:'nxPulse 2s infinite'}}><Sparkles size={18} color="#fff"/></span><span><div style={{fontSize:12,fontWeight:800}}>IA NEXUS</div><div style={{fontSize:11,color:'var(--nx-ink-2)'}}>Insights de estoque</div></span></div>
 <div style={{background:'transparent',border:'none',borderRadius:10,padding:12,margin:'10px 0',display:'flex',gap:10,fontSize:11,color:'var(--nx-ink-2)'}}><Zap size={14} color="var(--nx-accent)"/> {kpis.sem} produto(s) sem estoque no catálogo atual.</div>

@@ -372,7 +372,7 @@ export default function Metas() {
   const btnG: React.CSSProperties = { background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 12, height: 44, padding: '0 16px', color: 'var(--muted)', fontSize: 11, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8 };
   if (loading) return <main style={{ padding: 24, background: 'var(--nx-canvas)', minHeight: '100vh', color: 'var(--nx-ink)' }}><p>Carregando...</p></main>;
   return (
-    <main className='metas-root' style={{ background: 'var(--bg)', minHeight: '100vh', padding: 24, fontFamily: 'Inter,system-ui,sans-serif', color: 'var(--text)' }}>
+    <main className='metas-root nxm-pad' style={{ background: 'var(--bg)', minHeight: '100vh', padding: 24, fontFamily: 'Inter,system-ui,sans-serif', color: 'var(--text)' }}>
       <style>{'.metas-root{--bg:var(--nx-canvas);--bg2:var(--nx-surface-2);--card:var(--nx-surface);--card2:var(--nx-surface-2);--card3:var(--nx-surface-3);--border:var(--nx-border);--border2:var(--nx-border);--border3:var(--nx-border-strong);--primary:var(--nx-accent);--primary2:var(--nx-accent-2);--text:var(--nx-ink);--muted:var(--nx-ink-2);--label:var(--nx-ink-3);--label2:var(--nx-ink-3);--success:var(--nx-green);--successBg:color-mix(in srgb,var(--nx-green) 12%,var(--nx-surface));--successBorder:color-mix(in srgb,var(--nx-green) 35%,var(--nx-border));--warning:var(--nx-amber);--warningBg:color-mix(in srgb,var(--nx-amber) 12%,var(--nx-surface));--warningBorder:color-mix(in srgb,var(--nx-amber) 35%,var(--nx-border));--danger:var(--nx-red);--dangerBg:color-mix(in srgb,var(--nx-red) 12%,var(--nx-surface));--dangerBorder:color-mix(in srgb,var(--nx-red) 35%,var(--nx-border));--info:#3b82f6;--infoBg:color-mix(in srgb,var(--info) 12%,var(--nx-surface));--infoBorder:color-mix(in srgb,var(--info) 35%,var(--nx-border));--shadow:0 8px 32px var(--nx-shadow-pop);--shadowPrimary:0 4px 16px color-mix(in srgb,var(--nx-accent) 30%,transparent);--primary-ink:#fff} [data-theme=claro] .metas-root{--primary-ink:var(--nx-ink)} .metas-root .metas-card{transition:all .2s;backdrop-filter:blur(4px)} .metas-root .metas-card:hover{border-color:var(--nx-accent)!important} .metas-root .metas-row{transition:all .2s;cursor:pointer} .metas-root .metas-row:hover{background:var(--bg2)!important;border-left:2px solid var(--primary)} .metas-root .metas-input:focus{border-color:var(--primary)!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) 20%,transparent)} .metas-root .metas-btn-p:hover{filter:brightness(1.1)} .metas-root .metas-btn-p:active{transform:scale(.98)} @keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}} @keyframes shrink{from{width:100%}to{width:0%}} @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}'}</style>
       <button type="button" onClick={() => router.push('/')} aria-label="Voltar ao Dashboard" style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 20, padding: '6px 14px', fontSize: 12, color: 'var(--muted)', cursor: 'pointer' }}>Voltar Dashboard</button>
       <div style={{ fontSize: 10, color: 'var(--label2)', letterSpacing: 1.5, marginTop: 12 }}>GESTAO - METAS</div>
@@ -413,7 +413,7 @@ export default function Metas() {
         <div style={{ display: 'flex', alignItems: 'flex-end' }}><button type="button" style={{ ...btnG, height: 40, borderRadius: 10, fontSize: 11 }} onClick={() => setAdvOpen((v) => !v)}>Filtros Avancados</button></div>
       </div>
       {advOpen && <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 14, padding: 14, marginBottom: 16, fontSize: 12, color: 'var(--muted)' }}>Filtros avancados ativos: periodo {periodoF}. Atalhos: / buscar, N nova meta, Esc fechar.</div>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 12, marginBottom: 20 }}>
+      <div className="nxm-g2" style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 12, marginBottom: 20 }}>
         {[
           { icon: Target, label: 'Metas Ativas', value: String(kpis.ativas), delta: `${baseMetas.length} no total`, c: '#22c55e' },
           { icon: TrendingUp, label: 'Atingimento Geral', value: kpis.geral + '%', delta: 'média em andamento', c: '#22c55e' },
@@ -432,7 +432,7 @@ export default function Metas() {
           </div>
         ))}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 16, alignItems: 'start' }}>
+      <div className="nxm-g1" style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 16, alignItems: 'start' }}>
         <section className="metas-card" style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 20, padding: 24, boxShadow: 'var(--shadow)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -482,7 +482,7 @@ export default function Metas() {
             )
           ) : null}
           {viewMode === 'grid' ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 14 }}>
+            <div className="nxm-g1" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 14 }}>
               {filteredMetas.map((m) => (
                 <div key={m.id} className="metas-card" onClick={() => setDetail(m)} style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 16, padding: 16, cursor: 'pointer' }}>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -512,7 +512,7 @@ export default function Metas() {
           </div>
         </aside>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 16 }}>
+      <div className="nxm-g1" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 16 }}>
         <div className="metas-card" style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 20, padding: 20 }}>
           <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 8px' }}>Distribuicao por Equipe</h3>
           {porEquipe.map((e) => (
@@ -535,7 +535,7 @@ export default function Metas() {
           <button type="button" onClick={() => setShowRanking(true)} style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)', fontSize: 11, padding: '8px 12px', cursor: 'pointer', marginTop: 6 }}>Ver Ranking Completo</button>
         </div>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 16 }}>
+      <div className="nxm-g1" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 16 }}>
         <div className="metas-card" style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 20, padding: 20 }}>
           <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 8px' }}>Evolucao Atingimento</h3>
           <div style={{ height: 160 }}>

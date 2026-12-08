@@ -590,7 +590,7 @@ function listaCondicoes(valor?: string) {
 
   return (
     <div
-      className="p-[24px_28px]"
+      className="p-[24px_28px] max-lg:p-[16px_14px]"
       style={{ minHeight: '100%', background: 'var(--nx-surface)', fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}
     >
       <style>{`
@@ -633,6 +633,7 @@ function listaCondicoes(valor?: string) {
         select.nx-input { appearance: none; cursor: pointer; }
         @media (max-width: 1100px) { .nx-kpis { grid-template-columns: repeat(2, 1fr); } .nx-grid { grid-template-columns: 1fr; } }
         @media (max-width: 760px) { .nx-form { grid-template-columns: 1fr; } }
+        @media (max-width: 1023px) { .nx-grid { grid-template-columns: minmax(0, 1fr); } }
       `}</style>
 
       {/* Back pill ← Dashboard */}

@@ -1085,7 +1085,7 @@ export default function EstoquePage() {
       <style>{ESTOQUE_PRINT}</style>
       {/* Sem `display: none` na impresso: este invlucro  ANCESTRAL da folha
           de inventrio, e esconder um ancestral apaga a folha junto. */}
-      <div className="min-h-full bg-[var(--nexus-panel-2)] text-white -mx-6 -mb-6">
+      <div className="min-h-full bg-[var(--nexus-panel-2)] text-white lg:-mx-6 -mb-6">
       <main className="px-5 sm:px-8 pt-2 pb-6 max-w-[1700px] mx-auto">
         <div className="estoque-print-hide grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-5">
           {/* Sem chip de variação: o endpoint não devolve histórico de valor,

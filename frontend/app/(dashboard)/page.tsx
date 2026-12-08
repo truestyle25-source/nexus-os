@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bell, Database, Download, RefreshCw } from 'lucide-react';
+import { Bell, ChevronDown, Database, Download, RefreshCw } from 'lucide-react';
 
 import api, { getToken } from '@/lib/api';
 import { formatBRL, formatDate, formatNumber, formatPct } from '@/lib/format';
@@ -203,6 +203,9 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [abaFinanceiro, setAbaFinanceiro] = useState<AbaFinanceiro>('saldo');
   const [kpisRecolhidos, setKpisRecolhidos] = useState(false);
+  // 08/12 — celular: blocos longos ficam fechados atrás de um botão (no computador nada muda).
+  const [abertoCelular, setAbertoCelular] = useState<Record<string, boolean>>({});
+  const alternarCelular = (chave: string) => setAbertoCelular((a) => ({ ...a, [chave]: !a[chave] }));
   const [fuso, setFuso] = useState('');
 
   // O fuso mostrado no rodapé é o real do navegador (nunca um valor fixo).
@@ -631,7 +634,8 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       )}
 
       {/* ── Indicadores (16 do Layout Mestre, todos com base real) ───────── */}
-      <Panel className="mb-5">
+      <BotaoCelular titulo="Resultado do período" aberto={!!abertoCelular.kpis} onClick={() => alternarCelular('kpis')} />
+      <Panel className={`mb-5 ${abertoCelular.kpis ? '' : 'max-lg:hidden'}`}>
         <SectionTitle
           kicker="Indicadores"
           right={
@@ -669,6 +673,8 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       </Panel>
 
       {/* ── Gráficos: evolução do faturamento e margem × lucro ───────────── */}
+      <BotaoCelular titulo="Gráficos de vendas e lucro" aberto={!!abertoCelular.graficos} onClick={() => alternarCelular('graficos')} />
+      <div className={abertoCelular.graficos ? '' : 'max-lg:hidden'}>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-5">
         <Panel>
           <SectionTitle kicker="Faturamento • Evolução">
@@ -748,8 +754,11 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
         </div>
       </Panel>
 
+      </div>
+
       {/* ── Resumo financeiro em abas ────────────────────────────────────── */}
-      <Panel className="mb-5">
+      <BotaoCelular titulo="Fluxo de caixa" aberto={!!abertoCelular.fluxo} onClick={() => alternarCelular('fluxo')} />
+      <Panel className={`mb-5 ${abertoCelular.fluxo ? '' : 'max-lg:hidden'}`}>
         <SectionTitle
           kicker="Resumo | Financeiro"
           right={
@@ -799,7 +808,8 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       </Panel>
 
       {/* ── Vendas • Estoque • RH ────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-5">
+      <BotaoCelular titulo="Vendas, estoque e RH" aberto={!!abertoCelular.resumo} onClick={() => alternarCelular('resumo')} />
+      <div className={`grid grid-cols-1 md:grid-cols-3 gap-5 mb-5 ${abertoCelular.resumo ? '' : 'max-lg:hidden'}`}>
         <Panel>
           <SectionTitle kicker={tMenu('Vendas')}>{traduzir('dash_resultado_periodo', 'Resultado do período')}</SectionTitle>
           <div className="mt-3 space-y-1.5 text-[12px]">
@@ -930,7 +940,8 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       </Panel>
 
       {/* ── Fluxo entre módulos (estado real de cada etapa carregada) ─────── */}
-      <Panel className="mb-5">
+      {/* No celular: blocos técnicos (fluxo, fontes e rodapé) ficam só no computador. */}
+      <Panel className="mb-5 max-lg:hidden">
         <SectionTitle kicker="Fluxo">PDV ⇄ Estoque ⇄ Financeiro ⇄ Fiscal ⇄ DRE ⇄ IA</SectionTitle>
         <div className="flex flex-wrap gap-2 mt-4">
           {etapasFluxo(t, ind, fluxo, dre).map((etapa, i) => (
@@ -949,7 +960,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       </Panel>
 
       {/* ── Fontes de dados ─────────────────────────────────────────────── */}
-      <Panel className="mb-5">
+      <Panel className="mb-5 max-lg:hidden">
         <SectionTitle
           kicker="Auditoria dos dados"
           right={
@@ -1002,7 +1013,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       </Panel>
 
       {/* ── Rodapé institucional (locale/moeda/fuso reais do navegador) ───── */}
-      <footer className="rounded-[16px] bg-[#1A1A2E] border border-white/[0.06] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+      <footer className="max-lg:hidden rounded-[16px] bg-[#1A1A2E] border border-white/[0.06] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
         <span className="text-[11.5px] text-white/35">
           ⚡ NEXUS OS • Central de comando da empresa • v2.1
         </span>
@@ -1011,6 +1022,21 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
         </span>
       </footer>
     </main>
+  );
+}
+
+/** Botão que abre/fecha um bloco do Dashboard — só aparece no celular/tablet (< 1024px). */
+function BotaoCelular({ titulo, aberto, onClick }: { titulo: string; aberto: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={aberto}
+      className="lg:hidden w-full mb-3 h-12 px-4 rounded-[14px] bg-[#1A1A2E] border border-white/[0.08] text-white text-[14px] font-semibold flex items-center justify-between"
+    >
+      {titulo}
+      <ChevronDown className={`h-4 w-4 text-white/50 transition-transform ${aberto ? 'rotate-180' : ''}`} />
+    </button>
   );
 }
 

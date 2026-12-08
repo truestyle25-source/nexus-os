@@ -165,6 +165,21 @@ export function alterarQuantidade(
   };
 }
 
+/**
+ * Adiciona `unidades` de uma vez (caixa/fardo bipado pelo código da embalagem: 1 caixa = 10 un).
+ * Soma ao que já está no carrinho e respeita o estoque da filial: se não couber a caixa inteira,
+ * nada muda e volta o erro.
+ */
+export function adicionarEmbalagem(itens: ItemCarrinho[], p: ProdutoEntrada, unidades: number): ResultadoCarrinho {
+  if (!(unidades > 0) || !Number.isFinite(unidades)) return { itens, erro: `Quantidade inválida para ${p.nome}.` };
+  const existente = itens.find((i) => i.produtoId === p.id);
+  const base = existente ? { itens, erro: null } : adicionarProduto(itens, p);
+  if (base.erro) return { itens, erro: base.erro };
+  const atual = existente ? existente.quantidade : 0;
+  const r = alterarQuantidade(base.itens, p.id, Math.round((atual + unidades) * 1000) / 1000);
+  return r.erro ? { itens, erro: r.erro } : r;
+}
+
 /** Remove um produto do carrinho pelo id. */
 export function removerProduto(itens: ItemCarrinho[], produtoId: string): ItemCarrinho[] {
   return itens.filter((i) => i.produtoId !== produtoId);
