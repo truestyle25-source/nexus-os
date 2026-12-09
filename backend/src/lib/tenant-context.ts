@@ -33,6 +33,15 @@ export type ContextoTenant = {
   motivo?: string;
   /** Transação interativa aberta pelo wrapper de `lib/prisma.ts` (uso interno). */
   tx?: unknown;
+  /**
+   * Performance (09/12/2026): permissões do usuário da requisição, lidas do banco
+   * UMA vez pelo middleware de autenticação, na mesma consulta que valida o usuário.
+   * É um objeto (e não o Set direto) para que a cópia do contexto feita dentro de
+   * `$transaction` aponte para o mesmo lugar: quando a requisição grava em
+   * `Permissao`, `lib/prisma.ts` zera `permissoes` e as checagens seguintes voltam
+   * a consultar o banco. Nunca passa de uma requisição para outra.
+   */
+  sessao?: { usuarioId: string; permissoes: Set<string> | null };
 };
 
 const armazenamento = new AsyncLocalStorage<ContextoTenant>();
@@ -100,6 +109,35 @@ export function definirTenantDaRequisicao(empresaId: string, usuarioId: string):
   ctx.usuarioId = usuarioId;
   ctx.consumidorId = undefined;
   ctx.motivo = undefined;
+  ctx.sessao = undefined;
+}
+
+/**
+ * Guarda as permissões (`modulo:acao` com permitido = true) do usuário validado,
+ * só para esta requisição. Ver `ContextoTenant.sessao`.
+ */
+export function guardarPermissoesDaRequisicao(usuarioId: string, permissoes: Iterable<string>): void {
+  const ctx = armazenamento.getStore();
+  if (!ctx || ctx.escopo !== 'tenant' || ctx.usuarioId !== usuarioId) return;
+  ctx.sessao = { usuarioId, permissoes: new Set(permissoes) };
+}
+
+/**
+ * Permissões já lidas nesta requisição para `usuarioId`, ou `null` quando não há
+ * (fora de requisição, outro usuário, ou depois de uma gravação em `Permissao`).
+ * `null` = consultar o banco, como antes.
+ */
+export function permissoesDaRequisicao(usuarioId: string): Set<string> | null {
+  const ctx = armazenamento.getStore();
+  const s = ctx?.sessao;
+  if (!ctx || ctx.escopo !== 'tenant' || !s || s.usuarioId !== usuarioId || ctx.usuarioId !== usuarioId) return null;
+  return s.permissoes;
+}
+
+/** Descarta as permissões guardadas (chamado ao gravar em `Permissao`). */
+export function esquecerPermissoesDaRequisicao(): void {
+  const s = armazenamento.getStore()?.sessao;
+  if (s) s.permissoes = null;
 }
 
 /**

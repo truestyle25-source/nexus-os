@@ -56,6 +56,16 @@ const findFirstContado = (...args: unknown[]) => {
   return (findFirstOriginal as any)(...args);
 };
 (prisma.permissao as any).findFirst = findFirstContado;
+// Performance (09/12/2026): o middleware de autenticação passou a ler usuário,
+// revogação e permissões numa ÚNICA consulta ($queryRaw). Ela também conta como
+// "consulta de permissão": continua valendo que identidade inválida não chega
+// ao banco e que o fluxo legítimo sempre lê as permissões do banco.
+const queryRawOriginal = (prisma as any).$queryRaw;
+const queryRawContado = (...args: unknown[]) => {
+  consultasPermissao++;
+  return queryRawOriginal.apply(prisma, args);
+};
+(prisma as any).$queryRaw = queryRawContado;
 
 /** Delta de consultas Prisma desde a chamada anterior (prova de "sem consulta"). */
 function contadorDeConsultas() {
@@ -210,9 +220,11 @@ async function main() {
     console.log('\n4. Segurança');
     // -------------------------------------------------------------------------
     (prisma.permissao as any).findFirst = async () => { throw new Error('falha simulada de banco (teste corr2)'); };
+    (prisma as any).$queryRaw = async () => { throw new Error('falha simulada de banco (teste corr2)'); };
     const dbErro = await app.inject({ method: 'GET', url: '/protegido/leitura', headers: Bearer(tokenDe(dono, empresaAId)) });
     ok('falha na consulta ao banco -> 500 (nunca concede acesso)', dbErro.statusCode === 500, `status=${dbErro.statusCode}`);
     (prisma.permissao as any).findFirst = findFirstContado;
+    (prisma as any).$queryRaw = queryRawContado;
 
     const permissoesDono = await prisma.permissao.findMany({ where: { usuarioId: dono.id } });
     ok('permissões legítimas intactas após toda a rodada (dono segue com exatamente 2)',
@@ -232,6 +244,7 @@ async function main() {
     if (empresaAId) await prisma.empresa.deleteMany({ where: { id: empresaAId } }).catch((e) => console.log('  limpeza empresa A pendente:', String(e?.message ?? e).slice(0, 80)));
     if (empresaBId) await prisma.empresa.deleteMany({ where: { id: empresaBId } }).catch((e) => console.log('  limpeza empresa B pendente:', String(e?.message ?? e).slice(0, 80)));
     (prisma.permissao as any).findFirst = findFirstOriginal;
+    (prisma as any).$queryRaw = queryRawOriginal;
     console.log(`\nRESULTADO: ${passou} ok, ${falhas} falha(s)`);
     if (falhas > 0) process.exitCode = 1;
   }

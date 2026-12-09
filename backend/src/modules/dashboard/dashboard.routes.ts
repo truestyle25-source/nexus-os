@@ -103,7 +103,8 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
         const inicioAmanha = new Date(inicioHoje)
         inicioAmanha.setDate(inicioAmanha.getDate() + 1)
 
-        const faturamentoMes = await prisma.venda.aggregate({
+        // Performance (09/12/2026): as 4 contagens são independentes; rodam em paralelo.
+        const [faturamentoMes, vendasHoje, produtosAtivos, usuariosAtivos] = await Promise.all([prisma.venda.aggregate({
           _sum: {
             total: true
           },
@@ -114,9 +115,8 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
               gte: inicioMes
             }
           }
-        })
-
-        const vendasHoje = await prisma.venda.count({
+        }),
+        prisma.venda.count({
           where: {
             empresaId,
             status: "FINALIZADA",
@@ -125,21 +125,20 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
               lt: inicioAmanha
             }
           }
-        })
-
-        const produtosAtivos = await prisma.produto.count({
+        }),
+        prisma.produto.count({
+          where: {
+            empresaId,
+            status: "ATIVO"
+          }
+        }),
+        prisma.usuario.count({
           where: {
             empresaId,
             status: "ATIVO"
           }
         })
-
-        const usuariosAtivos = await prisma.usuario.count({
-          where: {
-            empresaId,
-            status: "ATIVO"
-          }
-        })
+        ])
 
         return {
           faturamentoMes: Number(faturamentoMes._sum.total ?? 0),

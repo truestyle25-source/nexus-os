@@ -1,6 +1,6 @@
 ﻿import fp from 'fastify-plugin'
 import { prisma } from '../lib/prisma.js'
-import { abrirContextoRequisicao, comoSistema, definirTenantDaRequisicao } from '../lib/tenant-context.js'
+import { abrirContextoRequisicao, comoSistema, definirTenantDaRequisicao, guardarPermissoesDaRequisicao, permissoesDaRequisicao } from '../lib/tenant-context.js'
 import { acessoDaEmpresa, bloqueioLigado, planoDaEmpresa } from '../modules/assinatura/acesso.service.js'
 import { modulosDoPlano, moduloDaRota, NOME_MODULO, requisicaoPermitida } from '../modules/assinatura/planos.js'
 import { regraDeAcesso } from '../modules/parametros/acesso-regras.js'
@@ -15,7 +15,7 @@ import { regraDeAcesso } from '../modules/parametros/acesso-regras.js'
  - O usuário está ativo (status = 'ATIVO')
  - Retorna também a empresaId para validação de contexto (empresa diferente)
  */
-async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs?: unknown } | null | undefined): Promise<{ id: string; empresaId: string; cargo: string | null; doisFatores: boolean; senhaDesde: Date | null } | null> {
+async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs?: unknown; jti?: unknown } | null | undefined): Promise<{ id: string; empresaId: string; cargo: string | null; doisFatores: boolean; senhaDesde: Date | null; revogado: boolean; permissoes: string[] } | null> {
   const rawId = user?.id
 
   // 1. Verificar se o ID existe e é do tipo string
@@ -33,12 +33,28 @@ async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs
   // 3. Verificar se o usuário existe no banco de dados
   // Escopo de sistema: a empresa ainda não é conhecida (é justamente o que
   // estamos validando). A busca é por `id` vindo de um JWT com assinatura válida.
-  const usuarioExistente = await comoSistema('auth:validar-usuario', () =>
-    prisma.usuario.findFirst({
-      where: { id },
-      select: { id: true, status: true, empresaId: true, sessoesValidasDesde: true, cargo: true, doisFatoresAtivoEm: true, senhaAlteradaEm: true, createdAt: true },
-    }),
+  //
+  // Performance (09/12/2026): UMA consulta traz o usuário, se o token (jti) foi
+  // revogado e as permissões concedidas. Antes eram 3 consultas separadas por
+  // requisição (usuário, TokenRevogado, Permissao), cada uma com BEGIN,
+  // set_config e COMMIT: 12 idas ao banco antes de qualquer dado. As regras não
+  // mudaram: mesmas colunas, revogação só vale para tokens ainda não vencidos e
+  // a permissão continua sendo lida do banco a cada requisição (nada vem do JWT).
+  const jti = typeof user?.jti === 'string' && user.jti ? user.jti : null
+  const linhas = await comoSistema('auth:validar-usuario', () =>
+    prisma.$queryRaw<Array<{
+      id: string; status: string; empresaId: string; sessoesValidasDesde: Date | null; cargo: string | null
+      doisFatoresAtivoEm: Date | null; senhaAlteradaEm: Date | null; createdAt: Date | null
+      revogado: boolean; permissoes: string[] | null
+    }>>`SELECT u."id", u."status"::text AS "status", u."empresaId", u."sessoesValidasDesde", u."cargo",
+        u."doisFatoresAtivoEm", u."senhaAlteradaEm", u."createdAt",
+        (${jti}::text IS NOT NULL AND EXISTS (
+          SELECT 1 FROM "TokenRevogado" t WHERE t."jti" = ${jti}::text AND t."expiraEm" > ${new Date()}
+        )) AS "revogado",
+        ARRAY(SELECT p."modulo" || ':' || p."acao" FROM "Permissao" p WHERE p."usuarioId" = u."id" AND p."permitido" = true) AS "permissoes"
+      FROM "Usuario" u WHERE u."id" = ${id} LIMIT 1`,
   )
+  const usuarioExistente = linhas[0]
 
   if (!usuarioExistente) {
     return null
@@ -71,6 +87,8 @@ async function validarUsuarioId(user: { id?: unknown; iat?: unknown; emitidoEmMs
     doisFatores: Boolean(usuarioExistente.doisFatoresAtivoEm),
     // Base da validade da senha (Configurações › Segurança): última troca, ou a criação da conta.
     senhaDesde: usuarioExistente.senhaAlteradaEm ?? usuarioExistente.createdAt ?? null,
+    revogado: Boolean(usuarioExistente.revogado),
+    permissoes: usuarioExistente.permissoes ?? [],
   }
 }
 
@@ -142,6 +160,8 @@ export const registerAuthentication = fp(async (app: any) => {
     // A partir daqui todas as consultas desta requisição rodam no contexto da
     // empresa validada no banco (set_config por transação, ver lib/prisma.ts).
     definirTenantDaRequisicao(usuarioValidado.empresaId, usuarioValidado.id)
+    // Permissões lidas na mesma consulta acima: valem só para esta requisição.
+    guardarPermissoesDaRequisicao(usuarioValidado.id, usuarioValidado.permissoes)
 
     // Toda linha de log desta requisição passa a identificar empresa e usuário (ids, sem dado pessoal).
     request.log = request.log.child({ empresaId: usuarioValidado.empresaId, usuarioId: usuarioValidado.id })
@@ -156,15 +176,9 @@ export const registerAuthentication = fp(async (app: any) => {
     // A consulta só roda quando há `jti` no token (tokens assinados por
     // `signJwt` sempre têm) e é filtrada por `expiraEm`: tokens revogados já
     // vencidos são descartados, então a tabela não cresce para sempre.
-    const jti = request.user?.jti
-    if (jti) {
-      const revogado = await prisma.tokenRevogado.findFirst({
-        where: { jti, expiraEm: { gt: new Date() } },
-        select: { id: true },
-      })
-      if (revogado) {
-        return reply.status(401).send({ message: 'Sessão encerrada. Entre novamente.' })
-      }
+    // Performance (09/12/2026): a checagem veio na mesma consulta que validou o usuário.
+    if (usuarioValidado.revogado) {
+      return reply.status(401).send({ message: 'Sessão encerrada. Entre novamente.' })
     }
 
     // Decisão do dono (03/12/2026): gerente sem login em duas etapas só acessa a ligação dele.
@@ -241,10 +255,13 @@ export function permissaoMiddleware(modulo: string, acao: string) {
     // Checagem no BANCO (Secao 6): a checagem e no banco, nao no JWT. O token do
     // login nao carrega permissoes, e permissoes editadas via
     // PUT /usuarios/:id/permissoes precisam valer no mesmo instante. Ausencia de linha = NEGADO.
-    const permissao = await prisma.permissao.findFirst({
-      where: { usuarioId, modulo, acao, permitido: true },
-      select: { id: true },
-    })
+    const daRequisicao = permissoesDaRequisicao(usuarioId)
+    const permissao = daRequisicao
+      ? daRequisicao.has(`${modulo}:${acao}`)
+      : await prisma.permissao.findFirst({
+          where: { usuarioId, modulo, acao, permitido: true },
+          select: { id: true },
+        })
 
     if (!permissao) {
       return reply.status(403).send({ error: 'Permissão negada' })
@@ -285,14 +302,17 @@ export function permissaoQualquerDas(requisitos: Array<{ modulo: string; acao: s
       return reply.status(401).send({ message: 'Token sem identificação de usuário válida' })
     }
 
-    const concedida = await prisma.permissao.findFirst({
-      where: {
-        usuarioId,
-        permitido: true,
-        OR: requisitos.map((r) => ({ modulo: r.modulo, acao: r.acao })),
-      },
-      select: { id: true },
-    })
+    const daRequisicao = permissoesDaRequisicao(usuarioId)
+    const concedida = daRequisicao
+      ? requisitos.some((r) => daRequisicao.has(`${r.modulo}:${r.acao}`))
+      : await prisma.permissao.findFirst({
+          where: {
+            usuarioId,
+            permitido: true,
+            OR: requisitos.map((r) => ({ modulo: r.modulo, acao: r.acao })),
+          },
+          select: { id: true },
+        })
 
     if (!concedida) {
       return reply.status(403).send({ error: 'Permissão negada' })

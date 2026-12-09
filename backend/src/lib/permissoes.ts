@@ -1,4 +1,5 @@
 import { prisma } from './prisma.js';
+import { permissoesDaRequisicao } from './tenant-context.js';
 import type { Modulo, Acao } from './permissoes-catalogo.js';
 
 // Catálogo puro (MODULOS, ACOES, Modulo, Acao, todasPermissoes) foi movido
@@ -20,6 +21,10 @@ export type { Modulo, Acao } from './permissoes-catalogo.js';
  * a rota inteira com 403 e é usado no preHandler.
  */
 export async function temPermissao(usuarioId: string, modulo: Modulo, acao: Acao): Promise<boolean> {
+  // Performance (09/12/2026): na requisição autenticada, as permissões já vieram do
+  // banco junto com a validação do usuário. Fora disso, consulta como sempre.
+  const daRequisicao = permissoesDaRequisicao(usuarioId);
+  if (daRequisicao) return daRequisicao.has(`${modulo}:${acao}`);
   const p = await prisma.permissao.findFirst({ where: { usuarioId, modulo, acao, permitido: true }, select: { id: true } });
   return Boolean(p);
 }
