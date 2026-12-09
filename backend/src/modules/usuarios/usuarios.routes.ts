@@ -10,7 +10,7 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { MODULOS, ACOES } from '../../lib/permissoes.js';
 import { PERMISSOES_ESPECIAIS, ehPermissaoEspecial, CARGOS, permissoesDoCargo, ROTULO_CARGO } from '../../lib/permissoes-catalogo.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
-import { comoSistema } from '../../lib/tenant-context.js';
+import { comoSistema, esquecerPermissoesDaRequisicao } from '../../lib/tenant-context.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 
 const origemSchema = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO']);
@@ -114,6 +114,7 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
       if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
       const anterior = await prisma.permissao.findMany({ where: { usuarioId: id }, select: { modulo: true, acao: true, permitido: true } });
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        esquecerPermissoesDaRequisicao(); // permissões mudaram: checagens seguintes desta requisição voltam ao banco
         await tx.permissao.deleteMany({ where: { usuarioId: id } });
         for (const p of permissoesDoCargo(cargo)) {
           await tx.permissao.create({ data: { usuarioId: id, modulo: p.modulo, acao: p.acao, permitido: true, origem: 'MANUAL' } });
@@ -260,6 +261,7 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
       const anterior = await prisma.permissao.findMany({ where: { usuarioId: id, OR: filtroEspeciais }, select: { modulo: true, acao: true, permitido: true } });
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         for (const p of permissoes) {
+          esquecerPermissoesDaRequisicao(); // permissões mudaram: checagens seguintes desta requisição voltam ao banco
           await tx.permissao.deleteMany({ where: { usuarioId: id, modulo: p.modulo, acao: p.acao } });
           if (p.permitido) await tx.permissao.create({ data: { usuarioId: id, modulo: p.modulo, acao: p.acao, permitido: true, origem: 'MANUAL' } });
         }
@@ -290,6 +292,7 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
       if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
       const anterior = await prisma.permissao.findMany({ where: { usuarioId: id } });
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        esquecerPermissoesDaRequisicao(); // permissões mudaram: checagens seguintes desta requisição voltam ao banco
         await tx.permissao.deleteMany({ where: { usuarioId: id } });
         for (const p of permissoes) {
           await tx.permissao.create({ data: { usuarioId: id, modulo: p.modulo, acao: p.acao, permitido: p.permitido, origem: 'MANUAL' } });

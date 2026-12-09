@@ -8,6 +8,7 @@
  * e ninguém aplica perfil a si mesmo.
  */
 import type { FastifyInstance } from 'fastify';
+import { esquecerPermissoesDaRequisicao } from '../../lib/tenant-context.js';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
@@ -51,6 +52,7 @@ async function minhasPermissoes(usuarioId: string): Promise<Perm[]> {
 }
 
 async function aplicarPerfil(tx: Prisma.TransactionClient, usuarioId: string, perfilId: string, permissoes: Perm[]) {
+  esquecerPermissoesDaRequisicao(); // permissões mudaram: checagens seguintes desta requisição voltam ao banco
   await tx.permissao.deleteMany({ where: { usuarioId } });
   if (permissoes.length) {
     await tx.permissao.createMany({ data: permissoes.map((p) => ({ usuarioId, modulo: p.modulo, acao: p.acao, permitido: true, origem: 'MANUAL' as const })) });
