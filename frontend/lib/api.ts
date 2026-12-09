@@ -410,38 +410,48 @@ export async function fetchProducts() {
 }
 
 export async function fetchAllProducts(filters: { search?: string } = {}) {
-  const pageSize = 200;
-  const products: Product[] = [];
-  let skip = 0;
-  let total = Number.POSITIVE_INFINITY;
-  let metadata: { total: number; podeVerCusto: boolean; podeEditarCusto: boolean; valorEstoque: number | null; fusoHorario: string; contagens: { total: number; ativos: number; inativos: number; semEstoque: number; estoqueBaixo: number } } = {
-    total: 0,
-    podeVerCusto: false,
-    podeEditarCusto: false,
-    valorEstoque: null,
-    fusoHorario: 'America/Sao_Paulo',
-    contagens: { total: 0, ativos: 0, inativos: 0, semEstoque: 0, estoqueBaixo: 0 },
+  // Performance (09/12/2026): antes eram páginas de 200, uma depois da outra, e o
+  // servidor recalculava contagens e valor do estoque em todas elas (20 mil
+  // produtos = 100 chamadas em fila). Agora: `modo=catalogo` (só os campos da
+  // tela, páginas de 1000, totais só na 1ª página) e as páginas seguintes em
+  // paralelo, 4 por vez. O resultado (lista, ordem e totais) é o mesmo.
+  const pageSize = 1000;
+  const paralelas = 4;
+  const montar = (skip: number) => {
+    const params = new URLSearchParams({ take: String(pageSize), skip: String(skip), modo: 'catalogo' });
+    if (filters.search?.trim()) params.set('search', filters.search.trim());
+    return `/produtos?${params.toString()}`;
   };
 
-  while (skip < total) {
-    const params = new URLSearchParams({ take: String(pageSize), skip: String(skip) });
-    if (filters.search?.trim()) params.set('search', filters.search.trim());
-    const data = await request<any>(`/produtos?${params.toString()}`);
-    if (skip === 0) {
-      metadata = {
-        total: Number(data.total || 0),
-        podeVerCusto: Boolean(data.podeVerCusto),
-        podeEditarCusto: Boolean(data.podeEditarCusto),
-        valorEstoque: data.valorEstoque == null ? null : Number(data.valorEstoque),
-        fusoHorario: data.fusoHorario || 'America/Sao_Paulo',
-        contagens: data.contagens || metadata.contagens,
-      };
+  const primeira = await request<any>(montar(0));
+  const total = Number(primeira.total || 0);
+  const metadata: { total: number; podeVerCusto: boolean; podeEditarCusto: boolean; valorEstoque: number | null; fusoHorario: string; contagens: { total: number; ativos: number; inativos: number; semEstoque: number; estoqueBaixo: number } } = {
+    total,
+    podeVerCusto: Boolean(primeira.podeVerCusto),
+    podeEditarCusto: Boolean(primeira.podeEditarCusto),
+    valorEstoque: primeira.valorEstoque == null ? null : Number(primeira.valorEstoque),
+    fusoHorario: primeira.fusoHorario || 'America/Sao_Paulo',
+    contagens: primeira.contagens || { total: 0, ativos: 0, inativos: 0, semEstoque: 0, estoqueBaixo: 0 },
+  };
+
+  const paginas: any[][] = [primeira.produtos || []];
+  const restantes: number[] = [];
+  for (let skip = paginas[0].length; paginas[0].length > 0 && skip < total; skip += pageSize) restantes.push(skip);
+  for (let i = 0; i < restantes.length; i += paralelas) {
+    const lote = await Promise.all(restantes.slice(i, i + paralelas).map((skip) => request<any>(montar(skip))));
+    for (const data of lote) paginas.push(data.produtos || []);
+  }
+
+  // Um produto criado/apagado durante a leitura pode deslocar as páginas: nunca repete o mesmo id.
+  const vistos = new Set<string>();
+  const products: Product[] = [];
+  for (const pagina of paginas) {
+    for (const bruto of pagina) {
+      const id = String(bruto?.id ?? '');
+      if (id && vistos.has(id)) continue;
+      if (id) vistos.add(id);
+      products.push(mapProduct(bruto));
     }
-    const page = (data.produtos || []).map(mapProduct) as Product[];
-    products.push(...page);
-    total = Number(data.total || 0);
-    if (page.length === 0) break;
-    skip += page.length;
   }
 
   return { products, ...metadata };
