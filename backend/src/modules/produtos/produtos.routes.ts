@@ -40,6 +40,19 @@ async function aplicarVisibilidadeCusto(req: FastifyRequest, produtos: Produto[]
   return autorizado ? produtos : produtos.map(ocultarCusto);
 }
 
+/**
+ * Campos que a tela Produtos usa (frontend/app/(dashboard)/produtos/page.tsx, `mapProduto`).
+ * Custo e margem continuam passando por `aplicarVisibilidadeCusto`.
+ */
+const CAMPOS_CATALOGO = {
+  id: true, empresaId: true, categoriaId: true, nome: true, marca: true, sku: true, codigoBarras: true,
+  custo: true, margem: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true,
+  promocaoLimite: true, unidade: true, estoqueMinimo: true, estoqueMaximo: true, pontoPedido: true, peso: true,
+  ncm: true, descricao: true, status: true, ehKit: true, createdAt: true,
+  categoria: { select: { id: true, nome: true } },
+  estoques: { select: { id: true, filialId: true, quantidade: true, local: true } },
+} satisfies Prisma.ProdutoSelect;
+
 export async function produtosRoutes(app: FastifyInstance): Promise<void> {
   app.get(
     '/produtos',
@@ -58,10 +71,20 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
           estoque: z.enum(['BAIXO', 'SEM_ESTOQUE', 'EXCESSO']).optional(),
           sortBy: z.enum(['nome', 'precoVenda', 'createdAt', 'margem']).default('createdAt'),
           sortOrder: z.enum(['asc', 'desc']).default('desc'),
-          take: z.coerce.number().int().min(1).max(200).default(50),
+          take: z.coerce.number().int().min(1).max(1000).default(50),
           skip: z.coerce.number().int().min(0).default(0),
+          // Performance (09/12/2026): a tela Produtos lê o catálogo em páginas com
+          // `modo=catalogo`. Nesse modo vêm só os campos que a tela usa, páginas de até
+          // 1000 e os totais (contagens, valor do estoque) só na primeira página, que é
+          // a única de onde a tela os lê. Sem `modo`, a resposta é a de sempre.
+          modo: z.enum(['catalogo']).optional(),
         })
         .parse(req.query);
+      if (!query.modo && query.take > 200) {
+        throw new ErroDeNegocio('Máximo de 200 produtos por página.', 400);
+      }
+      const modoCatalogo = query.modo === 'catalogo';
+      const comTotais = !modoCatalogo || query.skip === 0;
       if (query.precoMin !== undefined && query.precoMax !== undefined && query.precoMin > query.precoMax) {
         throw new ErroDeNegocio('Preço mínimo não pode ser maior que o preço máximo.', 400);
       }
@@ -70,7 +93,7 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
       }
       const podeVerCusto = await temPermissao(req.user.id, 'custos', 'visualizar');
       const podeEditarCusto = await temPermissao(req.user.id, 'custos', 'editar');
-      const configuracaoEmpresa = await prisma.empresa.findUnique({ where: { id: req.user.empresaId }, select: { fusoHorario: true } });
+      const configuracaoEmpresa = comTotais ? await prisma.empresa.findUnique({ where: { id: req.user.empresaId }, select: { fusoHorario: true } }) : null;
       if ((query.margemMin !== undefined || query.margemMax !== undefined || query.sortBy === 'margem') && !podeVerCusto) {
         throw new ErroDeNegocio('Sem permissão: custos.visualizar', 403);
       }
@@ -111,16 +134,24 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
         { id: 'asc' },
       ];
       const [produtos, total] = await Promise.all([
-        prisma.produto.findMany({
-          where,
-          include: { categoria: true, fornecedor: true, estoques: true },
-          orderBy,
-          take: query.take,
-          skip: query.skip,
-        }),
+        modoCatalogo
+          ? prisma.produto.findMany({
+              where,
+              select: CAMPOS_CATALOGO,
+              orderBy,
+              take: query.take,
+              skip: query.skip,
+            }) as unknown as Promise<Produto[]>
+          : prisma.produto.findMany({
+              where,
+              include: { categoria: true, fornecedor: true, estoques: true },
+              orderBy,
+              take: query.take,
+              skip: query.skip,
+            }),
         prisma.produto.count({ where }),
       ]);
-      const [contagens] = await prisma.$queryRaw<Array<{ total: number; ativos: number; inativos: number; semEstoque: number; estoqueBaixo: number }>>(Prisma.sql`
+      const [contagens] = !comTotais ? [null] : await prisma.$queryRaw<Array<{ total: number; ativos: number; inativos: number; semEstoque: number; estoqueBaixo: number }>>(Prisma.sql`
         SELECT COUNT(p."id")::int AS total,
           COUNT(*) FILTER (WHERE p."status" = 'ATIVO')::int AS ativos,
           COUNT(*) FILTER (WHERE p."status" = 'INATIVO')::int AS inativos,
@@ -135,7 +166,7 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
         ) e ON e."produtoId" = p."id"
         WHERE p."empresaId" = ${req.user.empresaId} AND p."status" IN ('ATIVO', 'INATIVO')
       `);
-      const valorEstoque = podeVerCusto
+      const valorEstoque = podeVerCusto && comTotais
         ? await prisma.$queryRaw<Array<{ valor: number }>>(Prisma.sql`
             SELECT COALESCE(SUM(e."valorTotal"), 0)::numeric AS valor
             FROM "Estoque" e
@@ -168,8 +199,9 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
         podeVerCusto,
         podeEditarCusto,
         fusoHorario: configuracaoEmpresa?.fusoHorario ?? 'America/Sao_Paulo',
-        valorEstoque: podeVerCusto ? Number(valorEstoque?.[0]?.valor ?? 0) : null,
-        contagens: contagens ?? { total: 0, ativos: 0, inativos: 0, semEstoque: 0, estoqueBaixo: 0 },
+        valorEstoque: podeVerCusto && comTotais ? Number(valorEstoque?.[0]?.valor ?? 0) : null,
+        // Modo catálogo, páginas seguintes: totais não são recalculados (a tela usa os da 1ª página).
+        contagens: !comTotais ? null : contagens ?? { total: 0, ativos: 0, inativos: 0, semEstoque: 0, estoqueBaixo: 0 },
       };
     },
   );
