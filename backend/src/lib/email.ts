@@ -38,12 +38,20 @@ export interface ResultadoEnvio {
 export interface AnexoEmail { nome: string; base64: string }
 
 /** Exportado para outros módulos (ex.: envio do pedido de compra ao fornecedor). */
-export async function enviarEmail(params: { para: string; assunto: string; html: string; texto: string; anexos?: AnexoEmail[]; responderPara?: string }): Promise<ResultadoEnvio> {
+/** Endereço de EMAIL_FROM ("Nome <a@b>" ou "a@b") com outro nome de exibição. */
+export function remetenteComNome(emailFrom: string, nome?: string): string {
+  if (!nome) return emailFrom;
+  const endereco = emailFrom.match(/<([^>]+)>/)?.[1] ?? emailFrom.trim();
+  return `"${nome.replace(/["\r\n<>]/g, '').slice(0, 80)}" <${endereco}>`;
+}
+
+export async function enviarEmail(params: { para: string | string[]; cc?: string[]; nomeRemetente?: string; assunto: string; html?: string; texto?: string; anexos?: AnexoEmail[]; responderPara?: string }): Promise<ResultadoEnvio> {
   const apiKey = process.env.RESEND_API_KEY;
-  const remetente = process.env.EMAIL_FROM || 'NEXUS OS <onboarding@resend.dev>';
+  const remetente = remetenteComNome(process.env.EMAIL_FROM || 'NEXUS OS <onboarding@resend.dev>', params.nomeRemetente);
+  const destinos = Array.isArray(params.para) ? params.para : [params.para];
 
   if (!apiKey) {
-    log.warn({ para: mascararEmail(params.para), evento: 'email_nao_enviado' }, 'RESEND_API_KEY não configurada: e-mail NÃO foi enviado');
+    log.warn({ para: mascararEmail(destinos[0] ?? ''), evento: 'email_nao_enviado' }, 'RESEND_API_KEY não configurada: e-mail NÃO foi enviado');
     return { enviado: false, erro: 'RESEND_API_KEY não configurada' };
   }
 
@@ -56,10 +64,11 @@ export async function enviarEmail(params: { para: string; assunto: string; html:
       },
       body: JSON.stringify({
         from: remetente,
-        to: [params.para],
+        to: destinos,
+        ...(params.cc?.length ? { cc: params.cc } : {}),
         subject: params.assunto,
-        html: params.html,
-        text: params.texto,
+        ...(params.html ? { html: params.html } : {}),
+        ...(params.texto ? { text: params.texto } : {}),
         ...(params.anexos?.length ? { attachments: params.anexos.map((a) => ({ filename: a.nome, content: a.base64 })) } : {}),
         ...(params.responderPara ? { reply_to: params.responderPara } : {}),
       }),
@@ -67,7 +76,7 @@ export async function enviarEmail(params: { para: string; assunto: string; html:
 
     if (!resposta.ok) {
       const corpo = await resposta.text().catch(() => '');
-      log.error({ para: mascararEmail(params.para), status: resposta.status, corpo: corpo.slice(0, 500), evento: 'integracao_falhou', integracao: 'resend' }, 'falha ao enviar e-mail');
+      log.error({ para: mascararEmail(destinos[0] ?? ''), status: resposta.status, corpo: corpo.slice(0, 500), evento: 'integracao_falhou', integracao: 'resend' }, 'falha ao enviar e-mail');
       return { enviado: false, erro: `HTTP ${resposta.status}` };
     }
 
@@ -75,7 +84,7 @@ export async function enviarEmail(params: { para: string; assunto: string; html:
     return { enviado: true, id: corpo.id };
   } catch (err) {
     const mensagem = err instanceof Error ? err.message : String(err);
-    log.error({ para: mascararEmail(params.para), mensagem, evento: 'integracao_falhou', integracao: 'resend' }, 'erro de rede ao enviar e-mail');
+    log.error({ para: mascararEmail(destinos[0] ?? ''), mensagem, evento: 'integracao_falhou', integracao: 'resend' }, 'erro de rede ao enviar e-mail');
     return { enviado: false, erro: mensagem };
   }
 }

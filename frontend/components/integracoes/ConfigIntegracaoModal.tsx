@@ -108,8 +108,11 @@ export default function ConfigIntegracaoModal({ provedor, descricao, icone: Icon
     try { await centralApi.remover(provedor.id); setConfirmarRemocao(false); setValores({}); await carregar(); onAlterado(); } catch (e) { setErro(mensagemDeErroApi(e, 'Não foi possível concluir a operação.')); } finally { setAcao(null); }
   }
 
-  const principais = provedor.campos.filter((c) => !c.avancado);
-  const avancados = provedor.campos.filter((c) => c.avancado);
+  // E-mail da empresa "Pelo NEXUS": servidor, usuário e senha não se aplicam (e somem da tela).
+  const SO_SMTP = ['smtpHost', 'smtpPorta', 'smtpSeguranca', 'usuario', 'senha', 'receber', 'imapHost', 'imapPorta', 'imapSeguranca'];
+  const campoAplicavel = (c: { chave: string }) => !(provedor.id === 'email-conta' && valores.modoEnvio === 'NEXUS' && SO_SMTP.includes(c.chave));
+  const principais = provedor.campos.filter((c) => !c.avancado && campoAplicavel(c));
+  const avancados = provedor.campos.filter((c) => c.avancado && campoAplicavel(c));
 
   const campo = (c: Provedor['campos'][number]) => (
     <label key={c.chave} className="block">
