@@ -9,7 +9,8 @@
 import { prisma } from '../../../lib/prisma.js';
 import { ErroDeNegocio } from '../../../lib/erros.js';
 import { credenciaisInternas, registrarEvento } from './central.service.js';
-import { opcoesImap, opcoesSmtp, validarDestinosEmail } from './adaptadores.js';
+import { envioPeloNexus, opcoesImap, opcoesSmtp, validarDestinosEmail } from './adaptadores.js';
+import { enviarEmail as enviarPeloResend } from '../../../lib/email.js';
 
 const EMAIL = /^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$/;
 const LIMITE_ANEXOS = 10 * 1024 * 1024;
@@ -58,6 +59,7 @@ async function contaEmail(empresaId: string) {
 
 export async function enviarEmail(empresaId: string, usuarioId: string | null, e: EnvioEmail) {
   const { para, cc, assunto, anexos } = validarEnvio(e);
+  if (await enviarPeloNexusSeConfigurado(empresaId)) return enviarPeloNexus(empresaId, usuarioId, e, { para, cc, assunto, anexos });
   const cred = await contaEmail(empresaId);
   const remetente = cred.config.nomeExibicao ? `"${cred.config.nomeExibicao.replace(/["\r\n]/g, '')}" <${cred.config.emailRemetente}>` : cred.config.emailRemetente;
   const { default: nodemailer } = await import('nodemailer');
@@ -77,6 +79,35 @@ export async function enviarEmail(empresaId: string, usuarioId: string | null, e
   }
 }
 
+async function enviarPeloNexusSeConfigurado(empresaId: string) {
+  const cred = await credenciaisInternas(empresaId, 'email-conta');
+  return cred?.status === 'CONECTADO' && envioPeloNexus(cred.config);
+}
+
+/**
+ * Modo "Pelo NEXUS": envio pela API HTTP da Resend (o servidor grátis do Render bloqueia as
+ * portas SMTP). Sai do endereço da plataforma (EMAIL_FROM) com o NOME da empresa, e o
+ * Reply-To é o e-mail da empresa, para as respostas chegarem nela.
+ */
+async function enviarPeloNexus(empresaId: string, usuarioId: string | null, e: EnvioEmail, v: ReturnType<typeof validarEnvio>) {
+  const cred = (await credenciaisInternas(empresaId, 'email-conta'))!;
+  const inicio = Date.now();
+  const r = await enviarPeloResend({
+    para: v.para, cc: v.cc, nomeRemetente: cred.config.nomeExibicao || undefined, assunto: v.assunto, html: e.html, texto: e.texto,
+    responderPara: e.responderPara || cred.config.emailRemetente,
+    anexos: v.anexos.map((a) => ({ nome: a.filename, base64: a.content.toString('base64') })),
+  });
+  const base = { empresaId, para: [...v.para, ...v.cc].join(', ').slice(0, 2000), assunto: v.assunto, anexos: v.anexos.length, origem: e.origem ?? 'CENTRAL', usuarioId };
+  if (r.enviado) {
+    const reg = await prisma.emailEnvio.create({ data: { ...base, status: 'ENVIADO', messageId: r.id?.slice(0, 300) ?? null } });
+    return { id: reg.id, status: 'ENVIADO', messageId: r.id };
+  }
+  const erro = `Envio pelo NEXUS falhou (${(r.erro ?? 'erro').slice(0, 100)}).`;
+  const reg = await prisma.emailEnvio.create({ data: { ...base, status: 'FALHOU', erro } });
+  await registrarEvento({ empresaId, provedor: 'email-conta', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'RESEND', mensagem: erro, duracaoMs: Date.now() - inicio, usuarioId });
+  return { id: reg.id, status: 'FALHOU', erro };
+}
+
 export async function listarEnvios(empresaId: string, limite = 50) {
   return prisma.emailEnvio.findMany({ where: { empresaId }, orderBy: { createdAt: 'desc' }, take: Math.min(limite, 200), select: { id: true, para: true, assunto: true, anexos: true, status: true, erro: true, origem: true, createdAt: true } });
 }
@@ -84,7 +115,7 @@ export async function listarEnvios(empresaId: string, limite = 50) {
 /** Cabeçalhos das mensagens mais recentes da caixa de entrada (somente leitura). */
 export async function caixaDeEntrada(empresaId: string, limite = 20) {
   const cred = await contaEmail(empresaId);
-  if (cred.config.receber !== 'SIM') throw new ErroDeNegocio('O recebimento (IMAP) não está habilitado nesta conta.', 409);
+  if (cred.config.receber !== 'SIM' || envioPeloNexus(cred.config)) throw new ErroDeNegocio('O recebimento (IMAP) não está habilitado nesta conta.', 409);
   const { ImapFlow } = await import('imapflow');
   if (!cred.destinos.imapIp) throw new ErroDeNegocio('Servidor IMAP não configurado.', 409);
   const cliente = new ImapFlow(opcoesImap(cred.config, cred.segredos, cred.destinos.imapIp));

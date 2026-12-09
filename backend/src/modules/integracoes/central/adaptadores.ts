@@ -275,8 +275,17 @@ function erroDeEmail(e: any, etapa: 'SMTP' | 'IMAP'): ResultadoTeste {
   return { ok: false, codigo: 'FALHA_COMUNICACAO', mensagem: `${etapa}: falha de comunicação com o servidor.` };
 }
 
+/** Modo do card E-mail da empresa: sem a opção salva = SMTP (configurações antigas). */
+export const envioPeloNexus = (config: Record<string, string>) => config.modoEnvio === 'NEXUS';
+
 const email: Adaptador = {
   async testar(config, segredos) {
+    if (envioPeloNexus(config)) {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(config.emailRemetente ?? '')) return { ok: false, codigo: 'CONFIGURACAO_INCOMPLETA', mensagem: 'E-mail da empresa inválido.' };
+      if (!process.env.RESEND_API_KEY) return { ok: false, codigo: 'CONFIGURACAO_INCOMPLETA', mensagem: 'O envio pelo NEXUS não está ligado neste servidor (falta RESEND_API_KEY). Use o modo SMTP.' };
+      if (config.receber === 'SIM') return { ok: false, codigo: 'CONFIGURACAO_INCOMPLETA', mensagem: 'Receber e-mails (IMAP) só funciona no modo SMTP. Deixe "Receber e-mails" em Não.' };
+      return { ok: true, codigo: 'OK', mensagem: `Pronto: os e-mails saem pelo NEXUS com o nome ${config.nomeExibicao || 'da empresa'} e as respostas chegam em ${config.emailRemetente}.`, conta: { nome: `${config.emailRemetente} · envio pelo NEXUS` } };
+    }
     if (!segredos.senha) return { ok: false, codigo: 'CONFIGURACAO_INCOMPLETA', mensagem: 'Informe a senha (ou senha de app) da conta.' };
     const destinos = await validarDestinosEmail(config);
     if (destinos.erro) return destinos.erro;
