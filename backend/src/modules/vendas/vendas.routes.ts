@@ -22,6 +22,7 @@ import { dataNoFuso, dataOperacionalDate } from '../../lib/fuso.js';
 import { cartaoDisponivel, mensagemCartaoSemProvedor, mensagemPixProviderIndisponivel, pixDisponivel, verificarCartaoParaVenda, verificarPagamentoPix } from '../payments/pixProvider.js';
 import { expandirKitParaVenda, produtoEhTipoKit } from '../produtos/kit.service.js';
 import { reservadoPeloClube } from '../clube/loja-clube.service.js';
+import { devolverPixDaVenda, situacaoPixDaVenda, type ResultadoDevolucaoPix } from '../payments/pix-devolucao.js';
 import { linhasDaComanda, produtoTaxaServico, totaisDaConta } from '../comandas/comandas.service.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 
@@ -315,6 +316,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           // D2/D3 (SIM-C) — venda da conta de uma mesa/comanda: confere os itens com a conta, cobra a
           // taxa de serviço da conta (se o cliente aceitou) e dá a mesa como paga na mesma transação.
           comandaId: z.string().max(40).optional(),
+          // 10/12 — divisão da conta por item: só estes itens da mesa (a mesa continua aberta
+          // até todos os itens serem pagos). Ausente = a conta inteira (o que falta pagar).
+          comandaItemIds: z.array(z.string().min(1).max(40)).min(1).max(300).optional(),
           cobrarTaxaServico: z.boolean().default(true),
           // Etapa E (roupas): quem atendeu (comissão). Ausente = quem operou o caixa.
           vendedorId: z.string().max(40).optional(),
@@ -357,7 +361,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
 
       // D3 — produto de serviço da taxa (criado fora da transação, uma vez por empresa).
       const produtoTaxaServicoId = data.comandaId ? await produtoTaxaServico(user.empresaId) : null;
-      let comandaDaVenda: { id: string; identificacao: string; taxa: number; pct: number } | null = null;
+      let comandaDaVenda: { id: string; identificacao: string; taxa: number; pct: number; itemIds: string[]; parcial: boolean } | null = null;
 
       if (data.vendedorId) {
         const vendedor = await prisma.usuario.findFirst({ where: { id: data.vendedorId, empresaId: user.empresaId, status: 'ATIVO' }, select: { id: true } });
@@ -715,13 +719,26 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           if (!travaComanda.length) throw NaoEncontrado('Mesa/comanda não encontrada.');
           const comanda = await tx.comanda.findFirst({ where: { id: data.comandaId, empresaId: user.empresaId }, include: { itens: true } });
           if (!comanda) throw NaoEncontrado('Mesa/comanda não encontrada.');
-          if (comanda.status !== 'FECHANDO') throw Conflito(comanda.status === 'PAGA' ? `A conta ${comanda.identificacao} já foi paga.` : `A conta ${comanda.identificacao} não está fechada para pagamento. Feche a conta na tela de Mesas.`);
+          const parcial = Boolean(data.comandaItemIds?.length);
+          if (comanda.status === 'PAGA') throw Conflito(`A conta ${comanda.identificacao} já foi paga.`);
+          if (parcial ? !['ABERTA', 'FECHANDO'].includes(comanda.status) : comanda.status !== 'FECHANDO') {
+            throw Conflito(`A conta ${comanda.identificacao} não está fechada para pagamento. Feche a conta na tela de Mesas.`);
+          }
           if (comanda.filialId !== data.filialId) throw new ErroDeNegocio('Esta mesa/comanda é de outra filial.', 422);
           if (produtoTaxaServicoId && pedidoPorProduto.has(produtoTaxaServicoId)) throw new ErroDeNegocio('A taxa de serviço é calculada pelo sistema; não lance a taxa como item.', 422);
-          const esperado = linhasDaComanda(comanda.itens);
+          // Só o que ainda não foi pago (itens pagos em parte da conta ficam de fora).
+          const naoPagos = comanda.itens.filter((i) => !i.canceladoEm && !i.vendaId);
+          let alvo = naoPagos;
+          if (parcial) {
+            const ids = new Set(data.comandaItemIds);
+            alvo = naoPagos.filter((i) => ids.has(i.id));
+            if (alvo.length !== ids.size) throw Conflito(`Algum item desta parte da conta ${comanda.identificacao} já foi pago, cancelado ou mudou de mesa. Separe os itens de novo na tela de Mesas.`);
+          }
+          if (!alvo.length) throw new ErroDeNegocio(`A conta ${comanda.identificacao} não tem itens a pagar.`, 422);
+          const esperado = linhasDaComanda(alvo);
           const iguais = esperado.size === pedidoPorProduto.size && [...esperado].every(([pid, q]) => Math.abs((pedidoPorProduto.get(pid) ?? -1) - q) < 1e-6);
           if (!iguais) throw new ErroDeNegocio(`Os itens da venda não conferem com a conta ${comanda.identificacao}. Reabra a conta na tela de Mesas para mudar os pedidos.`, 422);
-          const contas = totaisDaConta(comanda.itens, Number(comanda.taxaServicoPct), comanda.pessoas);
+          const contas = totaisDaConta(alvo, Number(comanda.taxaServicoPct), null);
           const taxa = data.cobrarTaxaServico ? contas.taxaServico : 0;
           if (taxa > 0 && produtoTaxaServicoId) {
             const prodTaxa = await tx.produto.findFirst({ where: { id: produtoTaxaServicoId, empresaId: user.empresaId }, select: { id: true, nome: true, unidade: true, custo: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true } });
@@ -730,7 +747,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             subtotal = arred2(subtotal + taxa);
             subtotalBruto = arred2(subtotalBruto + taxa);
           }
-          comandaDaVenda = { id: comanda.id, identificacao: comanda.identificacao, taxa, pct: Number(comanda.taxaServicoPct) };
+          comandaDaVenda = { id: comanda.id, identificacao: comanda.identificacao, taxa, pct: Number(comanda.taxaServicoPct), itemIds: alvo.map((i) => i.id), parcial };
         }
         const total = arred2(subtotal - data.desconto);
         if (total < 0) throw new ErroDeNegocio('Desconto da venda não pode superar o subtotal.', 422);
@@ -786,8 +803,15 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         });
         // D2 — a mesa fica paga por ESTA venda (uma vez só).
         if (comandaDaVenda) {
-          const pagou = await tx.comanda.updateMany({ where: { id: comandaDaVenda.id, empresaId: user.empresaId, status: 'FECHANDO' }, data: { status: 'PAGA', vendaId: venda.id, fechadaEm: agoraUtc } });
-          if (!pagou.count) throw Conflito(`A conta ${comandaDaVenda.identificacao} já foi paga.`);
+          // 10/12 — cada item fica pago por esta venda (uma vez só); a mesa fica PAGA quando
+          // não sobra item a pagar.
+          const itensPagos = await tx.comandaItem.updateMany({ where: { id: { in: comandaDaVenda.itemIds }, empresaId: user.empresaId, comandaId: comandaDaVenda.id, vendaId: null, canceladoEm: null }, data: { vendaId: venda.id, pagoEm: agoraUtc } });
+          if (itensPagos.count !== comandaDaVenda.itemIds.length) throw Conflito(`Parte da conta ${comandaDaVenda.identificacao} já foi paga.`);
+          const faltam = await tx.comandaItem.count({ where: { comandaId: comandaDaVenda.id, empresaId: user.empresaId, vendaId: null, canceladoEm: null } });
+          if (faltam === 0) {
+            const pagou = await tx.comanda.updateMany({ where: { id: comandaDaVenda.id, empresaId: user.empresaId, status: comandaDaVenda.parcial ? { in: ['ABERTA', 'FECHANDO'] } : 'FECHANDO' }, data: { status: 'PAGA', vendaId: venda.id, fechadaEm: agoraUtc } });
+            if (!pagou.count) throw Conflito(`A conta ${comandaDaVenda.identificacao} já foi paga.`);
+          }
         }
         // Plano 4: o pedido do clube fica ligado a esta venda (concluído uma vez só).
         if (pedidoClube) {
@@ -1124,6 +1148,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           motivo: z.string().trim().min(3).max(300).optional(),
           estornarEstoque: z.boolean().default(true),
           estornarFinanceiro: z.boolean().default(true),
+          // 10/12 — PIX que não passou pelo provedor: o gestor confirma que devolveu pelo banco.
+          pixDevolvidoManualmente: z.boolean().default(false),
         })
         .parse(req.body ?? {});
       // Quem entra só por `pdv:editar` (operador de caixa) tem regras mais
@@ -1143,8 +1169,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       const limiteFilialCancel = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
       // REGRAS DO PDV (operador de caixa): venda paga só se cancela com
       // autorização do supervisor (ou se o próprio operador for supervisor de
-      // caixa), no mesmo dia, sem PIX (devolução de PIX ainda não integrada) e
-      // devolvendo o dinheiro pela gaveta aberta.
+      // caixa), no mesmo dia, devolvendo o dinheiro pela gaveta aberta e o PIX
+      // pelo provedor (10/12: devolução de PIX integrada).
       const operadorEhSupervisor = somenteOperadorPdv ? await ehSupervisorDeCaixa(user.id) : false;
       if (somenteOperadorPdv) {
         const motivoMinimo = await parametroNumero(user.empresaId, 'pdv.motivoCancelamentoMinimo', limiteFilialCancel);
@@ -1177,6 +1203,26 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       }
       const notasAutorizadas = notasDaVenda.filter((n) => n.status === 'AUTORIZADO');
 
+      // 10/12 — devolução do PIX ao cliente junto com o cancelamento (estorno financeiro).
+      // O PIX recebido pelo Asaas/Mercado Pago volta pelo próprio provedor. PIX recebido fora
+      // dele (venda antiga) só o gestor resolve: devolve pelo banco e confirma aqui.
+      const situacaoPix = body.estornarFinanceiro ? await situacaoPixDaVenda(user.empresaId, id) : null;
+      const pixADevolver = situacaoPix ? Math.round((situacaoPix.recebido - situacaoPix.devolvido) * 100) / 100 : 0;
+      if (pixADevolver > 0) {
+        if (body.pixDevolvidoManualmente && somenteOperadorPdv) {
+          throw new ErroDeNegocio('Só o gestor pode registrar que o PIX foi devolvido por fora do sistema.', 403);
+        }
+        if (!body.pixDevolvidoManualmente && situacaoPix!.semProvedor > 0) {
+          throw new ErroDeNegocio(
+            somenteOperadorPdv
+              ? 'Esta venda tem PIX recebido fora do Asaas/Mercado Pago, que o sistema não consegue devolver. Procure o gestor.'
+              : `R$ ${situacaoPix!.semProvedor.toFixed(2)} do PIX desta venda não passou pelo Asaas/Mercado Pago. Devolva pelo app do banco e marque "PIX devolvido por fora" para cancelar.`,
+            422,
+          );
+        }
+      }
+      let devolucaoPix: ResultadoDevolucaoPix | null = null;
+
       class ValidacaoConcluida extends Error {}
       const cancelarNaTransacao = async (tx: Prisma.TransactionClient) => {
         const bloqueios = await tx.$queryRaw<Array<{ id: string }>>`
@@ -1207,9 +1253,6 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           if (diaVenda !== dataNoFuso(agoraUtc, filialDaVenda?.fusoHorario)) {
             throw new ErroDeNegocio('No PDV só é possível cancelar vendas do dia. Para vendas antigas, use a aba Vendas (gestor).', 422);
           }
-          if (venda.pagamentos.some((p) => p.forma === 'PIX') || venda.formaPagamento === 'PIX') {
-            throw new ErroDeNegocio('Venda com PIX não pode ser cancelada no PDV: a devolução do PIX ainda não está integrada. Procure o gestor.', 422);
-          }
           if (autorizacaoCancel) await consumirAutorizacao(tx, autorizacaoCancel);
         }
 
@@ -1220,6 +1263,14 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // valorTotalComprado/frequencia/ticketMedio. Como tudo roda numa
         // transação, se algo falhar depois o rollback desfaz esta escrita.
         const vendaJaCancelada = await tx.venda.update({ where: { id }, data: { status: 'CANCELADA' } });
+
+        // 10/12 — itens de mesa pagos por esta venda voltam a ficar "a pagar", e a mesa que tinha
+        // ficado paga volta para o caixa (o cliente ainda deve esses itens).
+        const itensDaMesa = await tx.comandaItem.findMany({ where: { empresaId: user.empresaId, vendaId: id }, select: { comandaId: true } });
+        if (itensDaMesa.length) {
+          await tx.comandaItem.updateMany({ where: { empresaId: user.empresaId, vendaId: id }, data: { vendaId: null, pagoEm: null } });
+          await tx.comanda.updateMany({ where: { empresaId: user.empresaId, id: { in: [...new Set(itensDaMesa.map((i) => i.comandaId))] }, status: 'PAGA' }, data: { status: 'FECHANDO', vendaId: null, fechadaEm: null } });
+        }
 
         // Estorna EXATAMENTE o que a venda baixou (movimentações VENDA com documento = venda):
         // produto sem controle de estoque não teve baixa e não ganha estoque; componentes de
@@ -1317,13 +1368,15 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         return vendaJaCancelada;
       };
 
-      if (notasAutorizadas.length) {
+      if (notasAutorizadas.length || pixADevolver > 0) {
         try {
           await prisma.$transaction(async (tx) => { await cancelarNaTransacao(tx); throw new ValidacaoConcluida(); });
         } catch (e) {
           if (!(e instanceof ValidacaoConcluida)) throw e;
         }
         estornoDinheiro = { valor: 0, caixaId: null };
+      }
+      if (notasAutorizadas.length) {
         const justificativa = `Venda cancelada: ${motivoCancelamento}`.slice(0, 255);
         for (const nota of notasAutorizadas) {
           try {
@@ -1335,15 +1388,21 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           }
         }
       }
+      if (pixADevolver > 0) {
+        devolucaoPix = await devolverPixDaVenda({
+          empresaId: user.empresaId, vendaId: id, valor: pixADevolver, chaveBase: `cancel:${id}`, usuarioId: user.id,
+          motivo: motivoCancelamento, autorizadoPorId: autorizacaoCancel?.supervisorId ?? null, manual: body.pixDevolvidoManualmente,
+        });
+      }
       const vendaCancelada = await prisma.$transaction(cancelarNaTransacao);
 
       await registrarAuditoria({
         usuarioId: user.id, empresaId: user.empresaId, acao: 'EDITAR', entidade: 'Venda', entidadeId: id,
         valorNovo: vendaCancelada, origem: 'MANUAL', ip: req.ip,
-        contexto: `Cancelamento transacional (${motivoCancelamento}).${notasAutorizadas.length ? ` Nota fiscal cancelada junto (${notasAutorizadas.map((n) => n.modelo).join(', ')}).` : ''} Estorno de estoque: ${body.estornarEstoque ? 'sim' : 'não'}; estorno financeiro (financeiro, indicadores, metas, cliente e caixa): ${body.estornarFinanceiro ? 'sim' : 'não'}.${supervisorCancelValido ? ` Autorizado no balcão pelo supervisor ${autorizacaoCancel?.supervisorNome} (${autorizacaoCancel?.supervisorId}).` : ''}`,
+        contexto: `Cancelamento transacional (${motivoCancelamento}).${notasAutorizadas.length ? ` Nota fiscal cancelada junto (${notasAutorizadas.map((n) => n.modelo).join(', ')}).` : ''} ${devolucaoPix ? ` PIX devolvido ao cliente: R$ ${devolucaoPix.valor.toFixed(2)} (${devolucaoPix.modo === 'MANUAL' ? 'por fora, confirmado pelo gestor' : 'pelo provedor'}).` : ''} Estorno de estoque: ${body.estornarEstoque ? 'sim' : 'não'}; estorno financeiro (financeiro, indicadores, metas, cliente e caixa): ${body.estornarFinanceiro ? 'sim' : 'não'}.${supervisorCancelValido ? ` Autorizado no balcão pelo supervisor ${autorizacaoCancel?.supervisorNome} (${autorizacaoCancel?.supervisorId}).` : ''}`,
       });
       // Dados extras para o comprovante de cancelamento impresso no PDV.
-      return { ...vendaCancelada, estorno: { dinheiro: estornoDinheiro.valor, caixaId: estornoDinheiro.caixaId }, autorizadoPor: autorizacaoCancel ? { id: autorizacaoCancel.supervisorId, nome: autorizacaoCancel.supervisorNome } : null, motivo: motivoCancelamento };
+      return { ...vendaCancelada, estorno: { dinheiro: estornoDinheiro.valor, caixaId: estornoDinheiro.caixaId, pix: devolucaoPix ? { valor: devolucaoPix.valor, modo: devolucaoPix.modo, emProcessamento: devolucaoPix.partes.some((p) => p.status === 'EM_PROCESSAMENTO') } : null }, autorizadoPor: autorizacaoCancel ? { id: autorizacaoCancel.supervisorId, nome: autorizacaoCancel.supervisorNome } : null, motivo: motivoCancelamento };
     },
   );
 

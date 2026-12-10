@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { criarEstoqueParaProduto, aplicarMovimento } from '../estoque/estoque.service.js';
+import { situacaoPixDaVenda } from '../payments/pix-devolucao.js';
 
 type Tx = Prisma.TransactionClient;
 const DIA = 86_400_000;
@@ -148,52 +149,135 @@ async function novoCodigoVale(tx: Tx, empresaId: string) {
   throw new ErroDeNegocio('Não consegui gerar o código do vale. Tente de novo.', 500);
 }
 
-/**
- * Cliente devolve peças de uma venda: volta ao estoque (DEVOLUCAO) e gera vale-troca com
- * o valor pago por elas (o desconto da linha e o geral entram proporcionalmente).
- */
-export async function devolverItens(p: {
+export type DestinoDevolucao = 'VALE_TROCA' | 'DINHEIRO' | 'PIX';
+
+export interface PedidoDevolucao {
   empresaId: string; usuarioId: string; vendaId: string; itens: Array<{ produtoId: string; quantidade: number }>; motivo: string; validadeDias?: number;
-}) {
-  return prisma.$transaction(async (tx) => {
-    // D4 (SIM-C) — trava a linha da venda: duas trocas simultâneas (ou troca e cancelamento)
-    // passam uma de cada vez, e a segunda já enxerga o que a primeira devolveu.
-    const trava = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Venda" WHERE "id" = ${p.vendaId} AND "empresaId" = ${p.empresaId} FOR UPDATE`;
-    if (!trava.length) throw NaoEncontrado('Venda não encontrada.');
-    const venda = await tx.venda.findFirst({ where: { id: p.vendaId, empresaId: p.empresaId }, include: { itens: true } });
-    if (!venda) throw NaoEncontrado('Venda não encontrada.');
-    if (venda.status !== 'FINALIZADA') throw Conflito('Só dá para trocar itens de uma venda finalizada.');
-    const anteriores = await tx.devolucaoVenda.findMany({ where: { empresaId: p.empresaId, vendaId: venda.id }, select: { itens: true } });
-    const jaDevolvido = new Map<string, number>();
-    for (const d of anteriores) for (const i of d.itens as Array<{ produtoId: string; quantidade: number }>) jaDevolvido.set(i.produtoId, (jaDevolvido.get(i.produtoId) ?? 0) + Number(i.quantidade));
-    const subtotalVenda = venda.itens.reduce((s, i) => s + Number(i.total), 0);
-    const fatorGeral = subtotalVenda > 0 ? Number(venda.total) / subtotalVenda : 1;
-    const linhas: Array<{ produtoId: string; nome: string; quantidade: number; valor: number }> = [];
-    const nomes = new Map((await tx.produto.findMany({ where: { empresaId: p.empresaId, id: { in: p.itens.map((i) => i.produtoId) } }, select: { id: true, nome: true } })).map((x) => [x.id, x.nome]));
-    for (const pedido of p.itens) {
-      const itensDoProduto = venda.itens.filter((i) => i.produtoId === pedido.produtoId);
-      const vendida = itensDoProduto.reduce((s, i) => s + Number(i.quantidade), 0);
-      if (!vendida) throw new ErroDeNegocio('Este produto não está nesta venda.', 422);
-      const pode = vendida - (jaDevolvido.get(pedido.produtoId) ?? 0);
-      if (!(pedido.quantidade > 0) || pedido.quantidade > pode + 1e-9) throw new ErroDeNegocio(`${nomes.get(pedido.produtoId) ?? 'Produto'}: dá para devolver no máximo ${pode}.`, 422);
-      const totalLinha = itensDoProduto.reduce((s, i) => s + Number(i.total), 0);
-      const valor = arred2((totalLinha / vendida) * pedido.quantidade * fatorGeral);
-      linhas.push({ produtoId: pedido.produtoId, nome: nomes.get(pedido.produtoId) ?? '', quantidade: pedido.quantidade, valor });
-      await aplicarMovimento(tx, {
-        empresaId: p.empresaId, filialId: venda.filialId, produtoId: pedido.produtoId, usuarioId: p.usuarioId, tipo: 'DEVOLUCAO', quantidade: pedido.quantidade,
-        motivo: `Troca/devolução da venda ${venda.id.slice(-8)}: ${p.motivo}`.slice(0, 300), documento: venda.id, origem: 'MANUAL',
-      });
-    }
-    const valor = arred2(linhas.reduce((s, l) => s + l.valor, 0));
-    const vale = await tx.valeTroca.create({
+  /** 10/12: como o cliente recebe o valor. Padrão: vale-troca (como antes). */
+  destino?: DestinoDevolucao;
+  /** Supervisor que autorizou a saída de dinheiro/PIX (quando o operador não é gestor). */
+  autorizadoPorId?: string | null;
+  /** PIX: a chave da devolução já feita no provedor (ver pix-devolucao.ts). */
+  chavePix?: string;
+  /** Chamado dentro da transação, antes de concluir (ex.: gastar a autorização do supervisor). */
+  aoConcluir?: (tx: Tx) => Promise<void>;
+}
+
+/** Erro de propósito para desfazer a simulação (a transação roda inteira e volta atrás). */
+class SimulacaoDevolucao extends Error {
+  constructor(public resultado: { valor: number; anteriores: number }) { super('simulação'); }
+}
+
+/**
+ * Núcleo da devolução, dentro de uma transação: volta ao estoque (DEVOLUCAO) e entrega o
+ * valor pago pelas peças (descontos proporcionais) pelo destino escolhido:
+ *  - VALE_TROCA: gera o vale (como sempre foi);
+ *  - DINHEIRO: sai da gaveta aberta de quem devolve, como ESTORNO (com saldo suficiente);
+ *  - PIX: o PIX já foi devolvido pelo provedor antes (fora da transação); aqui só registra.
+ * DINHEIRO e PIX também lançam a devolução no financeiro (despesa "devolucoes").
+ */
+async function devolverNaTransacao(tx: Tx, p: PedidoDevolucao, simular: boolean) {
+  const destino = p.destino ?? 'VALE_TROCA';
+  // D4 (SIM-C) — trava a linha da venda: duas trocas simultâneas (ou troca e cancelamento)
+  // passam uma de cada vez, e a segunda já enxerga o que a primeira devolveu.
+  const trava = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Venda" WHERE "id" = ${p.vendaId} AND "empresaId" = ${p.empresaId} FOR UPDATE`;
+  if (!trava.length) throw NaoEncontrado('Venda não encontrada.');
+  const venda = await tx.venda.findFirst({ where: { id: p.vendaId, empresaId: p.empresaId }, include: { itens: true } });
+  if (!venda) throw NaoEncontrado('Venda não encontrada.');
+  if (venda.status !== 'FINALIZADA') throw Conflito('Só dá para trocar itens de uma venda finalizada.');
+  const anteriores = await tx.devolucaoVenda.findMany({ where: { empresaId: p.empresaId, vendaId: venda.id }, select: { itens: true } });
+  const jaDevolvido = new Map<string, number>();
+  for (const d of anteriores) for (const i of d.itens as Array<{ produtoId: string; quantidade: number }>) jaDevolvido.set(i.produtoId, (jaDevolvido.get(i.produtoId) ?? 0) + Number(i.quantidade));
+  const subtotalVenda = venda.itens.reduce((s, i) => s + Number(i.total), 0);
+  const fatorGeral = subtotalVenda > 0 ? Number(venda.total) / subtotalVenda : 1;
+  const linhas: Array<{ produtoId: string; nome: string; quantidade: number; valor: number }> = [];
+  const nomes = new Map((await tx.produto.findMany({ where: { empresaId: p.empresaId, id: { in: p.itens.map((i) => i.produtoId) } }, select: { id: true, nome: true } })).map((x) => [x.id, x.nome]));
+  for (const pedido of p.itens) {
+    const itensDoProduto = venda.itens.filter((i) => i.produtoId === pedido.produtoId);
+    const vendida = itensDoProduto.reduce((s, i) => s + Number(i.quantidade), 0);
+    if (!vendida) throw new ErroDeNegocio('Este produto não está nesta venda.', 422);
+    const pode = vendida - (jaDevolvido.get(pedido.produtoId) ?? 0);
+    if (!(pedido.quantidade > 0) || pedido.quantidade > pode + 1e-9) throw new ErroDeNegocio(`${nomes.get(pedido.produtoId) ?? 'Produto'}: dá para devolver no máximo ${pode}.`, 422);
+    const totalLinha = itensDoProduto.reduce((s, i) => s + Number(i.total), 0);
+    const valor = arred2((totalLinha / vendida) * pedido.quantidade * fatorGeral);
+    linhas.push({ produtoId: pedido.produtoId, nome: nomes.get(pedido.produtoId) ?? '', quantidade: pedido.quantidade, valor });
+    await aplicarMovimento(tx, {
+      empresaId: p.empresaId, filialId: venda.filialId, produtoId: pedido.produtoId, usuarioId: p.usuarioId, tipo: 'DEVOLUCAO', quantidade: pedido.quantidade,
+      motivo: `Troca/devolução da venda ${venda.id.slice(-8)}: ${p.motivo}`.slice(0, 300), documento: venda.id, origem: 'MANUAL',
+    });
+  }
+  const valor = arred2(linhas.reduce((s, l) => s + l.valor, 0));
+  if (!(valor > 0)) throw new ErroDeNegocio('Estes itens não têm valor a devolver.', 422);
+
+  let vale: { id: string; codigo: string; saldo: unknown; validade: Date | null } | null = null;
+  let caixaId: string | null = null;
+  if (destino === 'VALE_TROCA') {
+    vale = await tx.valeTroca.create({
       data: {
         empresaId: p.empresaId, codigo: await novoCodigoVale(tx, p.empresaId), clienteId: venda.clienteId, valorOriginal: valor, saldo: valor,
         validade: p.validadeDias ? new Date(Date.now() + p.validadeDias * DIA) : null, vendaOrigemId: venda.id, criadoPorId: p.usuarioId,
       },
     });
-    const dev = await tx.devolucaoVenda.create({ data: { empresaId: p.empresaId, vendaId: venda.id, itens: linhas as any, valor, motivo: p.motivo.slice(0, 200), destino: 'VALE_TROCA', valeTrocaId: vale.id, usuarioId: p.usuarioId } });
-    return { devolucaoId: dev.id, valor, vale: { codigo: vale.codigo, saldo: Number(vale.saldo), validade: vale.validade }, itens: linhas };
+  } else if (destino === 'DINHEIRO') {
+    const caixa = await tx.caixa.findFirst({ where: { empresaId: p.empresaId, usuarioId: p.usuarioId, status: 'ABERTO' }, select: { id: true, saldo: true } });
+    if (!caixa) throw new ErroDeNegocio('Abra o seu caixa para devolver o dinheiro ao cliente.', 422);
+    // Trava a gaveta e confere o saldo na hora da saída (dois estornos ao mesmo tempo não passam do que há).
+    const saiu = await tx.caixa.updateMany({ where: { id: caixa.id, status: 'ABERTO', saldo: { gte: valor } }, data: { saldo: { decrement: valor } } });
+    if (!saiu.count) throw new ErroDeNegocio(`Não há dinheiro suficiente na gaveta para devolver R$ ${valor.toFixed(2)}.`, 422);
+    await tx.movimentacaoCaixa.create({ data: { caixaId: caixa.id, vendaId: venda.id, tipo: 'ESTORNO', valor, motivo: `Devolução de itens: ${p.motivo}`.slice(0, 255), usuarioId: p.usuarioId, origem: 'AUTOMATICO', autorizadoPorId: p.autorizadoPorId ?? null } });
+    caixaId = caixa.id;
+  } else if (!simular) {
+    // PIX: a devolução já foi aceita pelo provedor com esta chave e este valor.
+    if (!p.chavePix) throw new ErroDeNegocio('Devolução de PIX sem confirmação do provedor.', 422);
+    const feitas = await tx.pixDevolucao.findMany({ where: { empresaId: p.empresaId, vendaId: venda.id, chave: { startsWith: `${p.empresaId}:${p.chavePix}:` }, status: { in: ['CONCLUIDA', 'EM_PROCESSAMENTO'] } }, select: { valor: true } });
+    const devolvido = arred2(feitas.reduce((s, f) => s + Number(f.valor), 0));
+    if (Math.abs(devolvido - valor) > 0.005) throw Conflito('A venda mudou enquanto o PIX era devolvido. Confira as devoluções da venda antes de tentar de novo.');
+  }
+
+  if (simular) throw new SimulacaoDevolucao({ valor, anteriores: anteriores.length });
+
+  const dev = await tx.devolucaoVenda.create({
+    data: {
+      empresaId: p.empresaId, vendaId: venda.id, itens: linhas as any, valor, motivo: p.motivo.slice(0, 200), destino, valeTrocaId: vale?.id ?? null,
+      usuarioId: p.usuarioId, caixaId, autorizadoPorId: p.autorizadoPorId ?? null,
+    },
   });
+  if (destino !== 'VALE_TROCA') {
+    await tx.financeiro.create({
+      data: {
+        empresaId: p.empresaId, filialId: venda.filialId, tipo: 'DESPESA', categoria: 'devolucoes', descricao: `Devolução da venda ${venda.id} (${destino === 'PIX' ? 'PIX' : 'dinheiro'}): ${p.motivo}`.slice(0, 255),
+        valor, status: 'PAGO', vendaId: venda.id, origem: 'MANUAL', pagoEm: new Date(),
+      },
+    });
+  }
+  if (p.aoConcluir) await p.aoConcluir(tx);
+  if (destino === 'PIX' && p.chavePix) {
+    await tx.pixDevolucao.updateMany({ where: { empresaId: p.empresaId, chave: { startsWith: `${p.empresaId}:${p.chavePix}:` }, status: { not: 'FALHOU' } }, data: { devolucaoVendaId: dev.id } });
+  }
+  return {
+    devolucaoId: dev.id, valor, destino, itens: linhas,
+    vale: vale ? { codigo: vale.codigo, saldo: Number(vale.saldo), validade: vale.validade } : null,
+    estorno: destino === 'DINHEIRO' ? { dinheiro: valor, caixaId } : null,
+  };
+}
+
+/** Roda a devolução inteira e desfaz tudo: devolve o valor exato e quantas devoluções a venda já tinha. */
+export async function simularDevolucao(p: PedidoDevolucao): Promise<{ valor: number; anteriores: number }> {
+  try {
+    await prisma.$transaction((tx) => devolverNaTransacao(tx, p, true));
+  } catch (e) {
+    if (e instanceof SimulacaoDevolucao) return e.resultado;
+    throw e;
+  }
+  throw new Error('simulação da devolução não concluiu');
+}
+
+/**
+ * Cliente devolve peças de uma venda: volta ao estoque (DEVOLUCAO) e recebe o valor pago por
+ * elas em vale-troca, dinheiro (gaveta) ou PIX (já devolvido pelo provedor; ver a rota).
+ */
+export async function devolverItens(p: PedidoDevolucao) {
+  return prisma.$transaction((tx) => devolverNaTransacao(tx, p, false));
 }
 
 /** O que ainda dá para devolver de uma venda (para a tela de troca). */
@@ -209,8 +293,11 @@ export async function itensDevolviveis(empresaId: string, vendaId: string) {
     porProduto.set(i.produtoId, { quantidade: a.quantidade + Number(i.quantidade), total: a.total + Number(i.total) });
   }
   const nomes = new Map((await prisma.produto.findMany({ where: { empresaId, id: { in: [...porProduto.keys()] } }, select: { id: true, nome: true } })).map((x) => [x.id, x.nome]));
+  const pix = await situacaoPixDaVenda(empresaId, vendaId);
   return {
     id: venda.id, status: venda.status, data: venda.createdAt, total: Number(venda.total), cliente: venda.cliente?.nome ?? null,
+    // 10/12: quanto ainda dá para devolver em PIX pelo provedor (destino PIX).
+    pix: { recebido: pix.recebido, devolvido: pix.devolvido, devolvivel: pix.devolvivelAutomatico, semProvedor: pix.semProvedor },
     itens: [...porProduto.entries()].map(([produtoId, v]) => ({
       produtoId, nome: nomes.get(produtoId) ?? 'Produto', vendida: v.quantidade, precoMedio: v.quantidade ? arred2(v.total / v.quantidade) : 0,
       jaDevolvida: ja.get(produtoId) ?? 0, podeDevolver: Math.max(0, v.quantidade - (ja.get(produtoId) ?? 0)),

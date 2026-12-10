@@ -35,7 +35,7 @@ export async function comandasRoutes(app: FastifyInstance) {
     const q = z.object({ filialId: z.string().optional(), status: z.enum(['ABERTA', 'FECHANDO', 'PAGA', 'CANCELADA', 'ATIVAS']).default('ATIVAS') }).parse(req.query);
     const comandas = await prisma.comanda.findMany({
       where: { empresaId: req.user.empresaId, ...((f) => (f ? { filialId: f } : {}))(filtroDeFilial(await limite(req), q.filialId)), status: q.status === 'ATIVAS' ? { in: ['ABERTA', 'FECHANDO'] } : q.status },
-      include: { itens: { select: { quantidade: true, precoUnit: true, canceladoEm: true, statusCozinha: true } } },
+      include: { itens: { select: { quantidade: true, precoUnit: true, canceladoEm: true, statusCozinha: true, vendaId: true } } },
       orderBy: [{ tipo: 'asc' }, { abertaEm: 'asc' }], take: 300,
     });
     return comandas.map(({ itens, ...c }) => ({
@@ -95,9 +95,11 @@ export async function comandasRoutes(app: FastifyInstance) {
   });
 
   app.post('/comandas/:id/fechar', lancar, async (req: any) => {
+    // 10/12 — `itens` = dividir a conta por item (só estes itens/quantidades vão ao caixa).
+    const d = z.object({ itens: z.array(z.object({ itemId: z.string().min(1).max(40), quantidade: z.number().positive().max(999).optional() })).max(300).optional() }).parse(req.body ?? {});
     const cid = id.parse(req.params).id;
     await naFilial(req, cid);
-    return fecharParaCaixa(req.user.empresaId, cid);
+    return fecharParaCaixa(req.user.empresaId, cid, d.itens);
   });
   app.post('/comandas/:id/reabrir', lancar, async (req: any) => {
     const cid = id.parse(req.params).id;

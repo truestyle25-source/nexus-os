@@ -4,8 +4,11 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { filialDoUsuario, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
-import { NaoEncontrado } from '../../lib/erros.js';
-import { comissaoDoPeriodo, consultarVale, devolverItens, gerarGrade, itensDevolviveis, matrizDaGrade } from './roupas.service.js';
+import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
+import { temPermissao } from '../../lib/permissoes.js';
+import { consumirAutorizacao, ehSupervisorDeCaixa, lerAutorizacaoSupervisor, supervisorAindaPode } from '../pdv/autorizacao-supervisor.js';
+import { devolverPixDaVenda } from '../payments/pix-devolucao.js';
+import { comissaoDoPeriodo, consultarVale, devolverItens, gerarGrade, itensDevolviveis, matrizDaGrade, simularDevolucao, type PedidoDevolucao } from './roupas.service.js';
 
 export async function roupasRoutes(app: FastifyInstance) {
   const id = z.object({ id: z.string().min(1) });
@@ -43,11 +46,37 @@ export async function roupasRoutes(app: FastifyInstance) {
     const d = z.object({
       itens: z.array(z.object({ produtoId: z.string().min(1), quantidade: z.number().positive().max(10_000) })).min(1).max(100),
       motivo: z.string().trim().min(3).max(200), validadeDias: z.number().int().min(1).max(730).optional(),
+      // 10/12: vale-troca (padrão), dinheiro da gaveta ou PIX devolvido pelo provedor.
+      destino: z.enum(['VALE_TROCA', 'DINHEIRO', 'PIX']).default('VALE_TROCA'),
     }).parse(req.body);
     const vendaId = id.parse(req.params).id;
     await vendaNaFilial(req, vendaId);
-    const r = await devolverItens({ empresaId: req.user.empresaId, usuarioId: req.user.id, vendaId, ...d });
-    await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'CRIAR', entidade: 'DevolucaoVenda', entidadeId: r.devolucaoId, valorNovo: { vendaId, valor: r.valor, vale: r.vale.codigo }, origem: 'MANUAL', ip: req.ip, contexto: d.motivo });
+    const empresaId = req.user.empresaId;
+
+    // Dinheiro ou PIX saindo da loja: o gestor (vendas:editar) faz direto; o operador do caixa
+    // precisa da autorização do supervisor no balcão (a mesma do cancelamento) ou ser supervisor.
+    let autorizacao: ReturnType<typeof lerAutorizacaoSupervisor> = null;
+    if (d.destino !== 'VALE_TROCA' && !(await temPermissao(req.user.id, 'vendas', 'editar'))) {
+      autorizacao = lerAutorizacaoSupervisor(app, req, 'CANCELAMENTO');
+      if (autorizacao) await supervisorAindaPode(prisma, autorizacao);
+      else if (!(await ehSupervisorDeCaixa(req.user.id))) throw new ErroDeNegocio('Devolver em dinheiro ou PIX exige autorização do supervisor.', 403);
+    }
+    const pedido: PedidoDevolucao = { empresaId, usuarioId: req.user.id, vendaId, ...d, autorizadoPorId: autorizacao?.supervisorId ?? null,
+      aoConcluir: autorizacao ? (tx) => consumirAutorizacao(tx, autorizacao!) : undefined };
+
+    let r;
+    if (d.destino === 'PIX') {
+      // O PIX volta pelo provedor FORA da transação: (1) simula tudo para saber o valor exato,
+      // (2) devolve no provedor com uma chave desta devolução, (3) registra de verdade.
+      const sim = await simularDevolucao(pedido);
+      const chavePix = `dev:${vendaId}:${sim.anteriores + 1}:${Math.round(sim.valor * 100)}`;
+      await devolverPixDaVenda({ empresaId, vendaId, valor: sim.valor, chaveBase: chavePix, usuarioId: req.user.id, motivo: d.motivo, autorizadoPorId: pedido.autorizadoPorId });
+      r = await devolverItens({ ...pedido, chavePix });
+    } else {
+      r = await devolverItens(pedido);
+    }
+    const comoRecebeu = r.vale ? `vale ${r.vale.codigo}` : r.destino === 'PIX' ? 'PIX devolvido pelo provedor' : 'dinheiro da gaveta';
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: 'DevolucaoVenda', entidadeId: r.devolucaoId, valorNovo: { vendaId, valor: r.valor, destino: r.destino, vale: r.vale?.codigo ?? null }, origem: 'MANUAL', ip: req.ip, contexto: `${d.motivo} (${comoRecebeu}${autorizacao ? `; autorizado por ${autorizacao.supervisorNome}` : ''})` });
     return reply.status(201).send(r);
   });
 

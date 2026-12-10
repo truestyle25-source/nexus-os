@@ -92,6 +92,8 @@ export function renderRelatorioFechamento(r: DadosRelatorio, brl: (v: number) =>
 
 export interface DadosCancelamentoVenda {
   vendaId: string; total: number; motivo: string; dinheiroDevolvido: number;
+  /** 10/12: PIX devolvido ao cliente pelo provedor. */
+  pixDevolvido?: number;
   operadorNome?: string | null; autorizadoPorNome?: string | null; quando: string;
 }
 
@@ -104,6 +106,7 @@ export function renderCancelamentoVenda(c: DadosCancelamentoVenda, loja: string,
     par('Venda:', `#${c.vendaId.slice(-5)}`),
     par('Valor da venda:', brl(c.total)),
     par('Devolvido (din.):', brl(c.dinheiroDevolvido)),
+    ...(c.pixDevolvido ? [par('Devolvido (PIX):', brl(c.pixDevolvido))] : []),
     linha,
     par('Operador:', (c.operadorNome ?? '-').slice(0, 20)),
     par('Autorizou:', (c.autorizadoPorNome ?? 'próprio supervisor').slice(0, 20)),
