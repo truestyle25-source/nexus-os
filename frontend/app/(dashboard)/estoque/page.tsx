@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -988,6 +988,20 @@ export default function EstoquePage() {
     return matchesText && matchesFilial && matchesCategoria && matchesTipo && matchesStatus;
   }), [items, query, filial, categoria, tipoFiltro, status]);
 
+  // Desenho em lotes: a tabela continua igual, mas só as primeiras linhas
+  // entram na página; as próximas entram quando a rolagem chega perto do fim.
+  // Filtros, totais das faixas e indicadores seguem usando a lista inteira.
+  const LOTE_LISTA = 200;
+  const [limiteLista, setLimiteLista] = useState(LOTE_LISTA);
+  useEffect(() => { setLimiteLista(LOTE_LISTA); }, [filtered]);
+  const observadorLista = useRef<IntersectionObserver | null>(null);
+  const sentinelaLista = useCallback((el: Element | null) => {
+    observadorLista.current?.disconnect(); observadorLista.current = null;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver((entradas) => { if (entradas.some((e) => e.isIntersecting)) setLimiteLista((n) => n + LOTE_LISTA); }, { rootMargin: '800px 0px' });
+    obs.observe(el); observadorLista.current = obs;
+  }, []);
+
   // O gate de custos  do servidor. O total NO pode ser recalculado aqui a
   // partir das linhas: antes essa era a linha `?? items.reduce(...)`, que
   // refazia a mesma conta do backend e exibia o valor para quem no tem
@@ -1162,7 +1176,16 @@ export default function EstoquePage() {
                       }
                       const ordem = Array.from(secoes.entries()).sort(([ia, a], [ib, b]) => ia === 'SEM_GRUPO' ? 1 : ib === 'SEM_GRUPO' ? -1 : a.nome.localeCompare(b.nome, 'pt-BR'));
                       const colunas = podeVerCusto ? 9 : 8;
-                      return ordem.map(([gid, sec]) => (
+                      let restante = limiteLista;
+                      const visiveis = [] as Array<[string, typeof ordem[number][1], EstoqueItem[]]>;
+                      for (const [gid, sec] of ordem) {
+                        if (restante <= 0) break;
+                        const linhas = sec.linhas.length > restante ? sec.linhas.slice(0, restante) : sec.linhas;
+                        restante -= linhas.length;
+                        visiveis.push([gid, sec, linhas]);
+                      }
+                      const faltam = filtered.length > limiteLista;
+                      return [...visiveis.map(([gid, sec, linhasVisiveis]) => (
                         <Fragment key={gid}>
                           <tr className="bg-[var(--nexus-panel-2)] border-b border-[var(--nexus-border)]">
                             <td colSpan={colunas} className="px-4 py-2.5">
@@ -1174,7 +1197,7 @@ export default function EstoquePage() {
                               </div>
                             </td>
                           </tr>
-                          {sec.linhas.map(item => {
+                          {linhasVisiveis.map(item => {
                             const s = statusOf(item); const qty = Number(item.quantidade); const min = Number(item.produto?.estoqueMinimo || 0);
                             // A barra mede o saldo contra 2× o mínimo: cheia = folgado.
                             // Antes era contra max(min, saldo), e qualquer saldo
@@ -1193,7 +1216,7 @@ export default function EstoquePage() {
                             </tr>;
                           })}
                         </Fragment>
-                      ));
+                      )), ...(faltam ? [<tr key="__sentinela" ref={sentinelaLista} aria-hidden="true"><td colSpan={colunas} style={{ padding: 0, border: 'none' }} /></tr>] : [])];
                     })()}</tbody>
                   </table>
                 </div>

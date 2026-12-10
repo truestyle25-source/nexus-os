@@ -254,7 +254,7 @@ export default function Dashboard() {
         busca('dre', () => api.get<{ detalhes: DreDetalhes }>('/dre', { params })),
         busca('roi', () => api.get<RoiResposta>('/roi', { params })),
         busca('metas', () => api.get<{ metas: Meta[] }>('/metas')),
-        busca('estoque', () => api.get<EstoqueResposta>('/estoque')),
+        busca('estoque', () => api.get<EstoqueResposta>('/estoque', { params: { resumo: '1' } })),
         busca('rh', () => api.get<RhResposta>('/rh/indicadores')),
         busca('alertas', () => api.get<Alerta[]>('/alertas')),
       ]);

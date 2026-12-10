@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
@@ -36,6 +36,9 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
           filialId: z.string().optional(),
           diasParado: z.coerce.number().int().min(1).max(365).default(30),
           diasGiro: z.coerce.number().int().min(1).max(365).default(30),
+          // `resumo=1`: só os três números do Início (valor, abaixo do mínimo,
+          // sem estoque), somados no banco. Mesmas regras de filial e custos.
+          resumo: z.enum(['1']).optional(),
         })
         .parse(req.query);
 
@@ -53,6 +56,25 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
       // P3 — usuário limitado à filial só vê o estoque da própria filial.
       const filialConsultada = filtroDeFilial(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE), query.filialId);
       const where: Prisma.EstoqueWhereInput = { empresaId: req.user.empresaId, ...(filialConsultada ? { filialId: filialConsultada } : {}) };
+
+      if (query.resumo) {
+        const filtroFilial = filialConsultada ? Prisma.sql`AND e."filialId" = ${filialConsultada}` : Prisma.empty;
+        const [r] = await prisma.$queryRaw<Array<{ valor: Prisma.Decimal | null; baixo: bigint; sem: bigint }>>`
+          SELECT COALESCE(SUM(e."valorTotal"), 0) AS valor,
+                 COUNT(*) FILTER (WHERE e.quantidade > 0 AND e.quantidade <= p."estoqueMinimo") AS baixo,
+                 COUNT(*) FILTER (WHERE e.quantidade = 0) AS sem
+            FROM "Estoque" e
+            JOIN "Produto" p ON p.id = e."produtoId"
+           WHERE e."empresaId" = ${req.user.empresaId} ${filtroFilial}`;
+        return {
+          indicadores: {
+            podeVerCusto,
+            valorTotal: podeVerCusto ? Number(r?.valor ?? 0) : undefined,
+            qtdBaixo: Number(r?.baixo ?? 0),
+            qtdSemEstoque: Number(r?.sem ?? 0),
+          },
+        };
+      }
 
       // `select` explícito em vez de `include`: é o que permite desligar
       // `custo`/`precoVenda`/`valorTotal` por permissão. A tela mostra
@@ -112,7 +134,12 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
       for (const e of estoques) produtosComEstoque.set(e.produtoId, (produtosComEstoque.get(e.produtoId) ?? 0) + Number(e.quantidade));
       const idsParados = [...produtosComEstoque.entries()].filter(([id, qtd]) => qtd > 0 && !idsMovimentados.has(id)).map(([id]) => id);
       const produtosParados = idsParados.length
-        ? await prisma.produto.findMany({ where: { id: { in: idsParados }, empresaId: req.user.empresaId } })
+        ? await prisma.produto.findMany({
+            where: { id: { in: idsParados }, empresaId: req.user.empresaId },
+            // Só identificação: a tela usa a contagem. Antes vinha o cadastro
+            // inteiro (inclusive custo, mesmo sem a permissão de custos).
+            select: { id: true, nome: true, sku: true },
+          })
         : [];
 
       // Giro, cobertura e tendência (Seção 9) — usa snapshot diário real
