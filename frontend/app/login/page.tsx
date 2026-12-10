@@ -66,7 +66,9 @@ email: '',
 senha: '',
 confirmarSenha: '',
 // Etapa B (SaaS): o ramo liga as categorias e o passo a passo certos no primeiro acesso.
-ramo: ''
+ramo: '',
+// 10/12/2026: aceite dos Termos de Uso e da Política de Privacidade (gravado no servidor).
+aceiteTermos: false
 });
 
 const handleLogin = async (e: React.FormEvent) => {
@@ -158,6 +160,11 @@ if (form.senha !== form.confirmarSenha) {
 
 if (form.senha.length < 8) {
   setError('A senha deve ter pelo menos 8 caracteres.');
+  return;
+}
+
+if (!form.aceiteTermos) {
+  setError('Para criar a conta, aceite os Termos de Uso e a Política de Privacidade.');
   return;
 }
 
@@ -898,6 +905,21 @@ return ( <div className="min-h-screen w-full bg-[#0B0B18] flex flex-col items-ce
                 </button>
               </div>
             </div>
+
+            <label className="flex items-start gap-2.5 mb-4 text-[13px] text-[#8B8BA7] leading-relaxed cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.aceiteTermos}
+                onChange={e => setForm({ ...form, aceiteTermos: e.target.checked })}
+                className="mt-[3px] w-4 h-4 accent-[#7C3AED] shrink-0"
+              />
+              <span>
+                Li e aceito os{' '}
+                <a href="https://www.nexusos.app.br/termos" target="_blank" rel="noopener noreferrer" className="text-white underline hover:text-[#A78BFA]">Termos de Uso</a>
+                {' '}e a{' '}
+                <a href="https://www.nexusos.app.br/privacidade" target="_blank" rel="noopener noreferrer" className="text-white underline hover:text-[#A78BFA]">Política de Privacidade</a>.
+              </span>
+            </label>
 
             <button
               disabled={loading}

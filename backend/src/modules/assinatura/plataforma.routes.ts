@@ -19,6 +19,7 @@ import { nivelDeAcesso, PLANOS, RAMOS } from './planos.js';
 import { ADICIONAIS, calcularMensalidade, normalizarTabela, tabelaPadrao } from './precos.js';
 import { atualizarMensalidade, salvarTabelaDePrecos, tabelaDePrecos } from './licenca.service.js';
 import { esquecerAvisos } from './avisos.service.js';
+import { processarExclusoes, exclusaoLigada } from './exclusao-dados.service.js';
 
 const DIA = 86_400_000;
 const CONTEXTO = 'NEXUS Admin';
@@ -356,6 +357,20 @@ export async function plataformaRoutes(app: FastifyInstance) {
     }
     return { tabela, recalculadas };
   });
+
+  // ---------------------------------------------------------------------------
+  // 10/12/2026 — Exclusão de dados após cancelamento: o que está feito e o que vem a seguir.
+  // Só consulta (não executa nada): serve para conferir antes de ligar EXCLUSAO_AUTOMATICA=1.
+  // ---------------------------------------------------------------------------
+  app.get('/plataforma/exclusao-dados', opcoes, async () => comoSistema('plataforma:exclusao-dados', async () => {
+    const { plano } = await processarExclusoes(new Date(), { executar: false });
+    const feitas = await prisma.exclusaoDados.findMany({ orderBy: { createdAt: 'desc' }, take: 100, include: { empresa: { select: { nome: true } } } });
+    return {
+      ligada: exclusaoLigada(),
+      proximas: plano,
+      feitas: feitas.map(({ empresa, ...f }) => ({ ...f, empresaNome: empresa.nome })),
+    };
+  }));
 
   // ---------------------------------------------------------------------------
   // Avisos aos clientes (faixa no topo do sistema)

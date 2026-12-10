@@ -224,6 +224,10 @@ model Empresa {
   membrosClube             MembroClube[]
   termosVersao             TermoVersao[]
   termosAceite             TermoAceite[]
+  // 10/12/2026: aceite dos Termos de Uso e da Política de Privacidade do NEXUS pela empresa.
+  aceitesTermosNexus       AceiteTermosNexus[]
+  // 10/12/2026: avisos e anonimização automática depois do cancelamento.
+  exclusoesDados           ExclusaoDados[]
   consentimentosEvento     ConsentimentoEvento[]
   consentimentosAtual      ConsentimentoAtual[]
   promocoesClube           Promocao[]
@@ -5101,4 +5105,41 @@ model AvisoPlataforma {
   createdAt        DateTime  @default(now())
 
   @@index([ativo, inicio])
+}
+
+// 10/12/2026 — Prova do aceite dos Termos de Uso e da Política de Privacidade do NEXUS OS
+// (Termos, item 3). Uma linha por aceite: quem aceitou, qual versão, quando e de onde.
+// Histórico: nunca é alterado nem apagado pela aplicação.
+model AceiteTermosNexus {
+  id                String   @id @default(cuid())
+  empresaId         String
+  empresa           Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  usuarioId         String?
+  usuarioNome       String
+  usuarioEmail      String
+  versaoTermos      String
+  versaoPrivacidade String
+  // CADASTRO (ao criar a empresa) ou SISTEMA (aviso dentro do app).
+  canal             String
+  ip                String?
+  userAgent         String?
+  aceitoEm          DateTime @default(now())
+
+  @@index([empresaId, aceitoEm])
+}
+
+// 10/12/2026 — Exclusão/anonimização depois do cancelamento (Política de Privacidade, item 9):
+// 30 dias para exportar + até 60 dias. Uma linha por etapa e por cancelamento (idempotente).
+// Etapas: AVISO_FIM_EXPORTACAO (dia 30), AVISO_FINAL (dia 83), ANONIMIZADA (dia 90).
+model ExclusaoDados {
+  id          String   @id @default(cuid())
+  empresaId   String
+  empresa     Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  etapa       String
+  canceladaEm DateTime
+  detalhes    Json?
+  createdAt   DateTime @default(now())
+
+  @@unique([empresaId, etapa, canceladaEm])
+  @@index([createdAt])
 }
