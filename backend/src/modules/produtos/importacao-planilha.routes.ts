@@ -4,12 +4,21 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import {
-  LIMITE_LINHAS_LOTE, LISTA_CAMPOS, lerArquivo, processarLote, type CampoImportacao,
+  LIMITE_LINHAS_LOTE, LISTA_CAMPOS, exportarPlanilha, lerArquivo, processarLote, type CampoImportacao,
 } from './importacao-planilha.service.js';
 
 /** Assistente de importação de produtos: ler planilha → conferir (simular) → importar. */
 export async function importacaoPlanilhaRoutes(app: FastifyInstance) {
   const criar = [app.authenticate, await permissaoMiddleware('produtos', 'criar')];
+  const ver = [app.authenticate, await permissaoMiddleware('produtos', 'visualizar')];
+
+  // Exportação em Excel (.xlsx) dos produtos que a tela mostra (filtros aplicados).
+  app.post('/produtos/exportar-planilha', { preHandler: ver, bodyLimit: 8 * 1024 * 1024 }, async (req: FastifyRequest) => {
+    const { ids } = z.object({ ids: z.array(z.string().min(1).max(60)).max(100_000) }).parse(req.body);
+    const podeVerCusto = await temPermissao(req.user.id, 'custos', 'visualizar');
+    const buf = await exportarPlanilha(req.user.empresaId, ids, podeVerCusto);
+    return { nome: `produtos-nexus-${new Date().toISOString().slice(0, 10)}.xlsx`, base64: buf.toString('base64'), quantidade: ids.length };
+  });
 
   // Base64 de até 15 MB ≈ 20 MB de JSON: o limite geral do servidor já é 20 MB.
   app.post('/produtos/importacao/ler', { preHandler: criar, bodyLimit: 21 * 1024 * 1024 }, async (req: FastifyRequest) => {

@@ -478,3 +478,59 @@ async function atualizarProduto(ctx: Contexto, anterior: Produto, p: Preparada, 
     return atualizado;
   });
 }
+
+// ---------------------------------------------------------------- exportação
+
+/**
+ * Planilha Excel dos produtos escolhidos, com os mesmos nomes de coluna que o
+ * assistente reconhece: o arquivo exportado volta pela Importação sem ajuste.
+ * Sem permissão de ver custos, a coluna Custo não sai (nada de "Oculto").
+ */
+export async function exportarPlanilha(empresaId: string, ids: string[], podeVerCusto: boolean): Promise<Buffer> {
+  // Em pedaços: o Postgres aceita no máximo ~32 mil parâmetros por consulta.
+  const produtos: Array<{ id: string; nome: string; sku: string | null; codigoBarras: string | null; marca: string | null; custo: Prisma.Decimal; precoVenda: Prisma.Decimal; unidade: string; ncm: string | null; estoqueMinimo: Prisma.Decimal | number; estoqueMaximo: Prisma.Decimal | number; categoria: { nome: string } | null }> = [];
+  const saldos: Array<{ produtoId: string; _sum: { quantidade: Prisma.Decimal | null } }> = [];
+  for (let i = 0; i < ids.length; i += 10_000) {
+    const parte = ids.slice(i, i + 10_000);
+    produtos.push(...await prisma.produto.findMany({
+      where: { empresaId, id: { in: parte } },
+      select: { id: true, nome: true, sku: true, codigoBarras: true, marca: true, custo: true, precoVenda: true, unidade: true, ncm: true, estoqueMinimo: true, estoqueMaximo: true, categoria: { select: { nome: true } } },
+    }));
+    saldos.push(...await prisma.estoque.groupBy({ by: ['produtoId'], where: { empresaId, produtoId: { in: parte } }, _sum: { quantidade: true } }));
+  }
+  produtos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const saldo = new Map(saldos.map((s) => [s.produtoId, Number(s._sum.quantidade ?? 0)]));
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'NEXUS OS';
+  const aba = wb.addWorksheet('Produtos', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 },
+  });
+  const colunas: Array<{ header: string; key: string; width: number; numFmt?: string }> = [
+    { header: 'Nome', key: 'nome', width: 40 },
+    { header: 'SKU', key: 'sku', width: 14 },
+    { header: 'Código de barras', key: 'codigoBarras', width: 16 },
+    { header: 'Categoria', key: 'categoria', width: 18 },
+    { header: 'Marca', key: 'marca', width: 16 },
+    ...(podeVerCusto ? [{ header: 'Custo', key: 'custo', width: 12, numFmt: '#,##0.00' }] : []),
+    { header: 'Preço de venda', key: 'precoVenda', width: 14, numFmt: '#,##0.00' },
+    { header: 'Estoque', key: 'estoque', width: 10, numFmt: '#,##0.###' },
+    { header: 'Unidade', key: 'unidade', width: 9 },
+    { header: 'NCM', key: 'ncm', width: 11 },
+    { header: 'Estoque mínimo', key: 'estoqueMinimo', width: 16 },
+    { header: 'Estoque máximo', key: 'estoqueMaximo', width: 16 },
+  ];
+  aba.columns = colunas.map((c) => ({ header: c.header, key: c.key, width: c.width, style: c.numFmt ? { numFmt: c.numFmt } : undefined }));
+  aba.getRow(1).font = { bold: true };
+  // Código de barras, SKU e NCM como texto: o Excel não pode virar 7,89E+12 nem perder o zero da frente.
+  for (const k of ['sku', 'codigoBarras', 'ncm']) aba.getColumn(k).numFmt = '@';
+  for (const p of produtos) {
+    aba.addRow({
+      nome: p.nome, sku: p.sku ?? '', codigoBarras: p.codigoBarras ?? '', categoria: p.categoria?.nome ?? '', marca: p.marca ?? '',
+      ...(podeVerCusto ? { custo: Number(p.custo) } : {}),
+      precoVenda: Number(p.precoVenda), estoque: saldo.get(p.id) ?? 0, unidade: p.unidade ?? '', ncm: p.ncm ?? '',
+      estoqueMinimo: Number(p.estoqueMinimo), estoqueMaximo: Number(p.estoqueMaximo),
+    });
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
