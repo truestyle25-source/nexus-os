@@ -33,18 +33,21 @@ import { generateRandomValidCnpj } from '../src/domain/cnpj.js';
 
 const total = (plano: string, lojas: number, extra: Record<string, unknown> = {}) => calcularMensalidade({ plano, lojas, ...extra }, tabelaPadrao({} as any))!.total;
 
-test('preços: exemplos do relatório aprovado', () => {
+test('preços: tabela de 10/12 (1 loja incluída em todos os planos)', () => {
   assert.equal(total('ESSENCIAL', 1), 149.9, 'mercado, 1 loja');
-  assert.equal(total('COMPLETO', 2), 379.8, 'restaurante, 2 lojas');
-  assert.equal(total('ESSENCIAL', 2, { ramosExtras: ['MERCADO'] }), 329.7, 'lanchonete + mercadinho');
-  assert.equal(total('REDE', 5), 689.7, 'rede de 5 lojas');
-  assert.equal(total('REDE', 20), 2188.2, 'rede de 20 lojas');
-  assert.equal(total('REDE', 100), 8380.2, 'rede de 100 lojas (não mais 449,90)');
-  assert.equal(total('REDE', 2), 449.9, 'até 3 lojas o Rede não muda');
+  assert.equal(total('COMPLETO', 2), 449.8, 'restaurante, 2 lojas');
+  assert.equal(total('ESSENCIAL', 2, { ramosExtras: ['MERCADO'] }), 379.7, 'lanchonete + mercadinho (complemento 99,90)');
+  assert.equal(total('REDE', 5), 1249.5, 'rede de 5 lojas');
+  assert.equal(total('REDE', 10), 2249, 'rede de 10 lojas: ~R$ 225 por loja');
+  assert.equal(total('REDE', 20), 4048, 'rede de 20 lojas');
+  assert.equal(total('REDE', 50), 9045, 'rede de 50 lojas: ~R$ 181 por loja');
+  assert.equal(total('REDE', 100), 17040, 'rede de 100 lojas');
+  assert.equal(total('REDE', 1), 449.9, 'Rede inclui só 1 loja');
+  assert.equal(total('REDE', 3), 849.7, 'a 2ª e a 3ª loja do Rede pagam');
   assert.equal(total('ESSENCIAL', 0), 149.9, 'empresa só com depósito paga o plano');
 
   const faixas = custoLojasExtras(12, tabelaPadrao({} as any).planos.REDE);
-  assert.deepEqual(faixas.map((f) => [f.de, f.ate, f.preco]), [[4, 10, 119.9], [11, 12, 89.9]]);
+  assert.deepEqual(faixas.map((f) => [f.de, f.ate, f.preco]), [[2, 10, 199.9], [11, 12, 179.9]]);
 
   const m = calcularMensalidade({ plano: 'ESSENCIAL', lojas: 1, usuariosExtras: 2, adicionais: ['ia', 'xx'], descontoPercentual: 10, ciclo: 'ANUAL' }, tabelaPadrao({} as any))!;
   assert.equal(m.subtotal, 219.6); // 149,90 + 2×9,90 + IA 49,90
@@ -60,26 +63,40 @@ test('preços: exemplos do relatório aprovado', () => {
   assert.equal(t.planos.ESSENCIAL.preco, 99);
   assert.equal(t.planos.ESSENCIAL.lojaExtra[1].ate, null, 'a última faixa vai até o fim');
   assert.equal(t.planos.COMPLETO.preco, 249.9);
-  assert.equal(t.ramoExtra, 79.9);
+  assert.equal(t.ramoExtra, 99.9);
   assert.equal(t.usuarioExtra, 9.9);
   assert.equal(t.anualMesesPagos, 12);
 });
 
 test('brechas: telas de ramo no servidor, extras e bloqueio à mão', () => {
-  assert.equal(moduloDaRota('/estoque/validade?dias=7'), 'gondola');
-  assert.equal(moduloDaRota('/estoque/lotes/abc/descartar', 'POST'), 'gondola');
-  assert.equal(moduloDaRota('/compras/sugestao'), 'gondola');
+  assert.equal(moduloDaRota('/estoque/validade?dias=7'), 'varejo');
+  assert.equal(moduloDaRota('/estoque/lotes/abc/descartar', 'POST'), 'varejo');
+  assert.equal(moduloDaRota('/compras/sugestao'), 'varejo');
+  assert.equal(moduloDaRota('/produtos/etiquetas-alteradas'), 'varejo');
+  assert.equal(moduloDaRota('/produtos/carga-balanca'), 'gondola');
   assert.equal(moduloDaRota('/empresa/balanca', 'GET'), null, 'o PDV lê o formato da balança');
   assert.equal(moduloDaRota('/empresa/balanca', 'PUT'), 'gondola');
   assert.equal(moduloDaRota('/produtos/p1/grade'), 'moda');
-  assert.equal(moduloDaRota('/vales-troca/VT-1'), null, 'troca vale para todos');
+  assert.equal(moduloDaRota('/vales-troca/VT-1'), 'moda', '10/12: vale-troca só no pacote Moda');
+  assert.equal(moduloDaRota('/vendas/v1/devolucao', 'POST'), 'moda');
+  assert.equal(moduloDaRota('/vendas/v1/devolvivel'), 'moda');
+  assert.equal(moduloDaRota('/relatorios/comissao?mes=2026-12'), 'moda');
+  assert.equal(moduloDaRota('/pdv/vendedores'), 'moda');
+  assert.equal(moduloDaRota('/vendas/v1/cancelar', 'POST'), null, 'cancelar venda vale para todos');
   assert.equal(moduloDaRota('/clientes/clube/config'), 'clube');
   assert.equal(moduloDaRota('/clientes'), null);
 
   const roupas = modulosDoPlano('ESSENCIAL', 'ROUPAS')!;
   assert.ok(roupas.includes('moda') && !roupas.includes('gondola') && !roupas.includes('clube') && !roupas.includes('mesas'));
   const roupasMaisFood = modulosDoPlano('ESSENCIAL', 'ROUPAS', { ramosExtras: ['ALIMENTACAO'] })!;
-  assert.ok(roupasMaisFood.includes('mesas') && roupasMaisFood.includes('moda') && roupasMaisFood.includes('gondola'));
+  assert.ok(roupasMaisFood.includes('mesas') && roupasMaisFood.includes('moda') && roupasMaisFood.includes('gondola') && !roupasMaisFood.includes('varejo'));
+  // 10/12: cada ramo leva só o que é dele.
+  const mercado = modulosDoPlano('ESSENCIAL', 'MERCADO')!;
+  assert.ok(mercado.includes('gondola') && mercado.includes('varejo') && !mercado.includes('moda') && !mercado.includes('mesas'));
+  const food = modulosDoPlano('ESSENCIAL', 'ALIMENTACAO')!;
+  assert.ok(food.includes('mesas') && food.includes('gondola') && !food.includes('varejo') && !food.includes('moda'), 'alimentação: só a balança da Gôndola');
+  const outro = modulosDoPlano('COMPLETO', 'OUTRO')!;
+  assert.ok(outro.includes('varejo') && !outro.includes('moda') && !outro.includes('mesas'), 'outro = varejo');
   const comAdicionais = modulosDoPlano('ESSENCIAL', 'MERCADO', { adicionais: ['ia', 'clube'] })!;
   assert.ok(comAdicionais.includes('ia') && comAdicionais.includes('clube') && !comAdicionais.includes('central-integracoes'));
   assert.ok(modulosDoPlano('COMPLETO', 'MERCADO')!.includes('clube'));
@@ -170,21 +187,21 @@ test('integração: ramo travado, loja e usuário a mais, depósito e NEXUS Admi
     const semConfirmar = await app.inject({ method: 'POST', url: '/filiais', headers: H, payload: nova });
     assert.equal(semConfirmar.statusCode, 409, semConfirmar.body);
     assert.equal(semConfirmar.json().codigo, 'CONFIRMAR_VALOR_EXTRA');
-    assert.equal(semConfirmar.json().valorExtra, 99.9);
-    assert.equal(semConfirmar.json().novoTotal, 249.8);
-    assert.match(semConfirmar.json().error, /R\$\s?99,90/);
+    assert.equal(semConfirmar.json().valorExtra, 129.9);
+    assert.equal(semConfirmar.json().novoTotal, 279.8);
+    assert.match(semConfirmar.json().error, /R\$\s?129,90/);
     assert.equal(await prisma.filial.count({ where: { empresaId } }), 1, 'nada foi criado sem confirmar');
     const f2 = await app.inject({ method: 'POST', url: '/filiais', headers: C, payload: nova });
     assert.equal(f2.statusCode, 200, f2.body);
-    assert.equal(Number((await prisma.assinatura.findUnique({ where: { empresaId } }))!.valorMensal), 249.8);
+    assert.equal(Number((await prisma.assinatura.findUnique({ where: { empresaId } }))!.valorMensal), 279.8);
     const put = chamadas.filter((x) => x.metodo === 'PUT').at(-1)!;
-    assert.equal(put.corpo.value, 249.8);
+    assert.equal(put.corpo.value, 279.8);
     assert.equal(put.corpo.updatePendingPayments, true);
 
     // Depósito não cobra nem precisa de confirmação; não conta no máximo de lojas.
     const dep = await app.inject({ method: 'POST', url: '/filiais', headers: H, payload: { empresaId, nome: 'Depósito', deposito: true } });
     assert.equal(dep.statusCode, 200, dep.body);
-    assert.equal(Number((await prisma.assinatura.findUnique({ where: { empresaId } }))!.valorMensal), 249.8);
+    assert.equal(Number((await prisma.assinatura.findUnique({ where: { empresaId } }))!.valorMensal), 279.8);
     assert.equal((await app.inject({ method: 'POST', url: '/filiais', headers: C, payload: { empresaId, nome: 'Filial 3' } })).statusCode, 200);
     const quarta = await app.inject({ method: 'POST', url: '/filiais', headers: C, payload: { empresaId, nome: 'Filial 4' } });
     assert.equal(quarta.statusCode, 403, 'Essencial: no máximo 3 lojas que vendem');
@@ -193,7 +210,7 @@ test('integração: ramo travado, loja e usuário a mais, depósito e NEXUS Admi
     assert.equal((await app.inject({ method: 'PUT', url: `/filiais/${dep.json().id}`, headers: C, payload: { deposito: false } })).statusCode, 403);
     // Fechar uma loja baixa a mensalidade.
     assert.equal((await app.inject({ method: 'PUT', url: `/filiais/${f2.json().id}`, headers: H, payload: { status: 'INATIVO' } })).statusCode, 200);
-    assert.equal(Number((await prisma.assinatura.findUnique({ where: { empresaId } }))!.valorMensal), 249.8, '2 lojas que vendem');
+    assert.equal(Number((await prisma.assinatura.findUnique({ where: { empresaId } }))!.valorMensal), 279.8, '2 lojas que vendem');
     // Reativar pede a confirmação de novo.
     assert.equal((await app.inject({ method: 'PUT', url: `/filiais/${f2.json().id}`, headers: H, payload: { status: 'ATIVO' } })).statusCode, 409);
 
@@ -208,11 +225,11 @@ test('integração: ramo travado, loja e usuário a mais, depósito e NEXUS Admi
     assert.equal((await app.inject({ method: 'POST', url: '/usuarios', headers: C, payload: { nome: 'Sexta', email: `v6-${sufixo}@teste.local`, senha: 'senha-forte-123', cargo: 'OPERADOR' } })).statusCode, 200);
     const a1 = await prisma.assinatura.findUnique({ where: { empresaId } });
     assert.equal(a1!.usuariosExtras, 1);
-    assert.equal(Number(a1!.valorMensal), 259.7);
+    assert.equal(Number(a1!.valorMensal), 289.7);
 
     // A tela Assinatura mostra item por item.
     const tela = (await app.inject({ method: 'GET', url: '/assinatura', headers: H })).json();
-    assert.equal(tela.mensalidade.total, 259.7);
+    assert.equal(tela.mensalidade.total, 289.7);
     assert.deepEqual(tela.mensalidade.itens.map((i: any) => i.descricao), ['Plano Essencial (inclui 1 loja e 1 ramo)', 'Lojas extras', 'Usuários extras']);
     assert.equal(tela.ramoTravado, true);
     assert.equal(tela.lojas, 2);
@@ -232,20 +249,20 @@ test('integração: ramo travado, loja e usuário a mais, depósito e NEXUS Admi
     assert.equal(linha.lojas, 2);
     assert.equal(linha.depositos, 1);
     assert.equal(linha.lojasExtras, 1);
-    assert.equal(linha.mensalidadeCalculada, 259.7);
+    assert.equal(linha.mensalidadeCalculada, 289.7);
     assert.ok(resumo.indicadores.lojasAtivas >= 2);
 
     const ficha = await app.inject({ method: 'GET', url: `/plataforma/empresas/${empresaId}`, headers: HA });
     assert.equal(ficha.statusCode, 200, ficha.body);
     assert.equal(ficha.json().filiais.length, 4);
     assert.equal(ficha.json().usuarios.length, 6);
-    assert.equal(ficha.json().mensalidade.total, 259.7);
+    assert.equal(ficha.json().mensalidade.total, 289.7);
     assert.equal(ficha.json().assinatura.cobrancaClienteId, undefined);
 
-    // Ramo extra: libera as telas e soma R$ 79,90.
+    // Ramo extra: libera as telas e soma R$ 99,90.
     const rx = await app.inject({ method: 'PATCH', url: `/plataforma/empresas/${empresaId}/assinatura`, headers: HA, payload: { ramosExtras: ['ALIMENTACAO', 'ROUPAS'], motivo: 'loja com café' } });
     assert.equal(rx.statusCode, 200, rx.body);
-    assert.equal(rx.json().mensalidade, 339.6);
+    assert.equal(rx.json().mensalidade, 389.6);
     const ac = (await app.inject({ method: 'GET', url: '/assinatura/acesso', headers: H })).json();
     assert.ok(ac.modulos.includes('mesas'));
     assert.deepEqual((await prisma.assinatura.findUnique({ where: { empresaId } }))!.ramosExtras, ['ALIMENTACAO'], 'o ramo principal não vira extra');
@@ -268,7 +285,7 @@ test('integração: ramo travado, loja e usuário a mais, depósito e NEXUS Admi
     tabela.planos.ESSENCIAL.lojaExtra = [{ ate: null, preco: 109.9 }];
     const salvar = await app.inject({ method: 'PUT', url: '/plataforma/precos', headers: HA, payload: { tabela, motivo: 'reajuste', recalcularClientes: true } });
     assert.equal(salvar.statusCode, 200, salvar.body);
-    assert.equal(Number((await prisma.assinatura.findUnique({ where: { empresaId } }))!.valorMensal), 349.6);
+    assert.equal(Number((await prisma.assinatura.findUnique({ where: { empresaId } }))!.valorMensal), 369.6);
     const precos2 = (await app.inject({ method: 'GET', url: '/plataforma/precos', headers: HA })).json();
     assert.equal(precos2.tabela.planos.ESSENCIAL.lojaExtra[0].preco, 109.9);
     assert.equal(precos2.historico[0].motivo, 'reajuste');

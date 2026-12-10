@@ -9,8 +9,9 @@
  * Regras:
  *  - cada plano inclui 1 ramo e um número de lojas; loja a mais é cobrada à parte;
  *  - loja marcada como depósito (não abre caixa) não é cobrada;
- *  - no Rede, a loja a mais fica mais barata por faixa (4ª–10ª, 11ª–50ª, 51ª em diante);
- *  - ramo extra, usuário extra e adicionais (no Essencial) somam ao total;
+ *  - 10/12/2026: todo plano inclui só 1 loja; no Rede, a loja a mais fica mais barata por faixa
+ *    (2ª–10ª, 11ª–30ª, 31ª em diante);
+ *  - complemento de outro ramo, usuário extra e adicionais (no Essencial) somam ao total;
  *  - desconto em % (dado no Admin) vale sobre o total; anual = paga N meses e leva 12.
  */
 import { CATALOGO_PLANOS, ehPlano, PLANOS, precoDoPlano, type Plano } from './planos.js';
@@ -57,14 +58,14 @@ export interface TabelaPrecos {
 export function tabelaPadrao(env: NodeJS.ProcessEnv = process.env): TabelaPrecos {
   return {
     planos: {
-      ESSENCIAL: { preco: precoDoPlano('ESSENCIAL', env), lojasIncluidas: 1, maxLojas: 3, usuarios: 5, lojaExtra: [{ ate: null, preco: 99.9 }] },
-      COMPLETO: { preco: precoDoPlano('COMPLETO', env), lojasIncluidas: 1, maxLojas: 5, usuarios: 15, lojaExtra: [{ ate: null, preco: 129.9 }] },
+      ESSENCIAL: { preco: precoDoPlano('ESSENCIAL', env), lojasIncluidas: 1, maxLojas: 3, usuarios: 5, lojaExtra: [{ ate: null, preco: 129.9 }] },
+      COMPLETO: { preco: precoDoPlano('COMPLETO', env), lojasIncluidas: 1, maxLojas: 5, usuarios: 15, lojaExtra: [{ ate: null, preco: 199.9 }] },
       REDE: {
-        preco: precoDoPlano('REDE', env), lojasIncluidas: 3, maxLojas: null, usuarios: null,
-        lojaExtra: [{ ate: 10, preco: 119.9 }, { ate: 50, preco: 89.9 }, { ate: null, preco: 69.9 }],
+        preco: precoDoPlano('REDE', env), lojasIncluidas: 1, maxLojas: null, usuarios: null,
+        lojaExtra: [{ ate: 10, preco: 199.9 }, { ate: 30, preco: 179.9 }, { ate: null, preco: 159.9 }],
       },
     },
-    ramoExtra: 79.9,
+    ramoExtra: 99.9,
     usuarioExtra: 9.9,
     adicionais: { ia: 49.9, clube: 69.9, canais: 59.9 },
     anualMesesPagos: 10,
@@ -168,7 +169,7 @@ export function calcularMensalidade(c: Contratacao, tabela: TabelaPrecos): Mensa
   const lojas = Math.max(0, Math.floor(c.lojas || 0));
   const faixas = custoLojasExtras(lojas, pp);
   for (const f of faixas) add(faixas.length > 1 || pp.lojaExtra.length > 1 ? `Lojas extras (${f.de}ª a ${f.ate}ª)` : 'Lojas extras', f.quantidade, f.preco);
-  add('Ramo extra', new Set((c.ramosExtras ?? []).filter(Boolean)).size, tabela.ramoExtra);
+  add('Complemento de outro ramo', new Set((c.ramosExtras ?? []).filter(Boolean)).size, tabela.ramoExtra);
   add('Usuários extras', Math.max(0, Math.floor(c.usuariosExtras ?? 0)), tabela.usuarioExtra);
   // Adicionais só no Essencial: Completo e Rede já incluem.
   if (c.plano === 'ESSENCIAL') {

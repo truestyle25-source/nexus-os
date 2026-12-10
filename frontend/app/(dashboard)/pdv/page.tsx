@@ -321,9 +321,12 @@ export default function PDV() {
   const [cartaoDisponivel, setCartaoDisponivel] = useState(false);
   const [cartaoPendente, setCartaoPendente] = useState<{ valor: number; tipo: 'CREDITO' | 'DEBITO'; parcelas: number } | null>(null);
   useEffect(() => {
-    api.get<{ ramo: string | null }>('/assinatura/acesso').then(({ data }) => {
-      setRamo(data.ramo ?? null);
-      if (data.ramo === 'ROUPAS') api.get<Array<{ id: string; nome: string }>>('/pdv/vendedores').then((r) => setVendedores(r.data)).catch(() => setVendedores([]));
+    api.get<{ ramo: string | null; modulos?: string[] | null }>('/assinatura/acesso').then(({ data }) => {
+      // 10/12: vale-troca e vendedor (comissão) aparecem para quem tem o pacote Moda,
+      // seja o ramo principal ou o complemento de outro ramo.
+      const moda = data.ramo === 'ROUPAS' || (Array.isArray(data.modulos) && data.modulos.includes('moda'));
+      setRamo(moda ? 'ROUPAS' : data.ramo ?? null);
+      if (moda) api.get<Array<{ id: string; nome: string }>>('/pdv/vendedores').then((r) => setVendedores(r.data)).catch(() => setVendedores([]));
     }).catch(() => setRamo(null));
   }, []);
   useEffect(() => { api.get<{ disponivel: boolean }>('/api/v1/pdv/cartao/disponivel').then(({ data }) => setCartaoDisponivel(!!data.disponivel)).catch(() => setCartaoDisponivel(false)); }, []);

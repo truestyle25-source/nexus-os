@@ -25,19 +25,31 @@ const campo = 'h-9 rounded-[10px] bg-[#121221] border border-white/10 px-3 text-
 const botao = 'h-9 px-4 rounded-[10px] bg-[#7C3AED] hover:bg-[#6B4FE0] text-white text-[12.5px] font-semibold disabled:opacity-40';
 const botao2 = 'h-9 px-4 rounded-[10px] border border-white/10 text-white/70 hover:text-white text-[12.5px]';
 
+/** 10/12: validade, sugestão e etiquetas são do pacote Varejo; Alimentação vê só a balança (comida por quilo). */
+const ABAS_VAREJO: Aba[] = ['validade', 'sugestao', 'etiquetas'];
+
 export default function GondolaPage() {
   const [aba, setAba] = useState<Aba>('validade');
   const [filiais, setFiliais] = useState<Filial[]>([]);
   const [filialId, setFilialId] = useState('');
+  const [soBalanca, setSoBalanca] = useState(false);
   useEffect(() => {
     api.get<{ filiais: Filial[] } | Filial[]>('/filiais').then(({ data }) => setFiliais(Array.isArray(data) ? data : data?.filiais ?? [])).catch(() => {});
+    api.get<{ modulos: string[] | null }>('/assinatura/acesso')
+      .then(({ data }) => {
+        const so = Array.isArray(data?.modulos) && !data.modulos.includes('varejo');
+        setSoBalanca(so);
+        if (so) setAba('balanca');
+      })
+      .catch(() => {});
   }, []);
+  const abas = soBalanca ? ABAS.filter((a) => !ABAS_VAREJO.includes(a.key)) : ABAS;
 
   return (
     <main className="p-6 md:p-8 space-y-5 max-w-[1400px] mx-auto">
-      <ModuleHeader kicker="Mercado" title="Gôndola" subtitle="Validade, sugestão de compra, etiquetas de preço e balança." />
+      <ModuleHeader kicker={soBalanca ? 'Balança' : 'Mercado'} title="Gôndola" subtitle={soBalanca ? 'Formato da etiqueta da balança e carga de produtos (comida por quilo).' : 'Validade, sugestão de compra, etiquetas de preço e balança.'} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <TabsPill items={ABAS} value={aba} onChange={setAba} />
+        <TabsPill items={abas} value={aba} onChange={setAba} />
         {filiais.length > 1 && (
           <select value={filialId} onChange={(e) => setFilialId(e.target.value)} className={campo} aria-label="Loja">
             <option value="">Todas as lojas</option>
@@ -45,9 +57,9 @@ export default function GondolaPage() {
           </select>
         )}
       </div>
-      {aba === 'validade' && <Validade filialId={filialId} filiais={filiais} />}
-      {aba === 'sugestao' && <Sugestao filialId={filialId} />}
-      {aba === 'etiquetas' && <Etiquetas filialId={filialId} />}
+      {aba === 'validade' && !soBalanca && <Validade filialId={filialId} filiais={filiais} />}
+      {aba === 'sugestao' && !soBalanca && <Sugestao filialId={filialId} />}
+      {aba === 'etiquetas' && !soBalanca && <Etiquetas filialId={filialId} />}
       {aba === 'balanca' && <Balanca filialId={filialId} />}
     </main>
   );

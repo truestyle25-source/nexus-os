@@ -164,7 +164,7 @@ export function TabelaPrecos({ aviso }: { aviso: (m: string, ok?: boolean) => vo
         <Panel>
           <SectionTitle kicker="Extras">Ramo, usuário, adicionais e anual</SectionTitle>
           <div className="mt-3">
-            <Linha rotulo="Ramo extra (R$/mês)"><input aria-label="Ramo extra" className={inputNum} value={t.ramoExtra} onChange={(e) => setT({ ...t, ramoExtra: num(e.target.value) ?? 0 })} /></Linha>
+            <Linha rotulo="Complemento de outro ramo (R$/mês)"><input aria-label="Complemento de outro ramo" className={inputNum} value={t.ramoExtra} onChange={(e) => setT({ ...t, ramoExtra: num(e.target.value) ?? 0 })} /></Linha>
             <Linha rotulo="Usuário extra (R$/mês)"><input aria-label="Usuário extra" className={inputNum} value={t.usuarioExtra} onChange={(e) => setT({ ...t, usuarioExtra: num(e.target.value) ?? 0 })} /></Linha>
             {Object.keys(t.adicionais).map((a) => (
               <Linha key={a} rotulo={`${ADICIONAL[a] ?? a} no Essencial (R$/mês)`}><input aria-label={`Adicional ${a}`} className={inputNum} value={t.adicionais[a]} onChange={(e) => setT({ ...t, adicionais: { ...t.adicionais, [a]: num(e.target.value) ?? 0 } })} /></Linha>

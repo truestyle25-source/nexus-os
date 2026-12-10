@@ -32,7 +32,7 @@ const FILTROS: Array<{ id: string; rotulo: string; f: (l: LinhaCliente) => boole
 ];
 
 function exportarPlanilha(linhas: LinhaCliente[]) {
-  const cab = ['Cliente', 'CNPJ', 'Cidade', 'UF', 'Ramo', 'Ramos extras', 'Plano', 'Situação', 'Lojas', 'Depósitos', 'Usuários', 'Mensalidade', 'Em aberto', 'Vendas 30 dias', 'Último acesso'];
+  const cab = ['Cliente', 'CNPJ', 'Cidade', 'UF', 'Ramo', 'Complementos de ramo', 'Plano', 'Situação', 'Lojas', 'Depósitos', 'Usuários', 'Mensalidade', 'Em aberto', 'Vendas 30 dias', 'Último acesso'];
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const corpo = linhas.map((l) => [l.nome, l.cnpj, l.cidade, l.estado, l.ramo ? RAMO[l.ramo] : '', l.ramosExtras.map((r) => RAMO[r] ?? r).join(' + '), l.plano ? PLANO[l.plano] : '', STATUS[l.status]?.rotulo ?? l.status, l.lojas, l.depositos, l.usuarios, String(l.valorMensal).replace('.', ','), String(l.emAberto).replace('.', ','), l.vendas30d, l.ultimoAcesso ? formatDate(l.ultimoAcesso) : ''].map(esc).join(';'));
   const blob = new Blob(['﻿' + [cab.map(esc).join(';'), ...corpo].join('\n')], { type: 'text/csv;charset=utf-8' });
