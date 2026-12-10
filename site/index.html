@@ -202,6 +202,7 @@ h2{font-size:clamp(32px,3.8vw,50px);line-height:1.06;letter-spacing:-.04em;margi
 /* integrações */
 .integ{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:36px}
 .integ span{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--border);font-size:14px;font-weight:650;color:var(--ink-2)}
+.integ span.soon{opacity:.6;border-style:dashed}
 .integ span i{width:8px;height:8px;border-radius:50%;display:block}
 
 /* confiança */
@@ -233,6 +234,36 @@ h2{font-size:clamp(32px,3.8vw,50px);line-height:1.06;letter-spacing:-.04em;margi
 .plan-card .btn{width:100%}
 .extras{margin-top:20px;border:1px dashed var(--border-2);border-radius:18px;padding:20px 24px;display:flex;flex-wrap:wrap;gap:14px 30px;align-items:center;font-size:13.5px;color:var(--ink-3)}
 .extras b{color:var(--ink)}
+
+/* cobrança */
+.billing{margin-top:22px;border:1px solid var(--border);border-radius:24px;background:var(--surface);padding:32px}
+.billing h3{margin:0 0 18px;font-size:22px;letter-spacing:-.02em}
+.bill-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:24px}
+.bill{background:var(--surface-3);border:1px solid var(--border);border-radius:16px;padding:18px}
+.bill b{display:block;margin-bottom:6px}
+.bill p{margin:0;font-size:13.5px;color:var(--ink-3)}
+.bill-table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
+.bill-table th:first-child{width:22%}
+.bill-table th,.bill-table td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.bill-table th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.bill-table td:first-child{color:var(--ink-2);font-weight:600;white-space:nowrap}
+.bill-table td{color:var(--ink)}
+.bill-note{margin:14px 0 0;font-size:12.5px;color:var(--ink-3)}
+
+/* contato */
+.contact{display:grid;grid-template-columns:1fr 1fr;gap:50px;align-items:center}
+.contact-links{display:grid;gap:12px;margin-top:26px}
+.clink{display:flex;gap:14px;align-items:center;padding:16px 18px;border:1px solid var(--border);border-radius:16px;background:var(--surface)}
+.clink:hover{border-color:rgba(124,58,237,.55)}
+.clink svg{color:var(--green);width:24px;height:24px}
+.clink small{display:block;color:var(--ink-3);font-size:13px}
+.demo{background:var(--surface);border:1px solid var(--border);border-radius:24px;padding:30px;display:grid;gap:14px}
+.demo h3{margin:0 0 4px;font-size:22px}
+.demo label{display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.demo input,.demo select{background:var(--surface-3);border:1px solid var(--border-2);border-radius:12px;padding:12px 14px;color:var(--ink);font:inherit;font-size:14px}
+.demo input:focus,.demo select:focus{outline:2px solid var(--accent);outline-offset:1px}
+.demo .btn{width:100%;margin-top:6px}
+.form-note{margin:0;font-size:12px;color:var(--ink-3);text-align:center}
 
 /* faq */
 .faq-grid{display:grid;grid-template-columns:.8fr 1.2fr;gap:60px}
@@ -271,7 +302,7 @@ details p{margin:12px 0 0;color:var(--ink-2);font-size:15px;max-width:640px}
 
 /* rodapé */
 footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;background:var(--bg-2)}
-.foot{display:grid;grid-template-columns:1.4fr repeat(3,1fr);gap:40px}
+.foot{display:grid;grid-template-columns:1.4fr repeat(4,1fr);gap:32px}
 .foot p{color:var(--ink-3);font-size:14px;max-width:320px}
 .foot h5{margin:0 0 14px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
 .foot a{display:block;color:var(--ink-3);font-size:14px;margin-bottom:9px}
@@ -297,6 +328,8 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
   .plans,.trust{grid-template-columns:1fr}
   .plan-card.best{order:-1}
   .cta{grid-template-columns:1fr;padding:48px 32px}
+  .contact,.bill-grid{grid-template-columns:1fr}
+  .bill-table{display:block;overflow-x:auto}
   .foot{grid-template-columns:1fr 1fr}
   .strip-grid{grid-template-columns:1fr 1fr}
   .stat:nth-child(2){border-right:0}
@@ -374,6 +407,8 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8M18 8v8"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5z"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.7-4 3-9 3s-9-1.3-9-3M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/></symbol>
   </defs>
 </svg>
@@ -390,6 +425,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <a href="#club">Clube e IA</a>
       <a href="#planos">Planos</a>
       <a href="#duvidas">Dúvidas</a>
+      <a href="#contato">Contato</a>
     </nav>
     <div class="nav-actions">
       <a class="btn btn-ghost" data-app href="https://app.nexusos.app.br/login">Entrar</a>
@@ -403,6 +439,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     <a href="#club">Clube e IA</a>
     <a href="#planos">Planos</a>
     <a href="#duvidas">Dúvidas</a>
+    <a href="#contato">Agendar demonstração</a>
     <a data-app href="https://app.nexusos.app.br/login">Entrar no NEXUS</a>
   </div>
 </header>
@@ -419,7 +456,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <p class="lead">Caixa, estoque, compras, financeiro, notas fiscais, equipe, clube de fidelidade e IA conversando entre si. Feito para mercados, lojas de roupa e restaurantes, do primeiro caixa à rede com várias lojas.</p>
       <div class="hero-ctas">
         <a class="btn btn-primary btn-lg" data-app href="https://app.nexusos.app.br/login">Criar minha empresa grátis <svg class="i"><use href="#i-arrow"/></svg></a>
-        <a class="btn btn-ghost btn-lg" href="#recursos">Ver o que ele faz</a>
+        <a class="btn btn-ghost btn-lg" href="#contato"><svg class="i"><use href="#i-chat"/></svg>Agendar demonstração</a>
       </div>
       <div class="hero-checks">
         <span><svg class="i"><use href="#i-check"/></svg>7 dias grátis</span>
@@ -502,14 +539,14 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <div class="ramo-card">
         <h3>Mercado, mercearia e padaria</h3>
         <p>Fila andando, gôndola abastecida e nota do fornecedor entrando sozinha no estoque.</p>
-        <div class="feat"><svg class="i"><use href="#i-scan"/></svg><div><b>Caixa rápido com leitor e balança</b><span>Bipou a caixa fechada, entram as N unidades. Produto pesado vai direto da balança.</span></div></div>
+        <div class="feat"><svg class="i"><use href="#i-scan"/></svg><div><b>Caixa rápido com leitor e etiqueta da balança</b><span>Bipou a caixa fechada, entram as N unidades. Produto pesado entra pela etiqueta da balança, com peso ou preço.</span></div></div>
         <div class="feat"><svg class="i"><use href="#i-file"/></svg><div><b>Compra pelo XML do fornecedor</b><span>Importa a nota, lembra o fator da caixa e atualiza custo e estoque.</span></div></div>
         <div class="feat"><svg class="i"><use href="#i-tag"/></svg><div><b>Gôndola e etiquetas</b><span>Preço na prateleira sempre igual ao do caixa.</span></div></div>
         <div class="feat"><svg class="i"><use href="#i-layers"/></svg><div><b>Inventário por grupo</b><span>Conta um corredor por vez e o ajuste é feito sozinho ao concluir.</span></div></div>
       </div>
       <div class="ramo-visual">
         <div class="ticket"><div>Leite integral 1L<small>Código da caixa · 12 un</small></div><span class="val">R$ 59,88</span></div>
-        <div class="ticket"><div>Pão francês<small>0,640 kg pela balança</small></div><span class="val">R$ 10,24</span></div>
+        <div class="ticket"><div>Pão francês<small>0,640 kg pela etiqueta da balança</small></div><span class="val">R$ 10,24</span></div>
         <div class="ticket hl"><div>Nota do fornecedor importada<small>48 itens · custo e estoque atualizados</small></div><span class="tag g">OK</span></div>
         <div class="ticket"><div>Inventário · Bebidas<small>Concluído · 3 ajustes automáticos</small></div><span class="tag v">Feito</span></div>
       </div>
@@ -522,13 +559,13 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
         <div class="feat"><svg class="i"><use href="#i-shirt"/></svg><div><b>Grade de tamanho e cor</b><span>Um produto, todas as variações, cada uma com seu estoque e código.</span></div></div>
         <div class="feat"><svg class="i"><use href="#i-tag"/></svg><div><b>Etiquetas com código de barras</b><span>Imprime as etiquetas da grade direto do cadastro.</span></div></div>
         <div class="feat"><svg class="i"><use href="#i-star"/></svg><div><b>NEXUS CLUB</b><span>Preço de clube, promoções exclusivas e loja online para a cliente comprar de novo.</span></div></div>
-        <div class="feat"><svg class="i"><use href="#i-plug"/></svg><div><b>Venda também no online</b><span>Mercado Livre, Shopee, Nuvemshop, Shopify e WooCommerce na mesma tela.</span></div></div>
+        <div class="feat"><svg class="i"><use href="#i-plug"/></svg><div><b>Venda também no online</b><span>Pedidos da Nuvemshop, Shopify e WooCommerce viram vendas e baixam o estoque. Mercado Livre e Shopee em breve.</span></div></div>
       </div>
       <div class="ramo-visual">
         <div class="ticket"><div>Camiseta Básica · Preta<small>P 4 · M 9 · G 6 · GG 2</small></div><span class="val">21 un</span></div>
         <div class="ticket"><div>Tênis Run · 38<small>Última unidade na Loja Centro</small></div><span class="tag a">Repor</span></div>
         <div class="ticket hl"><div>Cliente do Clube voltou<small>Preço de clube: −R$ 15,00</small></div><span class="tag v">★ Clube</span></div>
-        <div class="ticket"><div>Pedido Shopee #4821<small>Baixou do estoque da loja</small></div><span class="tag g">Sincronizado</span></div>
+        <div class="ticket"><div>Pedido Nuvemshop #4821<small>Baixou do estoque da loja</small></div><span class="tag g">Sincronizado</span></div>
       </div>
     </div>
 
@@ -588,9 +625,9 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <ul class="checks">
         <li><svg class="i"><use href="#i-check"/></svg><span><b>Vende sem internet</b> e sincroniza sozinho depois.</span></li>
         <li><svg class="i"><use href="#i-check"/></svg><span><b>PIX, cartão, dinheiro e pagamento misto</b>, com troco calculado.</span></li>
-        <li><svg class="i"><use href="#i-check"/></svg><span><b>NFC-e e NF-e</b> emitidas na hora da venda.</span></li>
+        <li><svg class="i"><use href="#i-check"/></svg><span><b>NFC-e e NF-e</b> emitidas na hora da venda, pela Focus NFe, com o certificado A1 da sua empresa.</span></li>
         <li><svg class="i"><use href="#i-check"/></svg><span><b>Abertura, sangria e fechamento</b> de caixa com conferência.</span></li>
-        <li><svg class="i"><use href="#i-check"/></svg><span><b>Gaveta, impressora térmica, balança e leitor</b> ligados ao caixa.</span></li>
+        <li><svg class="i"><use href="#i-check"/></svg><span><b>Impressora térmica, leitor de código de barras e etiqueta da balança</b> ligados ao caixa.</span></li>
       </ul>
     </div>
   </div>
@@ -611,16 +648,16 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-layers"/></svg></div><h4>Estoque</h4><p>Saldo por loja, mínimo, inventário por grupo e alertas.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-bag"/></svg></div><h4>Compras e fornecedores</h4><p>Pedido de compra e entrada pelo XML da nota.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-users"/></svg></div><h4>Clientes</h4><p>Cadastro completo e histórico de compras de cada cliente.</p><span class="plan">Todos os planos</span></div>
-      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-dollar"/></svg></div><h4>Financeiro</h4><p>Contas a pagar e receber, conciliação e boletos.</p><span class="plan">Todos os planos</span></div>
+      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-dollar"/></svg></div><h4>Financeiro</h4><p>Contas a pagar e receber, conciliação e boletos pelo Asaas.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-flow"/></svg></div><h4>Fluxo de caixa e DRE</h4><p>Quanto entra, quanto sai e quanto sobra de verdade.</p><span class="plan">Todos os planos</span></div>
-      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-receipt"/></svg></div><h4>Fiscal Brasil</h4><p>NFC-e e NF-e, regras por produto e XML guardado.</p><span class="plan">Todos os planos</span></div>
+      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-receipt"/></svg></div><h4>Fiscal Brasil</h4><p>NFC-e e NF-e pela Focus NFe, regras por produto e XML guardado.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-file"/></svg></div><h4>Relatórios</h4><p>Vendas, margem, curva ABC e muito mais, com impressão.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-upload"/></svg></div><h4>Importação</h4><p>Traga produtos e clientes de planilha ou de outro sistema.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-bell"/></svg></div><h4>Alertas</h4><p>Estoque baixo, contas vencendo e caixas abertos.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-target"/></svg></div><h4>Metas e indicadores</h4><p>Metas por loja e vendedor, acompanhadas no dia a dia.</p><span class="plan c">Completo e Rede</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-clock"/></svg></div><h4>RH e ponto</h4><p>Funcionários, ponto eletrônico, férias e folha.</p><span class="plan c">Completo e Rede</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-radar"/></svg></div><h4>Radar organizacional</h4><p>Feedback do gestor e clima da equipe.</p><span class="plan c">Completo e Rede</span></div>
-      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-plug"/></svg></div><h4>Central de Integrações</h4><p>Marketplaces, WhatsApp, entrega e pagamentos.</p><span class="plan c">Completo e Rede</span></div>
+      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-plug"/></svg></div><h4>Central de Integrações</h4><p>Lojas online, WhatsApp, frete e pagamentos.</p><span class="plan c">Completo e Rede</span></div>
     </div>
   </div>
 </section>
@@ -658,11 +695,9 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
   <div class="container head-center rv">
     <span class="eyebrow">Central de Integrações</span>
     <h2>Conecte o que você já usa.</h2>
-    <p class="sub">Tudo em uma tela, com o status real de cada conexão.</p>
+    <p class="sub">Tudo em uma tela, com o status real de cada conexão. Cada integração usa a conta da sua empresa no serviço.</p>
     <div class="integ">
-      <span><i style="background:#ffe600"></i>Mercado Livre</span>
-      <span><i style="background:#ee4d2d"></i>Shopee</span>
-      <span><i style="background:#96588a"></i>WooCommerce</span>
+            <span><i style="background:#96588a"></i>WooCommerce</span>
       <span><i style="background:#95bf47"></i>Shopify</span>
       <span><i style="background:#2c3357"></i>Nuvemshop</span>
       <span><i style="background:#25d366"></i>WhatsApp Business</span>
@@ -671,9 +706,10 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <span><i style="background:#1f6feb"></i>Asaas</span>
       <span><i style="background:#f97316"></i>Focus NFe</span>
       <span><i style="background:#7C3AED"></i>Melhor Envio</span>
-      <span><i style="background:#fbbf24"></i>Correios</span>
-      <span><i style="background:#ea4335"></i>Google Maps</span>
-      <span><i style="background:#a78bfa"></i>Balança e impressora</span>
+            <span><i style="background:#ea4335"></i>Google Maps</span>
+      <span><i style="background:#a78bfa"></i>Impressora térmica</span>
+      <span class="soon"><i style="background:#ffe600"></i>Mercado Livre · em breve</span>
+      <span class="soon"><i style="background:#ee4d2d"></i>Shopee · em breve</span>
     </div>
   </div>
 </section>
@@ -734,7 +770,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
           <li><svg class="i"><use href="#i-check"/></svg>NEXUS CLUB com loja e entrega</li>
           <li><svg class="i"><use href="#i-check"/></svg>IA NEXUS</li>
           <li><svg class="i"><use href="#i-check"/></svg>Metas, RH e ponto</li>
-          <li><svg class="i"><use href="#i-check"/></svg>Mercado Livre, Shopee e WooCommerce</li>
+          <li><svg class="i"><use href="#i-check"/></svg>Nuvemshop, Shopify e WooCommerce</li>
           <li><svg class="i"><use href="#i-check"/></svg>1 loja incluída · 15 usuários</li>
         </ul>
         <a class="btn btn-primary" data-app href="https://app.nexusos.app.br/login">Começar teste grátis <svg class="i"><use href="#i-arrow"/></svg></a>
@@ -755,13 +791,51 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
         <a class="btn btn-ghost" data-app href="https://app.nexusos.app.br/login">Começar teste grátis</a>
       </div>
     </div>
-    <div class="extras rv">
-      <b>Monte do seu jeito:</b>
-      <span>No Rede, loja a mais: R$ 199,90 até a 10ª · R$ 179,90 até a 30ª · R$ 159,90 da 31ª em diante</span>
-      <span>Usuário extra R$ 9,90</span>
-      <span>Recursos de outro ramo: complemento de R$ 99,90</span>
-      <span>No Essencial: IA R$ 49,90 · Clube R$ 69,90 · Marketplaces e WhatsApp R$ 59,90</span>
+    <div class="billing rv">
+      <h3>Como funciona a cobrança</h3>
+      <div class="bill-grid">
+        <div class="bill"><b>Teste grátis de 7 dias</b><p>Sem cartão. No fim do teste você escolhe o plano. Se não escolher, o sistema fica só para consulta e seus dados continuam guardados.</p></div>
+        <div class="bill"><b>Pagamento</b><p>Mensal ou anual (paga 10 meses e usa 12), por PIX, boleto ou cartão. Sem fidelidade: cancele quando quiser.</p></div>
+        <div class="bill"><b>Atraso</b><p>Você recebe aviso antes do vencimento. Com mais de 3 dias de atraso, o acesso é pausado até o pagamento.</p></div>
+      </div>
+      <table class="bill-table">
+        <thead><tr><th></th><th>Essencial</th><th>Completo</th><th>Rede</th></tr></thead>
+        <tbody>
+          <tr><td>Lojas incluídas</td><td>1</td><td>1</td><td>1</td></tr>
+          <tr><td>Máximo de lojas</td><td>3</td><td>5</td><td>Sem limite</td></tr>
+          <tr><td>Loja a mais</td><td>R$ 129,90</td><td>R$ 199,90</td><td>R$ 199,90 até a 10ª · R$ 179,90 até a 30ª · R$ 159,90 da 31ª</td></tr>
+          <tr><td>Usuários incluídos</td><td>5</td><td>15</td><td>Sem limite</td></tr>
+          <tr><td>Usuário a mais</td><td>R$ 9,90</td><td>R$ 9,90</td><td>Não precisa</td></tr>
+          <tr><td>Recursos de outro ramo</td><td>+ R$ 99,90</td><td>+ R$ 99,90</td><td>+ R$ 99,90</td></tr>
+          <tr><td>Adicionais</td><td>IA R$ 49,90 · Clube R$ 69,90 · Canais R$ 59,90</td><td>Incluídos</td><td>Incluídos</td></tr>
+        </tbody>
+      </table>
+      <p class="bill-note">Depósito (loja que não abre caixa) não é cobrado como loja. Valores mensais por empresa.</p>
     </div>
+  </div>
+</section>
+
+<!-- CONTATO -->
+<section class="sec" id="contato" style="padding-top:20px">
+  <div class="container contact rv">
+    <div>
+      <span class="eyebrow">Fale com a gente</span>
+      <h2>Prefere ver antes de criar a conta?</h2>
+      <p class="sub">Agende uma demonstração: a gente mostra o NEXUS funcionando com o jeito da sua loja e tira suas dúvidas.</p>
+      <div class="contact-links">
+        <a class="clink" data-wa href="#contato"><svg class="i"><use href="#i-chat"/></svg><span><b>WhatsApp comercial</b><small data-wa-txt>—</small></span></a>
+        <a class="clink" data-mail href="#contato"><svg class="i"><use href="#i-mail"/></svg><span><b>E-mail</b><small data-mail-txt>—</small></span></a>
+      </div>
+    </div>
+    <form class="demo" id="demoForm">
+      <h3>Agendar demonstração</h3>
+      <label>Seu nome<input name="nome" required maxlength="80" placeholder="Como podemos te chamar?"></label>
+      <label>Empresa<input name="empresa" maxlength="80" placeholder="Nome da loja"></label>
+      <label>Ramo<select name="ramo"><option>Mercado ou padaria</option><option>Roupas ou calçados</option><option>Restaurante ou delivery</option><option>Rede de lojas</option><option>Outro</option></select></label>
+      <label>Melhor horário<select name="horario"><option>Manhã</option><option>Tarde</option><option>Noite</option></select></label>
+      <button class="btn btn-primary btn-lg" type="submit"><svg class="i"><use href="#i-chat"/></svg>Enviar pelo WhatsApp</button>
+      <p class="form-note">Abre o WhatsApp com a mensagem pronta. Nada fica guardado neste site.</p>
+    </form>
   </div>
 </section>
 
@@ -771,15 +845,16 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     <div class="rv">
       <span class="eyebrow">Dúvidas</span>
       <h2>Antes de começar.</h2>
-      <p class="sub">Não achou sua resposta? Crie a conta grátis e fale com a gente pelo próprio sistema.</p>
+      <p class="sub">Não achou sua resposta? <a href="#contato" style="color:var(--accent-2)">Fale com a gente</a> pelo WhatsApp ou e-mail.</p>
     </div>
     <div class="rv">
       <details open><summary>Preciso instalar alguma coisa?</summary><p>Não. O NEXUS OS abre no navegador do computador, do tablet ou do celular. No caixa, você liga o leitor, a impressora e a balança que já usa.</p></details>
       <details><summary>E se a internet cair no meio do expediente?</summary><p>O PDV continua vendendo. As vendas ficam guardadas no aparelho e são enviadas sozinhas quando a conexão volta.</p></details>
-      <details><summary>Emite nota fiscal?</summary><p>Sim, NFC-e e NF-e. Você precisa do certificado digital A1 da empresa e liga a emissão na Central de Integrações.</p></details>
+      <details><summary>Emite nota fiscal?</summary><p>Sim, NFC-e e NF-e, emitidas pela Focus NFe. Você precisa do certificado digital A1 da empresa e de uma conta na Focus NFe, e liga a emissão na Central de Integrações.</p></details>
       <details><summary>Serve para mais de uma loja?</summary><p>Sim. Todo plano inclui 1 loja e você soma as lojas a mais. No Rede não há limite de lojas e o preço por loja cai conforme a rede cresce. Depósito não é cobrado como loja.</p></details>
       <details><summary>Consigo trazer meus produtos de outro sistema?</summary><p>Sim. A tela de Importação lê planilhas de produtos e clientes, e as notas de compra entram pelo XML do fornecedor.</p></details>
-      <details><summary>Tem fidelidade ou multa para cancelar?</summary><p>Não. O plano é mensal e você cancela quando quiser. No anual, você paga 10 meses e usa 12.</p></details>
+      <details><summary>Tem fidelidade ou multa para cancelar?</summary><p>Não. O plano é mensal e você cancela quando quiser, sem multa. No anual, você paga 10 meses e usa 12. Depois de cancelar, seus dados ficam disponíveis para consulta e exportação. Veja a <a href="/cancelamento" style="color:var(--accent-2)">Política de Cancelamento</a>.</p></details>
+      <details><summary>O que acontece no fim dos 7 dias grátis?</summary><p>Você escolhe um plano e a forma de pagamento. Se não escolher, nada é cobrado: o sistema fica só para consulta, com seus dados guardados, até você contratar.</p></details>
       <details><summary>Como funciona o teste grátis?</summary><p>Você cria a sua empresa em poucos minutos e usa por 7 dias. Só depois escolhe o plano.</p></details>
     </div>
   </div>
@@ -794,7 +869,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     </div>
     <div class="cta-actions">
       <a class="btn btn-primary btn-lg" data-app href="https://app.nexusos.app.br/login">Criar minha empresa grátis <svg class="i"><use href="#i-arrow"/></svg></a>
-      <a class="btn btn-ghost btn-lg" data-app href="https://app.nexusos.app.br/login">Já sou cliente · Entrar</a>
+      <a class="btn btn-ghost btn-lg" href="#contato">Agendar demonstração</a>
     </div>
   </div>
 </section>
@@ -811,6 +886,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <div><h5>Produto</h5><a href="#recursos">Recursos</a><a href="#pdv">PDV</a><a href="#club">NEXUS CLUB e IA</a><a href="#planos">Planos</a></div>
       <div><h5>Para quem</h5><a href="#ramos">Mercados e padarias</a><a href="#ramos">Roupas e calçados</a><a href="#ramos">Restaurantes e delivery</a><a href="#ramos">Redes de lojas</a></div>
       <div><h5>Acesso</h5><a data-app href="https://app.nexusos.app.br/login">Entrar no NEXUS</a><a data-app href="https://app.nexusos.app.br/login">Criar minha empresa</a><a data-club href="https://app.nexusos.app.br/login?aba=cliente">Sou cliente NEXUS CLUB</a><a href="#duvidas">Dúvidas</a></div>
+      <div><h5>Contato</h5><a href="#contato">Agendar demonstração</a><a data-wa href="#contato">WhatsApp</a><a data-mail href="#contato">E-mail</a><a href="/privacidade">Privacidade</a><a href="/termos">Termos de Uso</a><a href="/cancelamento">Cancelamento</a></div>
     </div>
     <div class="copy"><span>© <span id="ano">2026</span> NEXUS OS. Todos os direitos reservados.</span><span>nexusos.app.br</span></div>
   </div>
@@ -822,6 +898,23 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
   document.querySelectorAll('[data-app]').forEach(function (a) { a.href = APP_URL; });
   document.querySelectorAll('[data-club]').forEach(function (a) { a.href = APP_URL + '?aba=cliente'; });
   document.getElementById('ano').textContent = new Date().getFullYear();
+
+  // Contato: troque só aqui. WhatsApp com DDI+DDD+número, só dígitos.
+  var WHATSAPP = '5548999039443';
+  var EMAIL = '';
+  var waLink = function (msg) { return 'https://wa.me/' + WHATSAPP + (msg ? '?text=' + encodeURIComponent(msg) : ''); };
+  var fmtWa = function (n) { var d = n.replace(/^55/, ''); return d.length === 11 ? '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7) : n; };
+  document.querySelectorAll('[data-wa]').forEach(function (a) { if (WHATSAPP) { a.href = waLink('Olá! Quero conhecer o NEXUS OS.'); a.target = '_blank'; a.rel = 'noopener'; } });
+  document.querySelectorAll('[data-wa-txt]').forEach(function (e) { if (WHATSAPP) e.textContent = fmtWa(WHATSAPP); });
+  document.querySelectorAll('[data-mail]').forEach(function (a) { if (EMAIL) a.href = 'mailto:' + EMAIL; else a.style.display = 'none'; });
+  document.querySelectorAll('[data-mail-txt]').forEach(function (e) { if (EMAIL) e.textContent = EMAIL; });
+  document.getElementById('demoForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var f = ev.target;
+    var msg = 'Olá! Quero agendar uma demonstração do NEXUS OS.\nNome: ' + f.nome.value + (f.empresa.value ? '\nEmpresa: ' + f.empresa.value : '') + '\nRamo: ' + f.ramo.value + '\nMelhor horário: ' + f.horario.value;
+    if (WHATSAPP) window.open(waLink(msg), '_blank', 'noopener');
+    else if (EMAIL) location.href = 'mailto:' + EMAIL + '?subject=' + encodeURIComponent('Demonstração NEXUS OS') + '&body=' + encodeURIComponent(msg);
+  });
 
   // menu no celular
   var mb = document.getElementById('menuBtn'), mm = document.getElementById('mobileMenu');
