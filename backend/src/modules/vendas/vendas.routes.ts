@@ -2,14 +2,15 @@ import { devolverValesDaVenda, usarValesNaVenda } from '../roupas/roupas.service
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Prisma, FormaPagamento } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { FormaPagamento } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { emitirNfceAposVenda, cancelarDocumento } from '../fiscal/nfce.service.js';
 import { carregarPromocoesClube, dividirLinhaPeloClube, valorBeneficioClube, distribuirBeneficio } from '../clube/preco-clube-pdv.js';
 import { temPermissao } from '../../lib/permissoes.js';
-import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
+import { aplicarMovimento, baixarVendaEmLote, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
 import { converterParaUnidadeBaseVenda } from '../estoque/conversao.service.js';
 import { NaoEncontrado, Conflito, ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../../lib/erros.js';
 import { adquirirIdempotencia, concluirIdempotencia, liberarIdempotenciaParaReenvio, ehRejeicaoNaoDefinitiva, IdempotenciaJaConcluida } from '../../lib/idempotencia.js';
@@ -328,13 +329,22 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         .parse(req.body);
 
       // P3 — usuário limitado à filial só vende na própria filial.
-      exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), data.filialId);
+      // Desempenho: as três leituras abaixo são independentes e saem juntas
+      // (antes, uma depois da outra). As conferências continuam na mesma
+      // ordem: um erro de filial não permitida aparece antes de qualquer outro.
+      const [escopoFilial, filialDepositoLida, faixasLidas] = await Promise.allSettled([
+        filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS),
+        prisma.filial.findFirst({ where: { id: data.filialId, empresaId: user.empresaId }, select: { deposito: true } }),
+        alcadasDaEmpresa(user.empresaId, data.filialId),
+      ]);
+      const valorOuErro = <T,>(r: PromiseSettledResult<T>): T => { if (r.status === 'rejected') throw r.reason; return r.value; };
+      exigirFilialPermitida(valorOuErro(escopoFilial), data.filialId);
       // 04/12 — depósito não é cobrado como loja, então não vende.
-      if ((await prisma.filial.findFirst({ where: { id: data.filialId, empresaId: user.empresaId }, select: { deposito: true } }))?.deposito) {
+      if (valorOuErro(filialDepositoLida)?.deposito) {
         throw new ErroDeNegocio('Esta filial está marcada como depósito e não vende. Desmarque "depósito" em Configurações › Empresa e filiais.', 409);
       }
       // Configurações › PDV: limites de desconto desta filial (lidos fora da transação da venda).
-      const faixasDaVenda = await alcadasDaEmpresa(user.empresaId, data.filialId);
+      const faixasDaVenda = valorOuErro(faixasLidas);
 
       // I1 — autorização do supervisor no balcão (opcional; só pesa quando o
       // desconto passa da alçada do próprio operador).
@@ -834,16 +844,34 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // é usada por Estoque/Compras — elimina duplicação que existia
         // aqui antes.
 
+        // Desempenho: o cadastro completo dos produtos da venda é lido UMA vez
+        // (antes: uma leitura por item aqui e outra dentro de aplicarMovimento).
+        const produtosCompletos = new Map(
+          (await tx.produto.findMany({ where: { id: { in: [...new Set(itensCalculados.map((i) => i.produto.id))] }, empresaId: user.empresaId } }))
+            .map((p) => [p.id, p]),
+        );
+        const unidadesBase = new Map<string, { id: string; simbolo: string } | null>();
+        for (const p of produtosCompletos.values()) {
+          if (!kitPorTipo.has(p.tipoProdutoId)) kitPorTipo.set(p.tipoProdutoId, await produtoEhTipoKit(tx, user.empresaId, p.tipoProdutoId));
+        }
+        // Venda sem KIT (o caso comum): a baixa de estoque e o registro da
+        // unidade de cada item saem em lote, depois do laço, com o mesmo
+        // resultado da baixa item a item. Com KIT, segue item a item (os
+        // componentes podem ser os mesmos produtos vendidos avulsos).
+        const vendaSemKit = [...produtosCompletos.values()].every((p) => !kitPorTipo.get(p.tipoProdutoId));
+        const baixasEmLote: Array<{ produto: (typeof produtosCompletos extends Map<string, infer P> ? P : never); quantidade: number }> = [];
+        const unidadesEmLote: Array<{ id: string; unidadeVenda: string; fator: Prisma.Decimal; quantidadeBase: Prisma.Decimal }> = [];
         for (const [indice, item] of itensCalculados.entries()) {
-          const produto = await tx.produto.findFirst({ where: { id: item.produto.id, empresaId: user.empresaId } });
+          const produto = produtosCompletos.get(item.produto.id);
           if (!produto) throw NaoEncontrado('Produto não encontrado nesta empresa.');
 
-          const unidadeBase = produto.unidadeBaseId
-            ? await tx.unidade.findFirst({
-                where: { id: produto.unidadeBaseId, empresaId: user.empresaId },
-                select: { id: true },
-              })
-            : null;
+          if (produto.unidadeBaseId && !unidadesBase.has(produto.unidadeBaseId)) {
+            unidadesBase.set(produto.unidadeBaseId, await tx.unidade.findFirst({
+              where: { id: produto.unidadeBaseId, empresaId: user.empresaId },
+              select: { id: true, simbolo: true },
+            }));
+          }
+          const unidadeBase = produto.unidadeBaseId ? unidadesBase.get(produto.unidadeBaseId) ?? null : null;
 
           if (produto.unidadeBaseId && !unidadeBase) {
             throw NaoEncontrado('Unidade base do produto nao encontrada.');
@@ -855,6 +883,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             unidadeBaseId: unidadeBase?.id,
             quantidadeVenda: item.quantidade,
             unidadeVendaSimbolo: item.produto.unidade,
+            // Mesmo símbolo que a função leria (unidade base ou a unidade do produto).
+            simboloUnidadeBaseConhecido: unidadeBase ? unidadeBase.simbolo : produto.unidade,
           });
 
           // KIT (tipo de produto KIT): não tem estoque próprio. A venda expande a composição e
@@ -863,10 +893,17 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           // Produto com ficha técnica de PRODUÇÃO (ehKit sem o tipo KIT) baixa só o acabado,
           // porque os ingredientes já saíram na produção. Antes, todo produto com ehKit baixava
           // o próprio produto E os ingredientes (baixa dupla).
-          const tipoKit = await produtoEhTipoKit(tx, user.empresaId, produto.tipoProdutoId);
+          if (!kitPorTipo.has(produto.tipoProdutoId)) kitPorTipo.set(produto.tipoProdutoId, await produtoEhTipoKit(tx, user.empresaId, produto.tipoProdutoId));
+          const tipoKit = kitPorTipo.get(produto.tipoProdutoId)!;
           const expansao = tipoKit
             ? await expandirKitParaVenda(tx, user.empresaId, produto, conversao.quantidadeDestino.toNumber())
             : null;
+
+          if (vendaSemKit) {
+            unidadesEmLote.push({ id: idsDosItens[indice], unidadeVenda: item.produto.unidade, fator: new Prisma.Decimal(conversao.fator), quantidadeBase: new Prisma.Decimal(conversao.quantidadeDestino) });
+            if (produto.controlaEstoque) baixasEmLote.push({ produto, quantidade: conversao.quantidadeDestino.toNumber() });
+            continue;
+          }
 
           const snapshotAtualizado = await tx.vendaItem.updateMany({
             where: { id: idsDosItens[indice], vendaId: venda.id },
@@ -907,6 +944,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
                 documento: venda.id,
                 origem: data.origem,
                 kitProdutoId: produto.id,
+                filialJaConferida: true,
               });
             }
           } else if (produto.controlaEstoque) {
@@ -921,8 +959,34 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
               motivo: `Venda ${venda.id}`,
               documento: venda.id,
               origem: data.origem,
+              produtoJaLido: produto,
+              filialJaConferida: true,
             });
           }
+        }
+
+        if (unidadesEmLote.length) {
+          const valoresUnidade = unidadesEmLote.map((u) => Prisma.sql`(${u.id}, ${u.unidadeVenda}, ${u.fator.toString()}::numeric, ${u.quantidadeBase.toString()}::numeric)`);
+          const registrados = await tx.$executeRaw`
+            UPDATE "VendaItem" AS vi
+               SET "unidadeVenda" = v.unidade, "fatorAplicado" = v.fator, "quantidadeBase" = v.base
+              FROM (VALUES ${Prisma.join(valoresUnidade)}) AS v(id, unidade, fator, base)
+             WHERE vi."id" = v.id AND vi."vendaId" = ${venda.id}
+          `;
+          if (registrados !== unidadesEmLote.length) {
+            throw new ErroDeNegocio('Nao foi possivel registrar a conversao de unidade do item da venda.', 500);
+          }
+        }
+        if (baixasEmLote.length) {
+          await baixarVendaEmLote(tx, {
+            empresaId: user.empresaId,
+            filialId: data.filialId,
+            usuarioId: user.id,
+            motivo: `Venda ${venda.id}`,
+            documento: venda.id,
+            origem: data.origem,
+            linhas: baixasEmLote,
+          });
         }
 
         const hoje = dataOperacional;

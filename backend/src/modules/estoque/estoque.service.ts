@@ -52,6 +52,14 @@ export interface MovimentoInput {
   kitProdutoId?: string | null;
   /** Entrada gerada por recebimento de compra (rastreio pedido → recebimento → movimentação). */
   recebimentoId?: string | null;
+  /**
+   * Desempenho (venda do PDV): o cadastro do produto já lido NESTA mesma
+   * transação, para não ler de novo. Só é usado se for do mesmo produto e
+   * da mesma empresa; senão, a leitura acontece normalmente.
+   */
+  produtoJaLido?: { id: string; empresaId: string; nome: string; custo: Prisma.Decimal; permiteEstoqueNegativo: boolean; estoqueMinimo: Prisma.Decimal };
+  /** A filial já foi conferida (mesma empresa) nesta transação. */
+  filialJaConferida?: boolean;
 }
 
 /**
@@ -90,10 +98,13 @@ export async function aplicarMovimento(tx: Tx, input: MovimentoInput) {
   if (input.tipo === 'TRANSFERENCIA') {
     throw new ErroDeNegocio('Use /estoque/transferir para movimentações do tipo TRANSFERENCIA.', 400);
   }
-  const produto = await tx.produto.findFirst({ where: { id: input.produtoId, empresaId: input.empresaId } });
+  const reaproveita = input.produtoJaLido && input.produtoJaLido.id === input.produtoId && input.produtoJaLido.empresaId === input.empresaId;
+  const produto = reaproveita ? input.produtoJaLido! : await tx.produto.findFirst({ where: { id: input.produtoId, empresaId: input.empresaId } });
   if (!produto) throw NaoEncontrado('Produto não encontrado nesta empresa.');
-  const filial = await tx.filial.findFirst({ where: { id: input.filialId, empresaId: input.empresaId } });
-  if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
+  if (!input.filialJaConferida) {
+    const filial = await tx.filial.findFirst({ where: { id: input.filialId, empresaId: input.empresaId }, select: { id: true } });
+    if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
+  }
 
   // Leitura SOB TRAVA: saldoAnterior/saldoPosterior e valorTotal saem do saldo
   // real. Antes era uma leitura sem trava, e uma venda concorrente gravava a
@@ -181,6 +192,105 @@ export async function aplicarMovimento(tx: Tx, input: MovimentoInput) {
   });
 
   return { estoque, movimentacao, qtdAnterior: qtdAtual, qtdNova: novaQtd, estoqueMinimo: produto.estoqueMinimo };
+}
+
+/**
+ * Desempenho (venda do PDV): baixa de estoque de VÁRIAS linhas de uma venda
+ * com poucos comandos ao banco, com o MESMO resultado de chamar
+ * `aplicarMovimento` (tipo VENDA) linha por linha, na mesma ordem:
+ * - relê os saldos sob trava (as linhas já foram travadas em ordem fixa por
+ *   `travarEstoquesEmOrdem` no começo da transação; aqui não há espera);
+ * - confere linha a linha, na ordem do carrinho, o saldo e a regra de estoque
+ *   negativo, com a mesma mensagem de erro;
+ * - grava a quantidade e o valor de cada linha de Estoque num único UPDATE,
+ *   com a mesma condição de concorrência (saldo suficiente ou saldo igual ao
+ *   lido, quando o produto permite negativo);
+ * - grava as movimentações num único INSERT, com os mesmos saldos antes/depois
+ *   e custo, e horários em sequência para manter a ordem do extrato.
+ * Produto sem linha de Estoque na filial vai pelo caminho normal
+ * (`aplicarMovimento`), que sabe criar a linha.
+ */
+export async function baixarVendaEmLote(
+  tx: Tx,
+  input: {
+    empresaId: string;
+    filialId: string;
+    usuarioId?: string;
+    motivo: string;
+    documento: string;
+    origem: Origem;
+    linhas: Array<{
+      produto: { id: string; empresaId: string; nome: string; custo: Prisma.Decimal; permiteEstoqueNegativo: boolean; estoqueMinimo: Prisma.Decimal };
+      quantidade: number;
+    }>;
+  },
+): Promise<void> {
+  if (!input.linhas.length) return;
+  const ids = [...new Set(input.linhas.map((l) => l.produto.id))].sort();
+  const atuais = await tx.$queryRaw<Array<{ id: string; produtoId: string; quantidade: Prisma.Decimal }>>`
+    SELECT "id", "produtoId", "quantidade" FROM "Estoque"
+    WHERE "filialId" = ${input.filialId} AND "produtoId" IN (${Prisma.join(ids)})
+    ORDER BY "produtoId"
+    FOR UPDATE
+  `;
+  const linhaPorProduto = new Map(atuais.map((a) => [a.produtoId, a]));
+
+  type Estado = { estoqueId: string; lido: number; saldo: number; baixa: Prisma.Decimal; valorTotal: number; permiteNegativo: boolean };
+  const estados = new Map<string, Estado>();
+  const movimentos: Prisma.EstoqueMovimentacaoCreateManyInput[] = [];
+  const inicio = Date.now();
+  for (const linha of input.linhas) {
+    const atual = linhaPorProduto.get(linha.produto.id);
+    if (!atual) {
+      // Sem linha de estoque na filial: caminho normal (cria a linha ou recusa).
+      await aplicarMovimento(tx, {
+        empresaId: input.empresaId, filialId: input.filialId, produtoId: linha.produto.id, usuarioId: input.usuarioId,
+        tipo: 'VENDA', quantidade: linha.quantidade, motivo: input.motivo, documento: input.documento, origem: input.origem,
+        produtoJaLido: linha.produto, filialJaConferida: true,
+      });
+      continue;
+    }
+    const permiteNegativo = linha.produto.permiteEstoqueNegativo === true;
+    const estado = estados.get(linha.produto.id) ?? { estoqueId: atual.id, lido: Number(atual.quantidade), saldo: Number(atual.quantidade), baixa: new Prisma.Decimal(0), valorTotal: 0, permiteNegativo };
+    const qtdAtual = estado.saldo;
+    const novaQtd = qtdAtual - linha.quantidade;
+    if (novaQtd < 0 && !permiteNegativo) throw new ErroDeNegocio(`Estoque insuficiente para ${linha.produto.nome}: tem ${qtdAtual}, precisa ${linha.quantidade}.`, 400);
+    estado.saldo = novaQtd;
+    estado.baixa = estado.baixa.plus(linha.quantidade);
+    estado.valorTotal = Math.max(0, novaQtd) * Number(linha.produto.custo);
+    estados.set(linha.produto.id, estado);
+    movimentos.push({
+      empresaId: input.empresaId,
+      filialId: input.filialId,
+      produtoId: linha.produto.id,
+      usuarioId: input.usuarioId,
+      quantidade: -linha.quantidade,
+      tipo: 'VENDA',
+      motivo: input.motivo,
+      documento: input.documento,
+      origem: input.origem,
+      saldoAnterior: qtdAtual,
+      saldoPosterior: novaQtd,
+      custoUnitario: Number(linha.produto.custo),
+      kitProdutoId: null,
+      recebimentoId: null,
+      createdAt: new Date(inicio + movimentos.length),
+    });
+  }
+  if (!estados.size) return;
+
+  const valores = [...estados.values()].map((e) => Prisma.sql`(${e.estoqueId}, ${e.baixa.toString()}::numeric, ${new Prisma.Decimal(e.valorTotal).toString()}::numeric, ${e.lido.toString()}::numeric, ${e.permiteNegativo})`);
+  const alteradas = await tx.$executeRaw`
+    UPDATE "Estoque" AS e
+       SET "quantidade" = e."quantidade" - v.baixa,
+           "valorTotal" = v.valor,
+           "updatedAt" = CURRENT_TIMESTAMP
+      FROM (VALUES ${Prisma.join(valores)}) AS v(id, baixa, valor, lido, negativo)
+     WHERE e."id" = v.id
+       AND (CASE WHEN v.negativo THEN e."quantidade" = v.lido ELSE e."quantidade" >= v.baixa END)
+  `;
+  if (alteradas !== estados.size) throw Conflito('Estoque foi alterado por outra operação. Tente novamente.');
+  if (movimentos.length) await tx.estoqueMovimentacao.createMany({ data: movimentos });
 }
 
 export interface TransferenciaInput {

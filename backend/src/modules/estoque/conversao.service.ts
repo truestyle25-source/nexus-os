@@ -267,15 +267,20 @@ export async function converterParaUnidadeBaseVenda({
   unidadeBaseId,
   quantidadeVenda,
   unidadeVendaSimbolo,
+  simboloUnidadeBaseConhecido,
 }: {
   empresaId: string;
   produtoId: string;
   unidadeBaseId?: string;
   quantidadeVenda: number | string | Decimal;
   unidadeVendaSimbolo: string;
+  /** Símbolo da unidade base já lido por quem chama (evita reler unidade/produto). */
+  simboloUnidadeBaseConhecido?: string;
 }) {
   let simboloUnidadeBase: string;
-  if (unidadeBaseId) {
+  if (simboloUnidadeBaseConhecido) {
+    simboloUnidadeBase = simboloUnidadeBaseConhecido;
+  } else if (unidadeBaseId) {
     const unidadeBase = await prisma.unidade.findUnique({
       where: { id: unidadeBaseId },
       select: { id: true, simbolo: true },
