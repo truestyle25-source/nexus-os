@@ -263,7 +263,7 @@ function JanelaAjuste({ id, f, aoFechar, aoSalvar }: { id: string; f: Ficha; aoF
           </select>
         </Rotulo>
       </div>
-      <Rotulo texto="Ramos extras (cada um soma à mensalidade)">
+      <Rotulo texto="Complementos de outro ramo (cada um soma à mensalidade)">
         <div className="flex flex-wrap gap-3">
           {['MERCADO', 'ROUPAS', 'ALIMENTACAO'].filter((r) => r !== ramo).map((r) => (
             <label key={r} className="flex items-center gap-1.5 text-white/80"><input type="checkbox" checked={extras.includes(r)} onChange={() => setExtras(alterna(extras, r))} />{RAMO[r]}</label>

@@ -13,7 +13,7 @@ export const NOME_RAMO: Record<Ramo, string> = {
   MERCADO: 'Mercado, mercearia ou padaria',
   ROUPAS: 'Loja de roupas ou calçados',
   ALIMENTACAO: 'Restaurante, lanchonete ou delivery',
-  OUTRO: 'Outro tipo de loja',
+  OUTRO: 'Outro tipo de loja (varejo)',
 };
 
 export const PLANOS = ['ESSENCIAL', 'COMPLETO', 'REDE'] as const;
@@ -24,7 +24,7 @@ export type Plano = (typeof PLANOS)[number];
  * Configurações ficam sempre visíveis e não entram nesta lista.
  */
 const MODULOS_ESSENCIAL = [
-  'pdv', 'vendas', 'produtos', 'estoque', 'gondola', 'moda', 'compras', 'fornecedores', 'clientes',
+  'pdv', 'vendas', 'produtos', 'estoque', 'gondola', 'varejo', 'moda', 'compras', 'fornecedores', 'clientes',
   'financeiro', 'fluxo', 'dre', 'fiscal', 'relatorios', 'importacao', 'alertas',
 ] as const;
 const MODULOS_COMPLETO = [
@@ -56,7 +56,7 @@ export const CATALOGO_PLANOS: Record<Plano, DefinicaoPlano> = {
   REDE: {
     id: 'REDE', nome: 'Rede', resumo: 'Tudo do Completo para redes com várias lojas.',
     precoPadrao: 449.9, limiteFiliais: null, limiteUsuarios: null, modulos: MODULOS_COMPLETO,
-    destaques: ['3 lojas incluídas, mais lojas com desconto por faixa', 'Usuários sem limite', 'Transferência entre filiais', 'Relatórios consolidados', 'Atendimento prioritário'],
+    destaques: ['Loja a mais com desconto por faixa', 'Usuários sem limite', 'Transferência entre filiais', 'Relatórios consolidados', 'Atendimento prioritário'],
   },
 };
 
@@ -76,9 +76,17 @@ export function ehRamo(v: unknown): v is Ramo {
   return typeof v === 'string' && (RAMOS as readonly string[]).includes(v);
 }
 
-/** Telas próprias de um ramo: só aparecem para empresas desse ramo (ou sem ramo escolhido). */
+/**
+ * Telas próprias de um ramo: só aparecem para empresas desse ramo (ou sem ramo escolhido).
+ * 10/12/2026 (decisão do dono): cada ramo leva só o que é dele; outro ramo = complemento pago.
+ *  - Varejo (MERCADO e OUTRO): Gôndola inteira (validade e lote, sugestão de compra, etiquetas, balança).
+ *  - Alimentação: mesas, comandas e cozinha; da Gôndola, só a balança (comida por quilo).
+ *  - Moda (ROUPAS): grade, troca com vale-troca e comissão por vendedor.
+ * `varejo` não é tela do menu: é a parte da Gôndola que só o varejo usa.
+ */
 export const MODULOS_DO_RAMO: Record<string, Ramo[]> = {
   gondola: ['MERCADO', 'ALIMENTACAO', 'OUTRO'],
+  varejo: ['MERCADO', 'OUTRO'],
   mesas: ['ALIMENTACAO'],
   cozinha: ['ALIMENTACAO'],
   moda: ['ROUPAS'],
@@ -96,7 +104,7 @@ const MODULOS_ADICIONAL: Record<string, string[]> = { ia: ['ia'], clube: ['clube
  * Módulos visíveis. Empresa sem plano e sem ramo (as que já existiam) vê tudo: nenhuma
  * empresa antiga perde tela por causa desta mudança. `null` = sem restrição.
  * Mesas e cozinha entram no Essencial para quem é do ramo alimentação (é o básico dele).
- * Ramo extra (comprado à parte) libera as telas daquele ramo também.
+ * Complemento de outro ramo (comprado à parte) libera as telas daquele ramo também.
  */
 export function modulosDoPlano(plano: string | null | undefined, ramo?: string | null, extras: ExtrasPlano = {}): string[] | null {
   if (!ehPlano(plano) && !ehRamo(ramo)) return null;
@@ -135,12 +143,19 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   // 04/12 — telas de ramo barradas também no servidor (antes só sumiam do menu).
   // Gôndola: validade e lote, sugestão de compra, etiquetas e balança. A leitura do formato
   // da balança (GET /empresa/balanca) fica livre porque o PDV usa ao abrir.
-  [/^\/estoque\/(lotes|validade)(\/|$)/, 'gondola'],
-  [/^\/compras\/sugestao(\/|$)/, 'gondola'],
-  [/^\/produtos\/(etiquetas-alteradas|carga-balanca)(\/|$)/, 'gondola'],
+  // 10/12: validade, lote, sugestão de compra e etiquetas = só varejo; balança = varejo e alimentação.
+  [/^\/estoque\/(lotes|validade)(\/|$)/, 'varejo'],
+  [/^\/compras\/sugestao(\/|$)/, 'varejo'],
+  [/^\/produtos\/etiquetas-alteradas(\/|$)/, 'varejo'],
+  [/^\/produtos\/carga-balanca(\/|$)/, 'gondola'],
   [/^\/empresa\/balanca(\/|$)/, 'gondola', ['PUT', 'POST', 'PATCH', 'DELETE']],
-  // Moda: grade de tamanho e cor. Troca, vale-troca e comissão valem para todos os ramos.
+  // Moda: grade de tamanho e cor, troca com vale-troca e comissão por vendedor (10/12: só Moda).
+  // Cancelar a venda no PDV continua para todos (é direito do consumidor e não gera vale).
   [/^\/produtos\/[^/]+\/grade(\/|$)/, 'moda'],
+  [/^\/vendas\/[^/]+\/(devolvivel|devolucao)(\/|$)/, 'moda'],
+  [/^\/vales-troca(\/|$)/, 'moda'],
+  [/^\/pdv\/vendedores(\/|$)/, 'moda'],
+  [/^\/relatorios\/comissao(\/|$)/, 'moda'],
   // NEXUS CLUB (painel da loja): Completo, Rede ou adicional no Essencial.
   [/^\/clientes\/clube(\/|$)/, 'clube'],
 ];
@@ -163,7 +178,7 @@ export function rotaNoPlano(modulos: string[] | null, url: string, metodo?: stri
 export const NOME_MODULO: Record<string, string> = {
   mesas: 'Mesas e cozinha', ia: 'IA NEXUS', metas: 'Metas', rh: 'RH', ponto: 'Ponto', 'radar-organizacional': 'Radar organizacional',
   'central-integracoes': 'Marketplaces, WhatsApp e entrega por km',
-  gondola: 'Gôndola (validade, lote, balança e etiquetas)', moda: 'Grade de tamanho e cor', clube: 'NEXUS CLUB',
+  gondola: 'Balança', varejo: 'Gôndola (validade, lote, sugestão de compra e etiquetas)', moda: 'Moda (grade, vale-troca e comissão)', clube: 'NEXUS CLUB',
 };
 
 /**
