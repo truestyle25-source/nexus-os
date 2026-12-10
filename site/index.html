@@ -238,7 +238,7 @@ h2{font-size:clamp(32px,3.8vw,50px);line-height:1.06;letter-spacing:-.04em;margi
 /* cobrança */
 .billing{margin-top:22px;border:1px solid var(--border);border-radius:24px;background:var(--surface);padding:32px}
 .billing h3{margin:0 0 18px;font-size:22px;letter-spacing:-.02em}
-.bill-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:24px}
+.bill-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-bottom:24px}
 .bill{background:var(--surface-3);border:1px solid var(--border);border-radius:16px;padding:18px}
 .bill b{display:block;margin-bottom:6px}
 .bill p{margin:0;font-size:13.5px;color:var(--ink-3)}
@@ -738,7 +738,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     <div class="head-center rv">
       <span class="eyebrow">Planos</span>
       <h2>Preço justo, sem surpresa.</h2>
-      <p class="sub">Comece grátis por 7 dias. Depois escolha o plano do tamanho da sua operação. Sem fidelidade.</p>
+      <p class="sub">Comece grátis por 7 dias. Depois escolha o plano do tamanho da sua operação. Mensal sem fidelidade.</p>
       <div class="toggle" role="group" aria-label="Forma de pagamento">
         <button class="on" data-cycle="m">Mensal</button>
         <button data-cycle="a">Anual <em>2 meses grátis</em></button>
@@ -795,7 +795,8 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <h3>Como funciona a cobrança</h3>
       <div class="bill-grid">
         <div class="bill"><b>Teste grátis de 7 dias</b><p>Sem cartão. No fim do teste você escolhe o plano. Se não escolher, o sistema fica só para consulta e seus dados continuam guardados.</p></div>
-        <div class="bill"><b>Pagamento</b><p>Mensal ou anual (paga 10 meses e usa 12), por PIX, boleto ou cartão. Sem fidelidade: cancele quando quiser.</p></div>
+        <div class="bill"><b>Pagamento</b><p>Mensal ou anual, por PIX, boleto ou cartão. Mensal sem fidelidade: cancele quando quiser, e o acesso segue até o fim do mês pago.</p></div>
+        <div class="bill" id="cond-anual"><b>Plano anual: 12 meses</b><p>Paga 10 mensalidades de uma vez e usa 12. É um compromisso de 12 meses: se desistir ou deixar de usar antes, não há reembolso do período restante, e o acesso segue até o fim. Pode pedir a não renovação sem multa. Direitos legais garantidos. <a href="/cancelamento#anual" style="color:var(--accent-2)">Ver a política</a>.</p></div>
         <div class="bill"><b>Atraso</b><p>Você recebe aviso antes do vencimento. Com mais de 3 dias de atraso, o acesso é pausado até o pagamento.</p></div>
       </div>
       <table class="bill-table">
@@ -853,7 +854,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <details><summary>Emite nota fiscal?</summary><p>Sim, NFC-e e NF-e, emitidas pela Focus NFe. Você precisa do certificado digital A1 da empresa e de uma conta na Focus NFe, e liga a emissão na Central de Integrações.</p></details>
       <details><summary>Serve para mais de uma loja?</summary><p>Sim. Todo plano inclui 1 loja e você soma as lojas a mais. No Rede não há limite de lojas e o preço por loja cai conforme a rede cresce. Depósito não é cobrado como loja.</p></details>
       <details><summary>Consigo trazer meus produtos de outro sistema?</summary><p>Sim. A tela de Importação lê planilhas de produtos e clientes, e as notas de compra entram pelo XML do fornecedor.</p></details>
-      <details><summary>Tem fidelidade ou multa para cancelar?</summary><p>Não. O plano é mensal e você cancela quando quiser, sem multa. No anual, você paga 10 meses e usa 12. Depois de cancelar, seus dados ficam disponíveis para consulta e exportação. Veja a <a href="/cancelamento" style="color:var(--accent-2)">Política de Cancelamento</a>.</p></details>
+      <details><summary>Tem fidelidade ou multa para cancelar?</summary><p>No mensal, não: você cancela quando quiser, sem multa, e usa até o fim do mês pago. O anual é um compromisso de 12 meses (paga 10, usa 12): você pode pedir a não renovação sem multa, mas não há reembolso do período restante por desistência ou não uso, e o acesso segue até o fim dos 12 meses. Depois que o acesso termina, seus dados ficam 30 dias para consulta e exportação. Veja a <a href="/cancelamento" style="color:var(--accent-2)">Política de Cancelamento</a>.</p></details>
       <details><summary>O que acontece no fim dos 7 dias grátis?</summary><p>Você escolhe um plano e a forma de pagamento. Se não escolher, nada é cobrado: o sistema fica só para consulta, com seus dados guardados, até você contratar.</p></details>
       <details><summary>Como funciona o teste grátis?</summary><p>Você cria a sua empresa em poucos minutos e usa por 7 dias. Só depois escolhe o plano.</p></details>
     </div>
@@ -938,7 +939,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       document.querySelectorAll('.price b').forEach(function (p) { p.textContent = anual ? p.dataset.a : p.dataset.m; });
       document.querySelectorAll('[data-note]').forEach(function (n, i) {
         var tot = ['1.499,00', '2.499,00', '4.499,00'][i];
-        n.textContent = anual ? 'R$ ' + tot + ' por ano, à vista' : '';
+        n.textContent = anual ? 'R$ ' + tot + ' por ano, à vista · compromisso de 12 meses, sem reembolso por desistência' : '';
       });
     });
   });

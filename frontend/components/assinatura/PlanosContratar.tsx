@@ -58,6 +58,8 @@ export default function PlanosContratar({
   const [link, setLink] = useState<string | null>(null);
   const [confirmarCancelar, setConfirmarCancelar] = useState(false);
   const [ciclo, setCiclo] = useState<'MENSAL' | 'ANUAL'>(cicloAtual === 'ANUAL' ? 'ANUAL' : 'MENSAL');
+  // Política de Reembolso do plano anual, item 8: aceite expresso das condições antes de pagar.
+  const [aceiteAnual, setAceiteAnual] = useState(false);
   // Quanto cada plano custa PARA ESTA EMPRESA hoje (lojas que vendem + extras), antes de contratar.
   const [previas, setPrevias] = useState<Record<string, { total: number; valorCobranca: number; lojasExtras: number } | null>>({});
   useEffect(() => {
@@ -71,7 +73,11 @@ export default function PlanosContratar({
   async function contratar(plano: string) {
     setErro(null); setLink(null); setEnviando(plano);
     try {
-      const { data } = await api.post<{ linkPagamento: string | null }>('/assinatura/contratar', { plano, forma, ciclo });
+      if (ciclo === 'ANUAL' && !aceiteAnual) {
+        setErro('Para contratar o plano anual, marque que leu e aceita as condições do plano anual.');
+        return;
+      }
+      const { data } = await api.post<{ linkPagamento: string | null }>('/assinatura/contratar', { plano, forma, ciclo, ...(ciclo === 'ANUAL' ? { aceiteAnual: true } : {}) });
       setLink(data?.linkPagamento ?? null);
       aoMudar();
     } catch (e: any) {
@@ -131,6 +137,25 @@ export default function PlanosContratar({
             </button>
           ))}
         </div>
+        {ciclo === 'ANUAL' && (
+          <div className="mt-4 rounded-[14px] border border-amber-400/25 bg-amber-400/[0.06] p-4 text-[12.5px] text-white/75 leading-relaxed">
+            <div className="text-[13px] font-semibold text-amber-100">Condições do plano anual (leia antes de contratar)</div>
+            <ul className="mt-2 space-y-1">
+              <li>• <b>Prazo:</b> 12 meses. Você paga {anualMesesPagos} mensalidades e usa 12 (desconto de {12 - anualMesesPagos} mensalidades).</li>
+              <li>• <b>Valor total:</b> o valor de 12 meses mostrado no plano escolhido, cobrado de uma vez, pela forma de pagamento marcada acima ({FORMAS.find((f) => f.id === forma)?.nome ?? forma}).</li>
+              <li>• <b>Sem reembolso por desistência:</b> se você deixar de usar ou cancelar antes do fim dos 12 meses, não há devolução do período restante. O acesso continua até o fim do período contratado.</li>
+              <li>• <b>Não renovação:</b> você pode pedir a qualquer momento que o plano não renove ao fim dos 12 meses, sem multa.</li>
+              <li>• Seus direitos previstos em lei continuam valendo (arrependimento quando aplicável, cobrança indevida, falha relevante do serviço).</li>
+            </ul>
+            <label className="mt-3 flex items-start gap-2 cursor-pointer text-white/85">
+              <input type="checkbox" checked={aceiteAnual} onChange={(e) => setAceiteAnual(e.target.checked)} className="mt-0.5 accent-[#7C3AED]" />
+              <span>
+                Li e aceito as condições do plano anual e a{' '}
+                <a href="https://www.nexusos.app.br/cancelamento#anual" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 text-[#C4B5FD]">Política de Cancelamento e Reembolso</a>.
+              </span>
+            </label>
+          </div>
+        )}
         <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-3">
           {planos.map((p) => {
             const atual = planoAtual === p.id;
@@ -147,7 +172,12 @@ export default function PlanosContratar({
                 {previas[p.id] && (
                   <div className="mt-2 rounded-[10px] bg-white/[0.04] border border-white/[0.06] px-2.5 py-1.5 text-[12px] text-white/80">
                     Para você ({lojas} loja{lojas === 1 ? '' : 's'}): <b>{formatBRL(previas[p.id]!.total)}</b>/mês
-                    {ciclo === 'ANUAL' && <span className="text-white/50"> · {formatBRL(previas[p.id]!.valorCobranca)} por ano</span>}
+                    {ciclo === 'ANUAL' && (
+                      <span className="block text-white/60">
+                        Total de 12 meses: <b className="text-white/85">{formatBRL(previas[p.id]!.valorCobranca)}</b>
+                        {previas[p.id]!.total * 12 - previas[p.id]!.valorCobranca > 0.009 && <> · desconto de {formatBRL(previas[p.id]!.total * 12 - previas[p.id]!.valorCobranca)}</>}
+                      </span>
+                    )}
                   </div>
                 )}
                 <p className="mt-1 text-[12px] text-white/50 leading-relaxed">{p.resumo}</p>
@@ -157,7 +187,7 @@ export default function PlanosContratar({
                 </ul>
                 <button
                   type="button"
-                  disabled={!cobrancaAutomatica || enviando !== null || (atual && temCobranca)}
+                  disabled={!cobrancaAutomatica || enviando !== null || (atual && temCobranca) || (ciclo === 'ANUAL' && !aceiteAnual)}
                   onClick={() => contratar(p.id)}
                   className="mt-4 h-10 rounded-[10px] bg-[#7C3AED] hover:bg-[#6B4FE0] text-white text-[12.5px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
@@ -209,7 +239,7 @@ export default function PlanosContratar({
             <li>• Até 3 dias de atraso: tudo funciona normalmente, com um aviso no topo dizendo o dia do bloqueio.</li>
             <li>• A partir do 4º dia: o sistema fica bloqueado (abrem só esta tela, a Ajuda e a exportação dos seus dados) até o pagamento.</li>
             <li>• Pagou: libera na hora, sem precisar falar com ninguém.</li>
-            <li>• Seus dados nunca são apagados por atraso.</li>
+            <li>• Se o bloqueio passar de 90 dias sem pagamento, os dados são anonimizados (avisamos por e-mail no 30º e no 83º dia). Pagou antes: nada é apagado.</li>
           </ul>
           {temCobranca && (
             <div className="mt-4 border-t border-white/[0.06] pt-4">
@@ -219,7 +249,10 @@ export default function PlanosContratar({
                 </button>
               ) : (
                 <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                  <span className="text-red-200">Cancelar? O sistema fica só para consulta.</span>
+                  <span className="text-red-200">
+                    Cancelar? As próximas cobranças param (o plano não renova). O acesso completo segue até o fim do período já pago; depois o sistema fica só para consulta.
+                    {cicloAtual === 'ANUAL' && ' No plano anual não há reembolso do período restante.'}
+                  </span>
                   <button type="button" onClick={cancelar} disabled={enviando !== null} className="h-8 px-3 rounded-[10px] bg-red-500/20 border border-red-500/30 text-red-200">Sim, cancelar</button>
                   <button type="button" onClick={() => setConfirmarCancelar(false)} className="h-8 px-3 rounded-[10px] border border-white/10 text-white/60">Não</button>
                 </div>

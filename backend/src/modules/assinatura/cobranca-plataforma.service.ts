@@ -145,24 +145,50 @@ export async function contratarPlano(empresaId: string, usuarioId: string, plano
       clienteId = String(c.json.id);
     }
   }
+  // Cancelou mas ainda está no período pago e voltou atrás: segue em dia, e a 1ª cobrança nova
+  // só vence quando acabar o que já foi pago (não cobra duas vezes o mesmo período).
+  const aindaPago = assinatura.status === 'CANCELADA' && assinatura.canceladaEm && assinatura.canceladaEm > new Date() ? assinatura.canceladaEm : null;
+  const base1 = aindaPago && aindaPago > assinatura.trialFim ? aindaPago : assinatura.trialFim;
   const s = await chamar(`${base}/subscriptions`, {
     method: 'POST', headers,
-    body: { customer: clienteId, billingType: forma, value: m.valorCobranca, nextDueDate: primeiroVencimento(assinatura.trialFim), cycle, description: descricao(m), externalReference: assinatura.id },
+    body: { customer: clienteId, billingType: forma, value: m.valorCobranca, nextDueDate: primeiroVencimento(base1), cycle, description: descricao(m), externalReference: assinatura.id },
   });
   if (!s.ok || !s.json?.id) throw erro(s);
   await prisma.assinatura.update({
     where: { id: assinatura.id },
-    data: { plano, valorMensal: valor, ciclo, cobrancaProvedor: 'ASAAS', cobrancaClienteId: clienteId, cobrancaAssinaturaId: String(s.json.id), cobrancaForma: forma, canceladaEm: null, proximaCobranca: s.json.nextDueDate ? new Date(`${s.json.nextDueDate}T12:00:00Z`) : null },
+    data: { ...(aindaPago ? { status: 'ATIVA' as const } : {}), plano, valorMensal: valor, ciclo, cobrancaProvedor: 'ASAAS', cobrancaClienteId: clienteId, cobrancaAssinaturaId: String(s.json.id), cobrancaForma: forma, canceladaEm: null, proximaCobranca: s.json.nextDueDate ? new Date(`${s.json.nextDueDate}T12:00:00Z`) : null },
   });
   const lista = await sincronizarPagamentos(assinatura.id, String(s.json.id));
   esquecerAcesso(empresaId);
   return { linkPagamento: lista.find((p) => !PAGO.has(p.status))?.invoiceUrl ?? null, plano, valor };
 }
 
-/** `quando`: data gravada em canceladaEm (padrão: agora). A exclusão por atraso usa a data do bloqueio. */
-export async function cancelarAssinatura(empresaId: string, quando: Date = new Date()) {
+/**
+ * Fim do período já pago: vencimento do último pagamento pago + 1 mês (12 no anual).
+ * Política de Cancelamento/Reembolso (10/12/2026): quem cancela usa até o fim do que pagou.
+ */
+export async function fimDoPeriodoPago(assinaturaId: string, ciclo: string | null | undefined, agora: Date = new Date()): Promise<Date> {
+  const ultimo = await prisma.pagamento.findFirst({
+    where: { assinaturaId, status: 'PAGO' },
+    orderBy: [{ vencimento: { sort: 'desc', nulls: 'last' } }, { pagoEm: { sort: 'desc', nulls: 'last' } }],
+    select: { vencimento: true, pagoEm: true },
+  });
+  const ref = ultimo?.vencimento ?? ultimo?.pagoEm;
+  if (!ref) return agora;
+  const fim = new Date(ref);
+  fim.setUTCMonth(fim.getUTCMonth() + (ciclo === 'ANUAL' ? 12 : 1));
+  return fim > agora ? fim : agora;
+}
+
+/**
+ * Cancela: para as próximas cobranças no Asaas (não renova) e grava em canceladaEm até quando
+ * o acesso segue completo. Sem `quando`: assinatura em dia usa o fim do período já pago; teste
+ * ou atraso, agora. A exclusão por atraso passa a data do bloqueio.
+ */
+export async function cancelarAssinatura(empresaId: string, quando?: Date): Promise<{ acessoAte: Date }> {
   const assinatura = await prisma.assinatura.findUnique({ where: { empresaId } });
   if (!assinatura) throw new ErroDeNegocio('Assinatura não encontrada.', 404);
+  if (!quando) quando = assinatura.status === 'ATIVA' ? await fimDoPeriodoPago(assinatura.id, assinatura.ciclo) : new Date();
   if (assinatura.cobrancaAssinaturaId) {
     const { base, headers } = config();
     const r = await chamar(`${base}/subscriptions/${encodeURIComponent(assinatura.cobrancaAssinaturaId)}`, { method: 'DELETE', headers });
@@ -170,6 +196,7 @@ export async function cancelarAssinatura(empresaId: string, quando: Date = new D
   }
   await prisma.assinatura.update({ where: { id: assinatura.id }, data: { status: 'CANCELADA', canceladaEm: quando } });
   esquecerAcesso(empresaId);
+  return { acessoAte: quando };
 }
 
 /**
@@ -194,7 +221,8 @@ export async function aplicarPagamentoConfirmado(pagamentoAsaasId: string) {
       where: { id: assinatura.id },
       data: outraVencida
         ? { status: 'ATRASADA', atrasadaDesde: outraVencida.vencimento }
-        : { status: assinatura.status === 'CANCELADA' ? 'CANCELADA' : 'ATIVA', atrasadaDesde: null, ...(proxima?.vencimento ? { proximaCobranca: proxima.vencimento } : {}) },
+        // Cancelada de vez (canceladaEm gravado) continua cancelada; recontratada (canceladaEm zerado) volta a ATIVA.
+        : { status: assinatura.status === 'CANCELADA' && assinatura.canceladaEm ? 'CANCELADA' : 'ATIVA', atrasadaDesde: null, ...(proxima?.vencimento ? { proximaCobranca: proxima.vencimento } : {}) },
     });
   } else if (p.status === 'OVERDUE' && assinatura.status !== 'CANCELADA') {
     const venc = p.dueDate ? new Date(`${p.dueDate}T12:00:00Z`) : new Date();

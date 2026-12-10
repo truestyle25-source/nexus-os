@@ -203,6 +203,8 @@ export interface EstadoAssinatura {
   /** Bloqueio feito à mão pelo dono no NEXUS Admin: BLOQUEADO ou SOMENTE_LEITURA. */
   bloqueioManual?: string | null;
   bloqueioMensagem?: string | null;
+  /** Cancelada: até esta data o acesso segue completo (período já pago). */
+  canceladaEm?: Date | string | null;
 }
 
 const DIA = 86_400_000;
@@ -224,7 +226,8 @@ export interface Acesso {
  *  - pagamento atrasado até 3 dias → AVISO (tudo funciona, com faixa dizendo que está
  *    atrasado e em que dia será bloqueado);
  *  - atrasado há mais de 3 dias → BLOQUEADO (só assinatura, suporte e exportação LGPD);
- *  - teste vencido ou assinatura cancelada → SOMENTE_LEITURA (consulta e exporta, não vende).
+ *  - cancelada: acesso completo até o fim do período já pago (canceladaEm no futuro);
+ *    depois, e também com teste vencido → SOMENTE_LEITURA (consulta e exporta, não vende).
  */
 export function nivelDeAcesso(a: EstadoAssinatura, agora: Date = new Date()): Acesso {
   const base = { diasAtraso: 0, diasRestantesTeste: null as number | null };
@@ -258,8 +261,14 @@ export function nivelDeAcesso(a: EstadoAssinatura, agora: Date = new Date()): Ac
     }
     case 'EXPIRADA':
       return { ...base, nivel: 'SOMENTE_LEITURA', motivo: 'O teste grátis terminou. Escolha um plano para continuar vendendo.' };
-    case 'CANCELADA':
+    case 'CANCELADA': {
+      const ate = a.canceladaEm ? new Date(a.canceladaEm) : null;
+      if (ate && ate.getTime() > agora.getTime()) {
+        const dia = ate.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+        return { ...base, nivel: 'LIVRE', motivo: `Assinatura cancelada: o acesso completo segue até ${dia} (período já pago). Depois o sistema fica só para consulta.` };
+      }
       return { ...base, nivel: 'SOMENTE_LEITURA', motivo: 'Assinatura cancelada. Os dados continuam disponíveis para consulta e exportação.' };
+    }
     default:
       return { ...base, nivel: 'LIVRE', motivo: '' };
   }

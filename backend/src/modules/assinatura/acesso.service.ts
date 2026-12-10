@@ -63,7 +63,7 @@ export async function acessoDaEmpresa(empresaId: string, agora = new Date()): Pr
   const c = cache.get(empresaId);
   if (c && c.ate > agora.getTime()) return c.acesso;
   const acesso = await comoSistema('assinatura:acesso', async () => {
-    const a = await prisma.assinatura.findUnique({ where: { empresaId }, select: { status: true, trialFim: true, atrasadaDesde: true, isenta: true, bloqueioManual: true, bloqueioMensagem: true } });
+    const a = await prisma.assinatura.findUnique({ where: { empresaId }, select: { status: true, trialFim: true, atrasadaDesde: true, isenta: true, bloqueioManual: true, bloqueioMensagem: true, canceladaEm: true } });
     // Empresa sem registro de assinatura (criada antes do cadastro automático): não bloqueia.
     if (!a) return { nivel: 'LIVRE', motivo: '', diasAtraso: 0, diasRestantesTeste: null } as Acesso;
     const isenta = a.isenta || (await empresaDoDonoDaPlataforma(empresaId));

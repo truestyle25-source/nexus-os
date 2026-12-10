@@ -9,6 +9,8 @@ import { catalogoPublico, ehRamo, modulosDoPlano, PLANOS, RAMOS, NOME_RAMO } fro
 import { passosDoGuia } from './guia.js';
 import { avisosAtivos } from './avisos.service.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
+import { registrarAceite, VERSAO_REEMBOLSO_ANUAL } from '../termos/termos.routes.js';
+import { ipDoCliente } from '../../lib/client-ip.js';
 import { mensalidadeDaEmpresa, ramoTravado, tabelaDePrecos, contarLojasCobradas } from './licenca.service.js';
 
 export async function assinaturaRoutes(app: FastifyInstance) {
@@ -39,7 +41,7 @@ export async function assinaturaRoutes(app: FastifyInstance) {
     return {
       ...publico, status,
       checkoutUrl: assinatura.checkoutUrl || process.env.INFINITEPAY_CHECKOUT_URL || null,
-      temCobrancaRecorrente: Boolean(assinatura.cobrancaAssinaturaId),
+      temCobrancaRecorrente: Boolean(assinatura.cobrancaAssinaturaId) && assinatura.status !== 'CANCELADA',
       cobrancaAutomatica: cobrancaConfigurada(),
       bloqueioLigado: bloqueioLigado(),
       acesso, pagamentos,
@@ -73,18 +75,38 @@ export async function assinaturaRoutes(app: FastifyInstance) {
     return { checkoutUrl, valorMensal: Number(assinatura.valorMensal), aviso: 'O acesso não é liberado por clique. A ativação depende de confirmação oficial do pagamento.' };
   });
 
-  const esquemaContratar = z.object({ plano: z.enum(PLANOS), forma: z.enum(['PIX', 'BOLETO', 'CREDIT_CARD', 'UNDEFINED']).default('UNDEFINED'), ciclo: z.enum(['MENSAL', 'ANUAL']).default('MENSAL') });
+  // aceiteAnual: Política de Reembolso do plano anual, item 8 — o cliente vê e aceita prazo de
+  // 12 meses, valor total, desconto, forma de pagamento e que não há reembolso por desistência.
+  const esquemaContratar = z.object({ plano: z.enum(PLANOS), forma: z.enum(['PIX', 'BOLETO', 'CREDIT_CARD', 'UNDEFINED']).default('UNDEFINED'), ciclo: z.enum(['MENSAL', 'ANUAL']).default('MENSAL'), aceiteAnual: z.boolean().optional() });
   app.post('/assinatura/contratar', { preHandler: [(app as any).authenticate, await permissaoMiddleware('empresa', 'editar')] }, async (req: any) => {
     const d = esquemaContratar.parse(req.body);
+    if (d.ciclo === 'ANUAL' && d.aceiteAnual !== true) {
+      throw new ErroDeNegocio('Para contratar o plano anual, leia e aceite as condições do plano anual (prazo de 12 meses, sem reembolso por desistência).', 400);
+    }
+    // Condições mostradas na tela, gravadas junto com o aceite.
+    const previa = d.ciclo === 'ANUAL' ? await mensalidadeDaEmpresa(req.user.empresaId, { plano: d.plano, ciclo: 'ANUAL' }) : null;
     const r = await contratarPlano(req.user.empresaId, req.user.id, d.plano, d.forma, d.ciclo);
-    await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'Assinatura', valorNovo: { plano: d.plano, forma: d.forma, ciclo: d.ciclo, valor: r.valor }, origem: 'MANUAL', ip: req.ip, contexto: 'Contratar/trocar plano' });
+    const condicoesAnual = previa ? {
+      prazoMeses: 12, valorTotalAno: previa.valorCobranca, valorMensalEquivalente: previa.total,
+      desconto: Math.round((previa.total * 12 - previa.valorCobranca) * 100) / 100, forma: d.forma,
+      politica: VERSAO_REEMBOLSO_ANUAL, semReembolsoPorDesistencia: true,
+    } : undefined;
+    if (condicoesAnual) {
+      const u = await prisma.usuario.findUnique({ where: { id: req.user.id }, select: { nome: true, email: true } });
+      await registrarAceite(prisma, {
+        empresaId: req.user.empresaId, usuarioId: req.user.id, usuarioNome: u?.nome ?? '', usuarioEmail: u?.email ?? '',
+        canal: 'PLANO_ANUAL', versaoTermos: VERSAO_REEMBOLSO_ANUAL, ip: ipDoCliente(req), userAgent: String(req.headers['user-agent'] ?? ''),
+      });
+    }
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'Assinatura', valorNovo: { plano: d.plano, forma: d.forma, ciclo: d.ciclo, valor: r.valor, ...(condicoesAnual ? { aceiteCondicoesAnual: condicoesAnual } : {}) }, origem: 'MANUAL', ip: req.ip, contexto: 'Contratar/trocar plano' });
     return r;
   });
 
+  // Não renova: para as próximas cobranças; o acesso completo segue até o fim do período já pago.
   app.post('/assinatura/cancelar', { preHandler: [(app as any).authenticate, await permissaoMiddleware('empresa', 'editar')] }, async (req: any) => {
-    await cancelarAssinatura(req.user.empresaId);
-    await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'ALTERAR_CONFIG', entidade: 'Assinatura', origem: 'MANUAL', ip: req.ip, contexto: 'Cancelamento pelo cliente' });
-    return { ok: true };
+    const { acessoAte } = await cancelarAssinatura(req.user.empresaId);
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'ALTERAR_CONFIG', entidade: 'Assinatura', valorNovo: { acessoAte }, origem: 'MANUAL', ip: req.ip, contexto: 'Cancelamento pelo cliente' });
+    return { ok: true, acessoAte };
   });
 
   // Aviso do Asaas da plataforma. Público, protegido pelo token; o pagamento é conferido na API.

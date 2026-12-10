@@ -21,6 +21,9 @@ export const VERSAO_TERMOS = '2026-12-10';
 export const VERSAO_PRIVACIDADE = '2026-12-10';
 export const URL_TERMOS = 'https://www.nexusos.app.br/termos';
 export const URL_PRIVACIDADE = 'https://www.nexusos.app.br/privacidade';
+/** Política de Reembolso do plano anual (na Política de Cancelamento). Aceite no checkout do anual. */
+export const VERSAO_REEMBOLSO_ANUAL = 'reembolso-anual-2026-12-10';
+export const URL_CANCELAMENTO = 'https://www.nexusos.app.br/cancelamento';
 
 /** Quem pode aceitar em nome da empresa (Termos, item 3, III: representar a empresa). */
 export const CARGOS_QUE_ACEITAM = /^(GESTOR|ADMIN|ADMINISTRADOR|DONO|PROPRIETARIO)$/i;
@@ -29,7 +32,7 @@ type Cliente = Prisma.TransactionClient | typeof prisma;
 
 export async function registrarAceite(
   db: Cliente,
-  d: { empresaId: string; usuarioId: string | null; usuarioNome: string; usuarioEmail: string; canal: 'CADASTRO' | 'SISTEMA'; ip?: string | null; userAgent?: string | null },
+  d: { empresaId: string; usuarioId: string | null; usuarioNome: string; usuarioEmail: string; canal: 'CADASTRO' | 'SISTEMA' | 'PLANO_ANUAL'; ip?: string | null; userAgent?: string | null; versaoTermos?: string },
 ) {
   return db.aceiteTermosNexus.create({
     data: {
@@ -37,7 +40,7 @@ export async function registrarAceite(
       usuarioId: d.usuarioId,
       usuarioNome: d.usuarioNome.slice(0, 200),
       usuarioEmail: d.usuarioEmail.slice(0, 200),
-      versaoTermos: VERSAO_TERMOS,
+      versaoTermos: d.versaoTermos ?? VERSAO_TERMOS,
       versaoPrivacidade: VERSAO_PRIVACIDADE,
       canal: d.canal,
       ip: d.ip?.slice(0, 100) ?? null,
