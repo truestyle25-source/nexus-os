@@ -1,0 +1,452 @@
+{
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/admin",
+      "destination": "https://app.nexusos.app.br/admin",
+      "permanent": false
+    },
+    {
+      "source": "/admin/:rest*",
+      "destination": "https://app.nexusos.app.br/admin/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/ajuda",
+      "destination": "https://app.nexusos.app.br/ajuda",
+      "permanent": false
+    },
+    {
+      "source": "/ajuda/:rest*",
+      "destination": "https://app.nexusos.app.br/ajuda/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/alertas",
+      "destination": "https://app.nexusos.app.br/alertas",
+      "permanent": false
+    },
+    {
+      "source": "/alertas/:rest*",
+      "destination": "https://app.nexusos.app.br/alertas/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/assinatura",
+      "destination": "https://app.nexusos.app.br/assinatura",
+      "permanent": false
+    },
+    {
+      "source": "/assinatura/:rest*",
+      "destination": "https://app.nexusos.app.br/assinatura/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/auditoria",
+      "destination": "https://app.nexusos.app.br/auditoria",
+      "permanent": false
+    },
+    {
+      "source": "/auditoria/:rest*",
+      "destination": "https://app.nexusos.app.br/auditoria/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/central-integracoes",
+      "destination": "https://app.nexusos.app.br/central-integracoes",
+      "permanent": false
+    },
+    {
+      "source": "/central-integracoes/:rest*",
+      "destination": "https://app.nexusos.app.br/central-integracoes/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/clientes",
+      "destination": "https://app.nexusos.app.br/clientes",
+      "permanent": false
+    },
+    {
+      "source": "/clientes/:rest*",
+      "destination": "https://app.nexusos.app.br/clientes/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/compras",
+      "destination": "https://app.nexusos.app.br/compras",
+      "permanent": false
+    },
+    {
+      "source": "/compras/:rest*",
+      "destination": "https://app.nexusos.app.br/compras/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/configuracoes",
+      "destination": "https://app.nexusos.app.br/configuracoes",
+      "permanent": false
+    },
+    {
+      "source": "/configuracoes/:rest*",
+      "destination": "https://app.nexusos.app.br/configuracoes/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/cozinha",
+      "destination": "https://app.nexusos.app.br/cozinha",
+      "permanent": false
+    },
+    {
+      "source": "/cozinha/:rest*",
+      "destination": "https://app.nexusos.app.br/cozinha/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/dre",
+      "destination": "https://app.nexusos.app.br/dre",
+      "permanent": false
+    },
+    {
+      "source": "/dre/:rest*",
+      "destination": "https://app.nexusos.app.br/dre/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/estoque",
+      "destination": "https://app.nexusos.app.br/estoque",
+      "permanent": false
+    },
+    {
+      "source": "/estoque/:rest*",
+      "destination": "https://app.nexusos.app.br/estoque/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/financeiro",
+      "destination": "https://app.nexusos.app.br/financeiro",
+      "permanent": false
+    },
+    {
+      "source": "/financeiro/:rest*",
+      "destination": "https://app.nexusos.app.br/financeiro/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/fiscal",
+      "destination": "https://app.nexusos.app.br/fiscal",
+      "permanent": false
+    },
+    {
+      "source": "/fiscal/:rest*",
+      "destination": "https://app.nexusos.app.br/fiscal/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/fluxo",
+      "destination": "https://app.nexusos.app.br/fluxo",
+      "permanent": false
+    },
+    {
+      "source": "/fluxo/:rest*",
+      "destination": "https://app.nexusos.app.br/fluxo/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/fornecedores",
+      "destination": "https://app.nexusos.app.br/fornecedores",
+      "permanent": false
+    },
+    {
+      "source": "/fornecedores/:rest*",
+      "destination": "https://app.nexusos.app.br/fornecedores/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/gondola",
+      "destination": "https://app.nexusos.app.br/gondola",
+      "permanent": false
+    },
+    {
+      "source": "/gondola/:rest*",
+      "destination": "https://app.nexusos.app.br/gondola/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/ia",
+      "destination": "https://app.nexusos.app.br/ia",
+      "permanent": false
+    },
+    {
+      "source": "/ia/:rest*",
+      "destination": "https://app.nexusos.app.br/ia/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/importacao",
+      "destination": "https://app.nexusos.app.br/importacao",
+      "permanent": false
+    },
+    {
+      "source": "/importacao/:rest*",
+      "destination": "https://app.nexusos.app.br/importacao/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/indicadores",
+      "destination": "https://app.nexusos.app.br/indicadores",
+      "permanent": false
+    },
+    {
+      "source": "/indicadores/:rest*",
+      "destination": "https://app.nexusos.app.br/indicadores/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/intelligence",
+      "destination": "https://app.nexusos.app.br/intelligence",
+      "permanent": false
+    },
+    {
+      "source": "/intelligence/:rest*",
+      "destination": "https://app.nexusos.app.br/intelligence/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/mesas",
+      "destination": "https://app.nexusos.app.br/mesas",
+      "permanent": false
+    },
+    {
+      "source": "/mesas/:rest*",
+      "destination": "https://app.nexusos.app.br/mesas/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/metas",
+      "destination": "https://app.nexusos.app.br/metas",
+      "permanent": false
+    },
+    {
+      "source": "/metas/:rest*",
+      "destination": "https://app.nexusos.app.br/metas/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/moda",
+      "destination": "https://app.nexusos.app.br/moda",
+      "permanent": false
+    },
+    {
+      "source": "/moda/:rest*",
+      "destination": "https://app.nexusos.app.br/moda/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/nexus-ai",
+      "destination": "https://app.nexusos.app.br/nexus-ai",
+      "permanent": false
+    },
+    {
+      "source": "/nexus-ai/:rest*",
+      "destination": "https://app.nexusos.app.br/nexus-ai/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/pdv",
+      "destination": "https://app.nexusos.app.br/pdv",
+      "permanent": false
+    },
+    {
+      "source": "/pdv/:rest*",
+      "destination": "https://app.nexusos.app.br/pdv/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/pesquisa",
+      "destination": "https://app.nexusos.app.br/pesquisa",
+      "permanent": false
+    },
+    {
+      "source": "/pesquisa/:rest*",
+      "destination": "https://app.nexusos.app.br/pesquisa/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/plataforma",
+      "destination": "https://app.nexusos.app.br/plataforma",
+      "permanent": false
+    },
+    {
+      "source": "/plataforma/:rest*",
+      "destination": "https://app.nexusos.app.br/plataforma/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/ponto",
+      "destination": "https://app.nexusos.app.br/ponto",
+      "permanent": false
+    },
+    {
+      "source": "/ponto/:rest*",
+      "destination": "https://app.nexusos.app.br/ponto/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/products",
+      "destination": "https://app.nexusos.app.br/products",
+      "permanent": false
+    },
+    {
+      "source": "/products/:rest*",
+      "destination": "https://app.nexusos.app.br/products/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/produtos",
+      "destination": "https://app.nexusos.app.br/produtos",
+      "permanent": false
+    },
+    {
+      "source": "/produtos/:rest*",
+      "destination": "https://app.nexusos.app.br/produtos/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/radar-organizacional",
+      "destination": "https://app.nexusos.app.br/radar-organizacional",
+      "permanent": false
+    },
+    {
+      "source": "/radar-organizacional/:rest*",
+      "destination": "https://app.nexusos.app.br/radar-organizacional/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/relatorios",
+      "destination": "https://app.nexusos.app.br/relatorios",
+      "permanent": false
+    },
+    {
+      "source": "/relatorios/:rest*",
+      "destination": "https://app.nexusos.app.br/relatorios/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/rh",
+      "destination": "https://app.nexusos.app.br/rh",
+      "permanent": false
+    },
+    {
+      "source": "/rh/:rest*",
+      "destination": "https://app.nexusos.app.br/rh/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/usuarios",
+      "destination": "https://app.nexusos.app.br/usuarios",
+      "permanent": false
+    },
+    {
+      "source": "/usuarios/:rest*",
+      "destination": "https://app.nexusos.app.br/usuarios/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/vendas",
+      "destination": "https://app.nexusos.app.br/vendas",
+      "permanent": false
+    },
+    {
+      "source": "/vendas/:rest*",
+      "destination": "https://app.nexusos.app.br/vendas/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/auth",
+      "destination": "https://app.nexusos.app.br/auth",
+      "permanent": false
+    },
+    {
+      "source": "/auth/:rest*",
+      "destination": "https://app.nexusos.app.br/auth/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/club",
+      "destination": "https://app.nexusos.app.br/club",
+      "permanent": false
+    },
+    {
+      "source": "/club/:rest*",
+      "destination": "https://app.nexusos.app.br/club/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/duas-etapas",
+      "destination": "https://app.nexusos.app.br/duas-etapas",
+      "permanent": false
+    },
+    {
+      "source": "/duas-etapas/:rest*",
+      "destination": "https://app.nexusos.app.br/duas-etapas/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/esqueci-senha",
+      "destination": "https://app.nexusos.app.br/esqueci-senha",
+      "permanent": false
+    },
+    {
+      "source": "/esqueci-senha/:rest*",
+      "destination": "https://app.nexusos.app.br/esqueci-senha/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/login",
+      "destination": "https://app.nexusos.app.br/login",
+      "permanent": false
+    },
+    {
+      "source": "/login/:rest*",
+      "destination": "https://app.nexusos.app.br/login/:rest*",
+      "permanent": false
+    },
+    {
+      "source": "/redefinir-senha",
+      "destination": "https://app.nexusos.app.br/redefinir-senha",
+      "permanent": false
+    },
+    {
+      "source": "/redefinir-senha/:rest*",
+      "destination": "https://app.nexusos.app.br/redefinir-senha/:rest*",
+      "permanent": false
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000; includeSubDomains"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        }
+      ]
+    }
+  ]
+}
