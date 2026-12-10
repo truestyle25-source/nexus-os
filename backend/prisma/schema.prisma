@@ -852,6 +852,7 @@ model EstoqueMovimentacao {
   @@index([empresaId, filialId])
   @@index([empresaId, kitProdutoId])
   @@index([createdAt])
+  @@index([empresaId, tipo, createdAt])
 }
 
 // --- Se+ï¿½+ï¿½o 11 Fornecedores ---
@@ -1298,6 +1299,8 @@ model CompraItem {
   desconto           Decimal                 @default(0) @db.Decimal(14, 2) // valor de desconto do item
   observacao         String?
   recebimentos       CompraRecebimentoItem[]
+
+  @@index([compraId])
 }
 
 // --- Se+ï¿½+ï¿½o 12 Clientes ---
@@ -1406,6 +1409,8 @@ model Venda {
   @@index([createdAt])
   @@index([empresaId, filialId, dataOperacional])
   @@index([empresaId, idempotencyKey])
+  @@index([empresaId, status, createdAt])
+  @@index([clienteId])
 }
 
 model VendaItem {
@@ -1427,6 +1432,7 @@ model VendaItem {
   promocaoId     String?
 
   @@index([vendaId])
+  @@index([produtoId])
 }
 
 // --- Seï¿½ï¿½o 14 PDV ï¿½ Caixa (turno de operaï¿½ï¿½o de balcï¿½o) ---
