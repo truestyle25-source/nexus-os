@@ -901,7 +901,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
 
   // Contato: troque só aqui. WhatsApp com DDI+DDD+número, só dígitos.
   var WHATSAPP = '5548999039443';
-  var EMAIL = '';
+  var EMAIL = 'nexusos.app.br@gmail.com';
   var waLink = function (msg) { return 'https://wa.me/' + WHATSAPP + (msg ? '?text=' + encodeURIComponent(msg) : ''); };
   var fmtWa = function (n) { var d = n.replace(/^55/, ''); return d.length === 11 ? '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7) : n; };
   document.querySelectorAll('[data-wa]').forEach(function (a) { if (WHATSAPP) { a.href = waLink('Olá! Quero conhecer o NEXUS OS.'); a.target = '_blank'; a.rel = 'noopener'; } });
