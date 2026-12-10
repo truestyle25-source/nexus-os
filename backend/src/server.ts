@@ -58,6 +58,7 @@ import { centralIntegracoesRoutes, whatsappWebhookRoutes, cobrancasWebhookRoutes
 import { pixRoutes } from './modules/payments/pix.routes.js';
 import { cartaoRoutes } from './modules/payments/cartao.routes.js';
 import { lgpdRoutes } from './modules/lgpd/lgpd.routes.js';
+import { termosRoutes } from './modules/termos/termos.routes.js';
 import { apiPublicaRoutes } from './modules/api-publica/api-publica.routes.js';
 import { ttsRoutes } from './modules/tts/tts.controller.js';
 import { relatoriosRoutes } from './modules/relatorios/relatorios.routes.js';
@@ -291,6 +292,7 @@ await app.register(nexusAiRoutes);
 await app.register(pixRoutes);
 await app.register(cartaoRoutes);
 await app.register(lgpdRoutes);
+await app.register(termosRoutes);
 await app.register(apiPublicaRoutes);
 await app.register(ttsRoutes);
 await app.register(relatoriosRoutes);

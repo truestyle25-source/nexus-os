@@ -9,6 +9,8 @@
  *    configurado (padrão 365 dias) são ANONIMIZADOS (conteúdo, nome e destinatário apagados;
  *    ficam data, direção e status para os indicadores). Operação idempotente: rodar em duas
  *    instâncias ao mesmo tempo não causa problema.
+ * 3) Exclusão/anonimização depois do cancelamento (assinatura/exclusao-dados.service.ts),
+ *    na mesma frequência da retenção. Só age com EXCLUSAO_AUTOMATICA=1.
  * Desligável com INTEGRACOES_AGENDADOR=false.
  */
 import { prisma } from '../../../lib/prisma.js';
@@ -18,6 +20,7 @@ import { importarPedidosLoja } from './pedidos-lojas.service.js';
 
 const PROVEDOR_DO_TIPO: Record<string, 'woocommerce' | 'shopify' | 'nuvemshop'> = { WOOCOMMERCE: 'woocommerce', SHOPIFY: 'shopify', NUVEMSHOP: 'nuvemshop' };
 import { registrarEvento } from './central.service.js';
+import { processarExclusoes } from '../../assinatura/exclusao-dados.service.js';
 
 const log = logDe('agendador-integracoes');
 const TICK_MS = 60_000;
@@ -99,6 +102,9 @@ async function tick() {
       ultimaRetencao = Date.now();
       const r = await aplicarRetencao();
       if (r.whatsapp || r.email) log.info({ ...r, evento: 'retencao_aplicada' }, 'dados anonimizados pela política de retenção');
+      // 10/12/2026: avisos e anonimização depois do cancelamento (só age com EXCLUSAO_AUTOMATICA=1).
+      const x = await processarExclusoes();
+      if (x.plano.length) log.info({ ligada: x.ligada, etapas: x.plano.length, evento: 'exclusao_dados_verificada' }, 'exclusão de dados após cancelamento');
     }
   } catch (e) {
     log.error({ err: e instanceof Error ? e.message : 'erro' }, 'falha no agendador de integrações');

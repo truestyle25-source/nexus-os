@@ -376,6 +376,9 @@ export async function registerCompany(input: any) {
           input.senha,
 
         ramo: input.ramo || undefined,
+
+        // 10/12/2026: caixa "Li e aceito os Termos de Uso e a Política de Privacidade".
+        aceiteTermos: input.aceiteTermos === true ? true : undefined,
       }),
     },
   );

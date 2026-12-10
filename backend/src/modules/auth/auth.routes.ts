@@ -19,6 +19,7 @@ import { PLANOS, RAMOS, precoDoPlano } from '../assinatura/planos.js';
 import { criarCategoriasDoRamo } from '../assinatura/guia.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 import { foraDoHorario } from '../parametros/acesso-regras.js';
+import { registrarAceite } from '../termos/termos.routes.js';
 
 // Tempo de validade de um token de recuperação de senha (Seção 5).
 const VALIDADE_TOKEN_RECUPERACAO_MS = 60 * 60 * 1000; // 1 hora
@@ -70,6 +71,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       // Etapa B (SaaS): ramo e plano escolhidos no cadastro. Opcionais para não quebrar quem já integra.
       ramo: z.enum(RAMOS).optional(),
       plano: z.enum(PLANOS).optional(),
+      // 10/12/2026: caixa "Li e aceito os Termos de Uso e a Política de Privacidade".
+      // Opcional para não quebrar quem já integra; sem ela, o gestor aceita depois no sistema.
+      aceiteTermos: z.boolean().optional(),
     });
     const d = schema.parse(req.body);
     const email = d.email.toLowerCase().trim();
@@ -136,6 +140,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
           checkoutUrl: process.env.INFINITEPAY_CHECKOUT_URL,
         },
       });
+      if (d.aceiteTermos === true) {
+        await registrarAceite(tx, {
+          empresaId: empresa.id, usuarioId: usuario.id, usuarioNome: d.nome, usuarioEmail: email, canal: 'CADASTRO',
+          ip: ipDoCliente(req), userAgent: String(req.headers['user-agent'] ?? ''),
+        });
+      }
       return { empresa, filial, usuario };
     });
 

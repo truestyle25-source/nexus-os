@@ -14,6 +14,7 @@ import { formatDateTime } from '@/lib/format';
 import { definirIdioma, t as traduzir, tMenu, tGrupo, getIdioma } from '@/lib/i18n';
 import { lerPrefs } from '@/lib/prefs';
 import { podeAcessar } from '@/lib/acessoMenu';
+import AceiteTermosModal from '@/components/AceiteTermosModal';
 
 /**
  * Shell do dashboard — fiel ao Layout Mestre V2.1:
@@ -701,6 +702,7 @@ export default function DashboardLayout({
           ) : children}
         </main>
       </div>
+      <AceiteTermosModal />
     </div>
   );
 }
