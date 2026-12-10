@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Teste InfiniteTap — NEXUS</title>
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:16px;background:#0f172a;color:#e2e8f0;max-width:520px}
+  h1{font-size:20px;margin:0 0 4px} p{color:#94a3b8;font-size:14px;line-height:1.45}
+  label{display:block;font-size:13px;color:#94a3b8;margin:12px 0 4px}
+  input,select{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-size:16px}
+  .btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:14px;border-radius:12px;margin-top:14px;font-size:16px;font-weight:600;text-decoration:none;border:0}
+  .pri{background:#22c55e;color:#052e16} .sec{background:#334155;color:#e2e8f0}
+  .card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:12px;margin-top:16px}
+  table{width:100%;border-collapse:collapse;font-size:14px} td{padding:6px 4px;border-bottom:1px solid #334155;word-break:break-all;vertical-align:top} td:first-child{color:#94a3b8;width:40%}
+  .ok{color:#4ade80;font-weight:700} .erro{color:#f87171;font-weight:700} code{font-size:12px;word-break:break-all;color:#cbd5e1}
+</style>
+</head>
+<body>
+<h1>Teste InfiniteTap</h1>
+<p>Página só de teste (não é o PDV). Ela abre o app da InfinitePay com uma cobrança e, quando o app volta, mostra tudo o que a InfinitePay devolveu. Use o celular Android com o app da InfinitePay logado na conta da loja.</p>
+
+<div id="retorno"></div>
+
+<div class="card">
+  <label for="valor">Valor (R$)</label>
+  <input id="valor" inputmode="decimal" value="1,00">
+  <label for="metodo">Forma</label>
+  <select id="metodo"><option value="debit">Débito</option><option value="credit">Crédito</option></select>
+  <label for="parcelas">Parcelas (só crédito)</label>
+  <input id="parcelas" inputmode="numeric" value="1">
+  <label for="handle">Sua InfiniteTag sem o $ (opcional)</label>
+  <input id="handle" autocapitalize="off" placeholder="ex.: minhaloja">
+  <a id="cobrar" class="btn pri" href="#">Cobrar no InfiniteTap</a>
+  <a id="cobrar2" class="btn sec" href="#">Não abriu? Tentar outro jeito</a>
+  <p style="margin-top:10px">Pedido deste teste: <code id="pedido"></code></p>
+  <details><summary style="font-size:13px;color:#94a3b8">Ver link gerado</summary><code id="link"></code></details>
+</div>
+
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var aqui = location.origin + location.pathname;
+  var pendente = null;
+  try { pendente = JSON.parse(localStorage.getItem('nexus_teste_infinitetap') || 'null'); } catch (e) {}
+
+  // Volta do app: mostra todos os campos recebidos
+  var chaves = Array.from(q.keys());
+  if (chaves.length) {
+    var temErro = q.has('warning') || q.has('error') || q.has('error_message');
+    var linhas = chaves.map(function (k) {
+      return '<tr><td>' + esc(k) + '</td><td>' + esc(q.getAll(k).join(' | ')) + '</td></tr>';
+    }).join('');
+    var confere = '';
+    if (pendente) {
+      var mesmo = q.get('order_id') === pendente.order_id;
+      confere = '<p>Pedido enviado: <code>' + esc(pendente.order_id) + '</code> (R$ ' + esc(pendente.valor) + ', ' + esc(pendente.metodo) + ') — ' +
+        (mesmo ? '<span class="ok">o pedido voltou igual</span>' : '<span class="erro">o pedido que voltou é diferente</span>') + '</p>';
+    }
+    document.getElementById('retorno').innerHTML =
+      '<div class="card"><div class="' + (temErro ? 'erro' : 'ok') + '">' + (temErro ? 'O app voltou com aviso/erro' : 'O app voltou para o NEXUS') + '</div>' +
+      confere + '<table>' + linhas + '</table>' +
+      '<p>Tire um print desta tela e mande no chat do projeto.</p></div>';
+  }
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+  function montar() {
+    var valorTxt = document.getElementById('valor').value.trim().replace(/\./g, '').replace(',', '.');
+    var centavos = Math.round(Number(valorTxt) * 100);
+    var metodo = document.getElementById('metodo').value;
+    var parcelas = Math.max(1, parseInt(document.getElementById('parcelas').value, 10) || 1);
+    var handle = document.getElementById('handle').value.trim().replace(/^\$/, '');
+    var orderId = 'nexus-teste-' + Date.now();
+    var p = new URLSearchParams();
+    p.set('amount', String(centavos));
+    p.set('payment_method', metodo);
+    if (metodo === 'credit') p.set('installments', String(parcelas));
+    p.set('order_id', orderId);
+    p.set('result_url', aqui);
+    p.set('app_client_referrer', 'NexusOS');
+    if (handle) p.set('handle', handle);
+    return { centavos: centavos, metodo: metodo, orderId: orderId, query: p.toString() };
+  }
+
+  function ir(ev, comIntent) {
+    ev.preventDefault();
+    var m = montar();
+    if (!(m.centavos >= 100)) { alert('Valor mínimo R$ 1,00'); return; }
+    localStorage.setItem('nexus_teste_infinitetap', JSON.stringify({ order_id: m.orderId, valor: (m.centavos / 100).toFixed(2).replace('.', ','), metodo: m.metodo }));
+    var url = comIntent
+      ? 'intent://infinitetap-app?' + m.query + '#Intent;scheme=infinitepaydash;end'
+      : 'infinitepaydash://infinitetap-app?' + m.query;
+    document.getElementById('pedido').textContent = m.orderId;
+    document.getElementById('link').textContent = url;
+    location.href = url;
+  }
+
+  document.getElementById('cobrar').addEventListener('click', function (e) { ir(e, false); });
+  document.getElementById('cobrar2').addEventListener('click', function (e) { ir(e, true); });
+})();
+</script>
+</body>
+</html>
