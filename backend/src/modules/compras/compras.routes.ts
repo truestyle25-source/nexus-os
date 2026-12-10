@@ -541,10 +541,17 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
    */
   type NumerosCliente = { total: number; freq: number; ultima: Date | null };
 
-  async function numerosReais(empresaId: string): Promise<Map<string, NumerosCliente>> {
+  async function numerosReais(empresaId: string, clienteIds?: string[]): Promise<Map<string, NumerosCliente>> {
+    // Sem clientes na resposta, não há o que somar: evita varrer as vendas
+    // da empresa à toa (a tela pede ATIVO, INATIVO e ARQUIVADO separados).
+    if (clienteIds && clienteIds.length === 0) return new Map();
     const grouped = await prisma.venda.groupBy({
       by: ['clienteId'],
-      where: { empresaId, clienteId: { not: null }, status: 'FINALIZADA' },
+      where: {
+        empresaId,
+        clienteId: clienteIds && clienteIds.length <= 1000 ? { in: clienteIds } : { not: null },
+        status: 'FINALIZADA',
+      },
       _sum: { total: true },
       _count: { _all: true },
       _max: { createdAt: true },
@@ -595,7 +602,11 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       const query = z
         .object({ search: z.string().optional(), status: z.enum(['ATIVO', 'INATIVO', 'ARQUIVADO']).optional() })
         .parse(req.query);
-      const [clientes, mapa] = await Promise.all([
+      // Lista grande (a base ativa inteira): soma as vendas da empresa em
+      // paralelo com a busca dos clientes, como antes. Lista pequena (busca,
+      // inativos, arquivados): soma só as vendas dos clientes da resposta.
+      const listaGrande = !query.search && (!query.status || query.status === 'ATIVO');
+      const [clientes, mapaGeral] = await Promise.all([
         prisma.cliente.findMany({
           where: {
             empresaId: req.user.empresaId,
@@ -604,8 +615,9 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
           },
           orderBy: { nome: 'asc' },
         }),
-        numerosReais(req.user.empresaId),
+        listaGrande ? numerosReais(req.user.empresaId) : Promise.resolve(null),
       ]);
+      const mapa = mapaGeral ?? (await numerosReais(req.user.empresaId, clientes.map((c) => c.id)));
       return clientes.map((c) => comNumerosReais(c, mapa));
     },
   );
@@ -624,7 +636,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
           take: 50,
           select: { id: true, total: true, status: true, createdAt: true, filialId: true },
         }),
-        numerosReais(req.user.empresaId),
+        numerosReais(req.user.empresaId, [cliente.id]),
       ]);
       return { ...comNumerosReais(cliente, mapa), historicoVendas };
     },

@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Chart from 'chart.js/auto';
 import {
@@ -312,6 +312,20 @@ export default function ClientesPage() {
       return Number(b.valorTotalComprado || 0) - Number(a.valorTotalComprado || 0);
     });
   }, [busca, clientes, ordem, tab]);
+
+  // Desenho em lotes: a tabela é a mesma, mas entra na página de 200 em 200
+  // conforme a rolagem. Busca, abas, KPIs, gráficos e exportação usam a lista inteira.
+  const LOTE_LISTA = 200;
+  const [limiteLista, setLimiteLista] = useState(LOTE_LISTA);
+  useEffect(() => { setLimiteLista(LOTE_LISTA); }, [clientesFiltrados]);
+  const clientesVisiveis = useMemo(() => clientesFiltrados.slice(0, limiteLista), [clientesFiltrados, limiteLista]);
+  const observadorLista = useRef<IntersectionObserver | null>(null);
+  const sentinelaLista = useCallback((el: Element | null) => {
+    observadorLista.current?.disconnect(); observadorLista.current = null;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver((entradas) => { if (entradas.some((e) => e.isIntersecting)) setLimiteLista((n) => n + LOTE_LISTA); }, { rootMargin: '800px 0px' });
+    obs.observe(el); observadorLista.current = obs;
+  }, []);
 
   const topClientes = useMemo(
     () => [...clientes].sort((a, b) => Number(b.valorTotalComprado || 0) - Number(a.valorTotalComprado || 0)).slice(0, 5),
@@ -802,7 +816,7 @@ export default function ClientesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {clientesFiltrados.map((cliente) => {
+                  {clientesVisiveis.map((cliente) => {
                     const telefoneWhats = (cliente.telefone || '').replace(/\D/g, '');
                     return (
                       <tr key={cliente.id} className="hover:bg-[var(--nexus-panel-2)] transition-colors">
@@ -879,6 +893,9 @@ export default function ClientesPage() {
                       </tr>
                     );
                   })}
+                  {clientesVisiveis.length < clientesFiltrados.length && (
+                    <tr ref={sentinelaLista} aria-hidden="true"><td colSpan={9} style={{ padding: 0, border: 'none' }} /></tr>
+                  )}
                 </tbody>
               </table>
             </div>
