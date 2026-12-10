@@ -25,6 +25,7 @@ interface Assinatura {
   trialInicio?: string | null;
   trialFim?: string | null;
   proximaCobranca?: string | null;
+  canceladaEm?: string | null;
   checkoutUrl?: string | null;
   plano?: string | null;
   cobrancaForma?: string | null;
@@ -166,6 +167,12 @@ export default function AssinaturaPage() {
                     {ROTULO_STATUS[assinatura.status] ?? assinatura.status}
                   </span>
                 </div>
+                {assinatura.status === 'CANCELADA' && assinatura.canceladaEm && new Date(assinatura.canceladaEm) > new Date() && (
+                  <div className="flex justify-between">
+                    <span className="opacity-70">Acesso completo até</span>
+                    <span className="font-semibold">{formatDate(assinatura.canceladaEm)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="opacity-70">{traduzir('valor', "Valor")}</span>
                   <span className="font-semibold">
