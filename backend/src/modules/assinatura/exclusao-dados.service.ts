@@ -2,7 +2,12 @@
  * 10/12/2026 — Exclusão/anonimização automática depois do cancelamento
  * (Política de Privacidade, item 9; Termos, item 13; DPA, item 13).
  *
- * Linha do tempo, contada de Assinatura.canceladaEm (só empresas CANCELADAS e não isentas):
+ * Vale para dois casos (empresas não isentas), com a mesma linha do tempo:
+ *  - CANCELADA: conta de Assinatura.canceladaEm (o cliente cancelou na tela Assinatura);
+ *  - ATRASADA (parou de pagar, decisão do dono em 10/12/2026): conta do dia do bloqueio,
+ *    ou seja, atrasadaDesde + CARENCIA_DIAS (3). Pagou → sai de ATRASADA → nada acontece.
+ * A data de partida é gravada em ExclusaoDados.canceladaEm ("referência").
+ *
  *   dia 30 → AVISO_FIM_EXPORTACAO: e-mail aos gestores: "o prazo para exportar terminou;
  *            os dados pessoais serão anonimizados em DD/MM; reative para manter".
  *   dia 83 → AVISO_FINAL: último aviso, 7 dias antes.
@@ -10,7 +15,7 @@
  *
  * Segurança:
  *  - Só roda com EXCLUSAO_AUTOMATICA=1 no servidor (desligado por padrão).
- *  - Empresa reativada (status diferente de CANCELADA) nunca é tocada.
+ *  - Empresa reativada ou que pagou (status mudou, ou a data de partida mudou) nunca é tocada.
  *  - Cada etapa grava uma linha em ExclusaoDados (única por empresa, etapa e cancelamento):
  *    rodar duas vezes, ou em duas instâncias, não repete nada. A linha guarda o que foi feito.
  *  - Cada etapa exige a anterior: sem os dois avisos, não anonimiza.
@@ -22,6 +27,8 @@ import { prisma } from '../../lib/prisma.js';
 import { hashSenha } from '../../lib/auth.js';
 import { enviarEmail } from '../../lib/email.js';
 import { logDe } from '../../lib/logger.js';
+import { CARENCIA_DIAS } from './planos.js';
+import { cancelarAssinatura } from './cobranca-plataforma.service.js';
 
 const log = logDe('exclusao-dados');
 const DIA = 86_400_000;
@@ -57,20 +64,34 @@ export function proximaEtapa(canceladaEm: Date, feitas: readonly string[], agora
 
 const fmt = (d: Date) => d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
-function textoAviso(etapa: 'AVISO_FIM_EXPORTACAO' | 'AVISO_FINAL', nomeEmpresa: string, quando: Date) {
+export type Motivo = 'CANCELADA' | 'ATRASADA';
+
+/** Data de partida da contagem, ou null se a empresa não está em nenhum dos dois casos. */
+export function referenciaExclusao(a: { status: string; isenta?: boolean; canceladaEm: Date | null; atrasadaDesde: Date | null }): { motivo: Motivo; desde: Date } | null {
+  if (a.isenta) return null;
+  if (a.status === 'CANCELADA' && a.canceladaEm) return { motivo: 'CANCELADA', desde: a.canceladaEm };
+  if (a.status === 'ATRASADA' && a.atrasadaDesde) return { motivo: 'ATRASADA', desde: new Date(a.atrasadaDesde.getTime() + CARENCIA_DIAS * DIA) };
+  return null;
+}
+
+function textoAviso(etapa: 'AVISO_FIM_EXPORTACAO' | 'AVISO_FINAL', nomeEmpresa: string, quando: Date, motivo: Motivo = 'CANCELADA', desde?: Date) {
   const assunto = etapa === 'AVISO_FINAL'
     ? `Último aviso: os dados de ${nomeEmpresa} serão anonimizados em ${fmt(quando)}`
     : `O prazo para exportar os dados de ${nomeEmpresa} terminou`;
   const texto = [
     'Olá,',
     '',
-    `A assinatura do NEXUS OS da empresa ${nomeEmpresa} foi cancelada.`,
+    motivo === 'ATRASADA'
+      ? `O pagamento do NEXUS OS da empresa ${nomeEmpresa} está em atraso e o acesso foi bloqueado${desde ? ` em ${fmt(desde)}` : ''}.`
+      : `A assinatura do NEXUS OS da empresa ${nomeEmpresa} foi cancelada.`,
     etapa === 'AVISO_FINAL'
       ? `Em ${fmt(quando)} os dados pessoais de clientes e usuários serão anonimizados, como diz a nossa Política de Privacidade.`
       : `O prazo de 30 dias para exportar os dados terminou. Em ${fmt(quando)} os dados pessoais de clientes e usuários serão anonimizados, como diz a nossa Política de Privacidade.`,
     'Vendas, notas fiscais e registros que a lei manda guardar continuam guardados.',
     '',
-    'Para manter tudo, basta reativar a assinatura antes dessa data, entrando no NEXUS (https://app.nexusos.app.br) e abrindo a tela Assinatura.',
+    motivo === 'ATRASADA'
+      ? 'Para manter tudo, basta pagar a mensalidade em aberto antes dessa data, entrando no NEXUS (https://app.nexusos.app.br) e abrindo a tela Assinatura.'
+      : 'Para manter tudo, basta reativar a assinatura antes dessa data, entrando no NEXUS (https://app.nexusos.app.br) e abrindo a tela Assinatura.',
     'Dúvidas: nexusos.app.br@gmail.com',
     '',
     'Equipe NEXUS OS',
@@ -124,42 +145,59 @@ async function emailsDosGestores(empresaId: string): Promise<string[]> {
  */
 export async function processarExclusoes(agora: Date = new Date(), opcoes: { executar?: boolean } = {}) {
   const executar = opcoes.executar ?? exclusaoLigada();
-  const canceladas = await prisma.assinatura.findMany({
-    where: { status: 'CANCELADA', isenta: false, canceladaEm: { not: null, lte: new Date(agora.getTime() - DIAS_EXPORTACAO * DIA) } },
-    select: { empresaId: true, canceladaEm: true, empresa: { select: { nome: true } } },
+  const limite = new Date(agora.getTime() - DIAS_EXPORTACAO * DIA);
+  const candidatas = await prisma.assinatura.findMany({
+    where: {
+      isenta: false,
+      OR: [
+        { status: 'CANCELADA', canceladaEm: { not: null, lte: limite } },
+        { status: 'ATRASADA', atrasadaDesde: { not: null, lte: new Date(limite.getTime() - CARENCIA_DIAS * DIA) } },
+      ],
+    },
+    select: { empresaId: true, status: true, isenta: true, canceladaEm: true, atrasadaDesde: true, empresa: { select: { nome: true } } },
   });
-  const plano: Array<{ empresaId: string; etapa: Etapa }> = [];
-  for (const a of canceladas) {
-    const canceladaEm = a.canceladaEm as Date;
+  const plano: Array<{ empresaId: string; etapa: Etapa; motivo: Motivo }> = [];
+  for (const a of candidatas) {
+    const ref = referenciaExclusao(a);
+    if (!ref) continue;
+    const canceladaEm = ref.desde;
     const feitas = (await prisma.exclusaoDados.findMany({ where: { empresaId: a.empresaId, canceladaEm }, select: { etapa: true } })).map((f) => f.etapa);
     const etapa = proximaEtapa(canceladaEm, feitas, agora);
     if (!etapa) continue;
-    plano.push({ empresaId: a.empresaId, etapa });
+    plano.push({ empresaId: a.empresaId, etapa, motivo: ref.motivo });
     if (!executar) continue;
 
     // Reserva a etapa ANTES de agir: a linha única impede que duas instâncias façam o mesmo.
     let reservada: { id: string };
     try {
-      reservada = await prisma.exclusaoDados.create({ data: { empresaId: a.empresaId, etapa, canceladaEm, detalhes: { situacao: 'EM_ANDAMENTO' } }, select: { id: true } });
+      reservada = await prisma.exclusaoDados.create({ data: { empresaId: a.empresaId, etapa, canceladaEm, detalhes: { situacao: 'EM_ANDAMENTO', motivo: ref.motivo } }, select: { id: true } });
     } catch {
       continue;
     }
     try {
       // Confere de novo: se a empresa reativou entre a busca e agora, não faz nada.
-      const atual = await prisma.assinatura.findUnique({ where: { empresaId: a.empresaId }, select: { status: true, canceladaEm: true } });
-      if (atual?.status !== 'CANCELADA' || atual.canceladaEm?.getTime() !== canceladaEm.getTime()) {
+      const atual = await prisma.assinatura.findUnique({ where: { empresaId: a.empresaId }, select: { status: true, isenta: true, canceladaEm: true, atrasadaDesde: true } });
+      const refAtual = atual ? referenciaExclusao(atual) : null;
+      if (!refAtual || refAtual.motivo !== ref.motivo || refAtual.desde.getTime() !== canceladaEm.getTime()) {
         await prisma.exclusaoDados.delete({ where: { id: reservada.id } });
         continue;
       }
       if (etapa === 'ANONIMIZADA') {
-        const feito = await anonimizarEmpresa(a.empresaId, agora);
-        await prisma.exclusaoDados.update({ where: { id: reservada.id }, data: { detalhes: { situacao: 'FEITO', ...feito, mantidos: 'vendas, notas fiscais, financeiro, ponto e folha (obrigação legal)' } } });
+        // Parou de pagar: encerra a cobrança no Asaas (para de gerar boletos) e marca CANCELADA
+        // com a MESMA data de partida, para a contagem não recomeçar.
+        let cobrancaEncerrada = false;
+        if (ref.motivo === 'ATRASADA') {
+          await cancelarAssinatura(a.empresaId, canceladaEm);
+          cobrancaEncerrada = true;
+        }
+        const feito = { ...(await anonimizarEmpresa(a.empresaId, agora)), cobrancaEncerrada };
+        await prisma.exclusaoDados.update({ where: { id: reservada.id }, data: { detalhes: { situacao: 'FEITO', motivo: ref.motivo, ...feito, mantidos: 'vendas, notas fiscais, financeiro, ponto e folha (obrigação legal)' } } });
         log.info({ empresaId: a.empresaId, ...feito, evento: 'empresa_anonimizada' }, 'dados pessoais anonimizados após o cancelamento');
       } else {
         const para = await emailsDosGestores(a.empresaId);
-        const { assunto, texto } = textoAviso(etapa, a.empresa.nome, dataDaAnonimizacao(canceladaEm));
+        const { assunto, texto } = textoAviso(etapa, a.empresa.nome, dataDaAnonimizacao(canceladaEm), ref.motivo, canceladaEm);
         const envio = para.length ? await enviarEmail({ para, assunto, texto }) : { enviado: false, erro: 'sem gestor com e-mail' };
-        await prisma.exclusaoDados.update({ where: { id: reservada.id }, data: { detalhes: { situacao: 'FEITO', destinatarios: para.length, enviado: envio.enviado, erro: envio.erro ?? null } } });
+        await prisma.exclusaoDados.update({ where: { id: reservada.id }, data: { detalhes: { situacao: 'FEITO', motivo: ref.motivo, destinatarios: para.length, enviado: envio.enviado, erro: envio.erro ?? null } } });
         log.info({ empresaId: a.empresaId, etapa, enviado: envio.enviado, evento: 'aviso_exclusao' }, 'aviso de exclusão de dados');
       }
     } catch (e) {

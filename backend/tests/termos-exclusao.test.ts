@@ -18,7 +18,7 @@ import { prisma } from '../src/lib/prisma.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { authRoutes } from '../src/modules/auth/auth.routes.js';
 import { termosRoutes, VERSAO_TERMOS } from '../src/modules/termos/termos.routes.js';
-import { proximaEtapa, processarExclusoes } from '../src/modules/assinatura/exclusao-dados.service.js';
+import { proximaEtapa, processarExclusoes, referenciaExclusao } from '../src/modules/assinatura/exclusao-dados.service.js';
 import { esquecerAcesso } from '../src/modules/assinatura/acesso.service.js';
 import { classificarErro } from '../src/lib/resposta-erro.js';
 
@@ -37,6 +37,17 @@ test('exclusão: linha do tempo 30 / 83 / 90 dias, uma etapa por vez', () => {
   // Servidor parado por meses: mesmo assim faz o primeiro aviso antes, nunca pula direto para anonimizar.
   assert.equal(proximaEtapa(c, [], em(200)), 'AVISO_FIM_EXPORTACAO');
   assert.equal(proximaEtapa(c, ['AVISO_FIM_EXPORTACAO'], em(200)), 'AVISO_FINAL');
+});
+
+test('exclusão: quem conta (cancelou ou bloqueado por atraso) e de quando', () => {
+  const d = new Date('2027-01-10T12:00:00Z');
+  assert.deepEqual(referenciaExclusao({ status: 'CANCELADA', canceladaEm: d, atrasadaDesde: null }), { motivo: 'CANCELADA', desde: d });
+  // Atraso: conta do dia do bloqueio (atrasado desde + 3 dias de carência).
+  assert.deepEqual(referenciaExclusao({ status: 'ATRASADA', canceladaEm: null, atrasadaDesde: d }), { motivo: 'ATRASADA', desde: new Date(d.getTime() + 3 * DIA) });
+  assert.equal(referenciaExclusao({ status: 'ATIVA', canceladaEm: d, atrasadaDesde: null }), null, 'em dia: nunca');
+  assert.equal(referenciaExclusao({ status: 'TRIAL', canceladaEm: null, atrasadaDesde: null }), null, 'teste grátis vencido: nunca');
+  assert.equal(referenciaExclusao({ status: 'EXPIRADA', canceladaEm: null, atrasadaDesde: null }), null);
+  assert.equal(referenciaExclusao({ status: 'ATRASADA', isenta: true, canceladaEm: null, atrasadaDesde: d }), null, 'isenta: nunca');
 });
 
 test('aceite dos termos no cadastro e no sistema; exclusão automática com avisos', async () => {
@@ -133,8 +144,36 @@ test('aceite dos termos no cadastro e no sistema; exclusão automática com avis
     const login = await app.inject({ method: 'POST', url: '/auth/login', payload: { email: `ana-${sufixo}@teste.local`, senha: 'senha-forte-123' } });
     assert.notEqual(login.statusCode, 200);
 
+    // Empresa B parou de pagar: bloqueada no dia 3; avisos e anonimização contam do bloqueio.
+    const atrasoDesde = new Date(Date.now() - 33 * DIA - 60_000);
+    await prisma.assinatura.update({ where: { empresaId: empB }, data: { status: 'ATRASADA', atrasadaDesde: atrasoDesde } });
+    const bloqueio = new Date(atrasoDesde.getTime() + 3 * DIA);
+    await processarExclusoes(new Date(), { executar: true });
+    const eB = async () => (await prisma.exclusaoDados.findMany({ where: { empresaId: empB }, orderBy: { createdAt: 'asc' } })).map((e) => e.etapa);
+    assert.deepEqual(await eB(), ['AVISO_FIM_EXPORTACAO']);
+    assert.equal((await prisma.exclusaoDados.findFirst({ where: { empresaId: empB } }))!.canceladaEm.getTime(), bloqueio.getTime(), 'conta do bloqueio');
+    // Pagou: sai de ATRASADA e nada mais acontece, mesmo muito depois.
+    await prisma.assinatura.update({ where: { empresaId: empB }, data: { status: 'ATIVA', atrasadaDesde: null } });
+    await processarExclusoes(new Date(bloqueio.getTime() + 120 * DIA), { executar: true });
+    assert.deepEqual(await eB(), ['AVISO_FIM_EXPORTACAO']);
+    // Atrasou de novo e não pagou: contagem nova, até a anonimização; a assinatura vira CANCELADA
+    // com a mesma data de partida (sem cobrança no Asaas neste teste) e a contagem não recomeça.
+    await prisma.assinatura.update({ where: { empresaId: empB }, data: { status: 'ATRASADA', atrasadaDesde: atrasoDesde, canceladaEm: null } });
+    await prisma.exclusaoDados.deleteMany({ where: { empresaId: empB } });
+    await processarExclusoes(new Date(), { executar: true });
+    await processarExclusoes(new Date(bloqueio.getTime() + 83 * DIA + 60_000), { executar: true });
+    await processarExclusoes(new Date(bloqueio.getTime() + 90 * DIA + 60_000), { executar: true });
+    assert.deepEqual(await eB(), ['AVISO_FIM_EXPORTACAO', 'AVISO_FINAL', 'ANONIMIZADA']);
+    const asB = await prisma.assinatura.findUnique({ where: { empresaId: empB } });
+    assert.equal(asB!.status, 'CANCELADA');
+    assert.equal(asB!.canceladaEm!.getTime(), bloqueio.getTime());
+    await processarExclusoes(new Date(bloqueio.getTime() + 200 * DIA), { executar: true });
+    assert.equal(await prisma.exclusaoDados.count({ where: { empresaId: empB } }), 3, 'não recomeça');
+    assert.match((await prisma.usuario.findFirst({ where: { empresaId: empB } }))!.email, /@anonimizado\.invalid$/);
+    await prisma.exclusaoDados.deleteMany({ where: { empresaId: empB } });
+
     // Empresa B reativada: mesmo com cancelamento antigo registrado, nada acontece.
-    await prisma.assinatura.update({ where: { empresaId: empB }, data: { status: 'ATIVA', canceladaEm: new Date(Date.now() - 200 * DIA) } });
+    await prisma.assinatura.update({ where: { empresaId: empB }, data: { status: 'ATIVA', atrasadaDesde: null, canceladaEm: new Date(Date.now() - 200 * DIA) } });
     await processarExclusoes(new Date(), { executar: true });
     assert.equal(await prisma.exclusaoDados.count({ where: { empresaId: empB } }), 0);
   } finally {

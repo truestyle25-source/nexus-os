@@ -159,7 +159,8 @@ export async function contratarPlano(empresaId: string, usuarioId: string, plano
   return { linkPagamento: lista.find((p) => !PAGO.has(p.status))?.invoiceUrl ?? null, plano, valor };
 }
 
-export async function cancelarAssinatura(empresaId: string) {
+/** `quando`: data gravada em canceladaEm (padrão: agora). A exclusão por atraso usa a data do bloqueio. */
+export async function cancelarAssinatura(empresaId: string, quando: Date = new Date()) {
   const assinatura = await prisma.assinatura.findUnique({ where: { empresaId } });
   if (!assinatura) throw new ErroDeNegocio('Assinatura não encontrada.', 404);
   if (assinatura.cobrancaAssinaturaId) {
@@ -167,7 +168,7 @@ export async function cancelarAssinatura(empresaId: string) {
     const r = await chamar(`${base}/subscriptions/${encodeURIComponent(assinatura.cobrancaAssinaturaId)}`, { method: 'DELETE', headers });
     if (!r.ok && r.status !== 404) throw erro(r);
   }
-  await prisma.assinatura.update({ where: { id: assinatura.id }, data: { status: 'CANCELADA', canceladaEm: new Date() } });
+  await prisma.assinatura.update({ where: { id: assinatura.id }, data: { status: 'CANCELADA', canceladaEm: quando } });
   esquecerAcesso(empresaId);
 }
 
