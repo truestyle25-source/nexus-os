@@ -6,6 +6,7 @@ import api, { createProduct, fetchAllProducts, fetchProductCategories, getToken 
 // Respeita Moeda / Idioma / Formato de hora da aba Configuracoes.
 import { formatBRL } from '@/lib/format';
 import ModuleHeader from '@/components/ModuleHeader';
+import { baixarBase64 } from '@/lib/produto-ficha';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 type TabKey = 'Todos'|'Ativos'|'Sem Estoque'|'Inativos'|'Mais Vendidos'|'Promocao'|'Kits';
 type P = { id:string; categoriaId?:string|null; nome:string; variacao:string; categoria:string; marca:string; sku:string; barras:string; unidade:string; precoCusto?:number; margem?:number; precoVenda:number; precoPromocional?:number; promocaoInicio?:string|null; promocaoFim?:string|null; promocaoLimite?:number|null; estoque:number; estoqueMin:number; estoqueMax:number; filialId?:string; estoques?:Array<{filialId:string;filialNome?:string;quantidade:number;local?:string|null}>; local:string; pontoPedido:string; peso:string; ncm:string; descricao:string; status:string; promo: boolean; kit:boolean; vendidos:number; receitaHistorica:number; emoji:string; createdAt:string };
@@ -261,25 +262,19 @@ async function dup(p:P){
 			await carregarProdutos();const {data}=await api.get<any>(`/produtos/${detail.id}`);setDetail(mapProduto(data,0));setShowPromo(false);addToast('Promoção persistida no backend');
 		}catch(error){addToast(error instanceof Error?error.message:'Não foi possível atualizar promoção','err');}
 	}
-function exportCSV(){
- const h='Nome,SKU,Categoria,Marca,PrecoCusto,PrecoVenda,Estoque,CodigoBarras';
- // Aspas em toda célula + escape das aspas internas. Sem isso, um produto
- // chamado "Café, Torrado e Moído" (ou com aspas) desalinha a linha inteira: o
- // nome viraria três colunas e o Preço de venda cairia na coluna de estoque.
- const celula=(v:string|number|undefined)=>`"${String(v??'').replace(/"/g,'""')}"`;
- const rows=filteredProducts.map(p=>[p.nome,p.sku,p.categoria,p.marca,p.precoCusto??'Oculto',p.precoVenda,p.estoque,p.barras].map(celula).join(','));
- const blob=new Blob([[h,...rows].join('\n')],{type:'text/csv'});
- const url=URL.createObjectURL(blob);
- const a=document.createElement('a');
- a.href=url;a.download='produtos.csv';
- document.body.appendChild(a);
- a.click();
- a.remove();
- // A URL do objeto precisa ser revogada em algum momento: sem isto, cada
- // exportação mantinha o CSV inteiro na memória da aba até recarregar.
- // Revogada DEPOIS do clique, senão o navegador cancela o download.
- window.setTimeout(()=>URL.revokeObjectURL(url),4000);
- addToast(filteredProducts.length+' exportados');
+// Exporta em Excel (.xlsx) os produtos que a tela mostra (com os filtros). As colunas
+// têm os nomes que o assistente de Importação reconhece: o arquivo volta sem ajuste.
+const [exportando,setExportando]=useState(false);
+async function exportCSV(){
+ if(exportando)return;
+ if(!filteredProducts.length){addToast('Nenhum produto para exportar','warn');return;}
+ setExportando(true);
+ try{
+  const {data}=await api.post<{nome:string;base64:string;quantidade:number}>('/produtos/exportar-planilha',{ids:filteredProducts.map(p=>p.id)});
+  baixarBase64(data.nome,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',data.base64);
+  addToast(`${data.quantidade} produto(s) exportado(s) em Excel`);
+ }catch(error){addToast(error instanceof Error?error.message:'Não foi possível exportar','err');}
+ finally{setExportando(false);}
 }
 function onFile(f:File|undefined){
  if(!f)return;
@@ -346,7 +341,7 @@ return (<div className="nexus-products-page nxm-pad" style={{padding:24,maxWidth
 <div style={{display:'flex',gap:10,marginBottom:20,flexWrap:'wrap'}}>
 <div style={{position:'relative'}}><Search size={15} style={{position:'absolute',left:12,top:14,color:'var(--nx-ink-3)'}} /><input ref={searchRef} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar ( / )" aria-label="Buscar produtos" style={{width:340,height:44,background:'var(--nx-surface)',border:'1px solid var(--nx-border)',borderRadius:12,padding:'0 14px 0 34px',fontSize:12,color:'var(--nx-ink)',outline:'none'}} /></div>
 <button onClick={()=>setShowImport(true)} style={btnGhost}><Upload size={14}/> Importar / Exportar</button>
-<button onClick={exportCSV} style={btnGhost}><Download size={14}/> CSV</button>
+<button onClick={exportCSV} disabled={exportando} style={btnGhost}><Download size={14}/> {exportando?'Exportando…':'Excel'}</button>
 <button onClick={openNew} style={btnPri}><Plus size={14}/> Novo Produto (N)</button>
 </div>
 <div className="rh3-tabs" role="tablist" aria-label="Filtros">
@@ -520,6 +515,7 @@ return (<div className="nexus-products-page nxm-pad" style={{padding:24,maxWidth
 {showImport&&(<Modal width={500}>
 <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><h2 style={{fontSize:18,fontWeight:800}}>Importar produtos</h2><button onClick={()=>setShowImport(false)} style={btnGhost}>Fechar</button></div>
 <label style={{border:'2px dashed var(--nx-border)',borderRadius:12,padding:24,display:'block',textAlign:'center',fontSize:12,color:'var(--nx-ink-2)',cursor:'pointer'}}>Arraste o CSV ou clique<input type="file" accept=".csv" hidden onChange={e=>onFile(e.target.files?.[0])} /></label>
+<a href="/importacao" style={{display:'block',marginTop:10,padding:'10px 12px',border:'1px solid var(--nx-accent)',borderRadius:10,fontSize:12,color:'var(--nx-ink)',textDecoration:'none'}}>Planilha do Excel ou de outro sistema? <b style={{color:'var(--nx-accent)'}}>Abrir o assistente de importação →</b></a>
 <div style={{fontSize:11,color:'var(--nx-ink-3)',marginTop:8}}>Colunas: Nome,SKU,Categoria,Marca,PrecoCusto,PrecoVenda,Estoque,CodigoBarras,Unidade,EstoqueMinimo,EstoqueMaximo,PontoPedido,Peso,NCM,Descricao,FilialId,Local. FilialId é obrigatório para estoque inicial quando houver mais de uma filial.</div>
 {csvPrev.length>0&&(<table style={{width:'100%',marginTop:10,fontSize:10,color:'var(--nx-ink-2)'}}><tbody>{csvPrev.map((r,i)=>(<tr key={i}>{r.map((c,j)=>(<td key={j} style={{borderBottom:'1px solid var(--nx-border)',padding:4}}>{c}</td>))}</tr>))}</tbody></table>)}
 <button onClick={importarCSV} disabled={!csvRows.length} style={{...btnPri,marginTop:12,justifyContent:'center',width:'100%',opacity:csvRows.length?1:.5}}>{csvRows.length?`Importar ${csvRows.length} produto(s)`:'Selecione um CSV'}</button>

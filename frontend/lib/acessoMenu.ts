@@ -17,6 +17,7 @@ export const ACESSO_POR_ROTA: Record<string, string[]> = {
   '/cozinha': ['pdv:visualizar'],
   '/compras': ['compras:visualizar'],
   '/fornecedores': ['fornecedores:visualizar'],
+  '/chat': ['fornecedores:visualizar'],
   '/clientes': ['clientes:visualizar'],
   '/financeiro': ['financeiro:visualizar'],
   '/fluxo': ['financeiro:visualizar', 'pdv:supervisor'], // supervisor: conferir, autorizar e turnos
