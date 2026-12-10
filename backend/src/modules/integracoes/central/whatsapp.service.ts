@@ -45,13 +45,15 @@ export interface EnvioWhatsApp {
   origem?: string;
   /** O usuário confirma que o contato autorizou receber mensagens (LGPD / política da Meta). */
   consentimento?: boolean;
+  /** Fornecedor cadastrado: comunicação comercial B2B (base FORNECEDOR, como o envio de pedidos). */
+  baseFornecedor?: boolean;
 }
 
 export async function enviarWhatsApp(empresaId: string, usuarioId: string | null, envio: EnvioWhatsApp) {
   const cred = await credenciaisInternas(empresaId, 'whatsapp');
   if (!cred || cred.status !== 'CONECTADO') throw new ErroDeNegocio('O WhatsApp Business não está conectado. Configure e teste a conexão na Central de Integrações.', 409);
   const para = telefoneWhatsApp(envio.para);
-  const base = para ? await baseDeConsentimento(empresaId, para, Boolean(envio.consentimento)) : null;
+  const base = para ? await baseDeConsentimento(empresaId, para, Boolean(envio.consentimento), Boolean(envio.baseFornecedor)) : null;
   if (!para) throw new ErroDeNegocio('Telefone inválido. Use DDD + número (ex.: 11 99999-8888) ou o formato internacional.', 400);
   let corpo: Record<string, unknown>;
   let resumo: string;
@@ -237,8 +239,9 @@ export async function descadastrado(empresaId: string, telefone: string): Promis
   return (await prisma.whatsappDescadastro.count({ where: { empresaId, telefone } })) > 0;
 }
 
-async function baseDeConsentimento(empresaId: string, telefone: string, declarado: boolean): Promise<string> {
+async function baseDeConsentimento(empresaId: string, telefone: string, declarado: boolean, fornecedor = false): Promise<string> {
   if (await descadastrado(empresaId, telefone)) throw new ErroDeNegocio('O contato pediu para não receber mensagens por WhatsApp (respondeu SAIR). Nada foi enviado.', 409);
+  if (fornecedor) return 'FORNECEDOR';
   const iniciou = await prisma.whatsappMensagem.count({ where: { empresaId, telefone, direcao: 'RECEBIDA' } });
   if (iniciou) return 'CLIENTE_INICIOU';
   if (declarado) return 'DECLARADO';

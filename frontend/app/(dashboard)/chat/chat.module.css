@@ -1,0 +1,80 @@
+/* Chat com fornecedor — lista de conversas à esquerda, conversa à direita. */
+.tela {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  height: calc(100vh - 210px);
+  min-height: 460px;
+  border: 1px solid var(--nx-border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--nx-surface);
+}
+.lista { border-right: 1px solid var(--nx-border); display: flex; flex-direction: column; min-height: 0; }
+.busca { padding: 12px; border-bottom: 1px solid var(--nx-border); }
+.busca input {
+  width: 100%; height: 36px; border-radius: 10px; border: 1px solid var(--nx-border);
+  background: var(--nx-surface-3); color: var(--nx-ink); padding: 0 12px; font-size: 13px;
+}
+.itens { overflow-y: auto; flex: 1; }
+.item {
+  all: unset; box-sizing: border-box; width: 100%; display: flex; gap: 10px; align-items: center;
+  padding: 12px 14px; cursor: pointer; border-bottom: 1px solid var(--nx-border);
+}
+.item:hover { background: var(--nx-surface-2); }
+.itemAtivo { background: color-mix(in srgb, var(--nx-accent) 14%, transparent); }
+.avatar {
+  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--nx-accent) 22%, transparent); color: var(--nx-ink); font-weight: 700; font-size: 14px;
+}
+.itemTexto { min-width: 0; flex: 1; }
+.itemTopo { display: flex; justify-content: space-between; gap: 8px; }
+.itemNome { font-weight: 600; font-size: 13px; color: var(--nx-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.itemHora { font-size: 11px; color: var(--nx-ink-3); flex-shrink: 0; }
+.itemPrevia { font-size: 12px; color: var(--nx-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--nx-green); flex-shrink: 0; }
+.rodapeLista { padding: 10px 14px; font-size: 11px; color: var(--nx-ink-3); border-top: 1px solid var(--nx-border); }
+
+.conversa { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.topo { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--nx-border); flex-wrap: wrap; }
+.topoNome { font-weight: 700; font-size: 15px; color: var(--nx-ink); }
+.topoSub { font-size: 12px; color: var(--nx-ink-3); }
+.topo select {
+  height: 32px; border-radius: 8px; border: 1px solid var(--nx-border); background: var(--nx-surface-3); color: var(--nx-ink); font-size: 12px; padding: 0 8px;
+}
+.selo { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.seloAberta { color: var(--nx-green); border-color: color-mix(in srgb, var(--nx-green) 50%, transparent); }
+.seloFechada { color: var(--nx-amber); border-color: color-mix(in srgb, var(--nx-amber) 50%, transparent); }
+.voltar { all: unset; cursor: pointer; font-size: 18px; padding: 0 6px; color: var(--nx-ink-2); display: none; }
+
+.mensagens { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; background: var(--nx-surface-3); }
+.dia { align-self: center; font-size: 11px; color: var(--nx-ink-3); background: var(--nx-surface-2); padding: 3px 10px; border-radius: 999px; margin: 8px 0; }
+.balao { max-width: min(70%, 560px); padding: 8px 12px 6px; border-radius: 12px; font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.recebida { align-self: flex-start; background: var(--nx-surface-2); color: var(--nx-ink); border-top-left-radius: 4px; }
+.enviada { align-self: flex-end; background: color-mix(in srgb, var(--nx-accent) 78%, #000); color: #fff; border-top-right-radius: 4px; }
+.falhou { outline: 1px solid var(--nx-red); }
+.meta { display: flex; justify-content: flex-end; gap: 6px; font-size: 10.5px; opacity: 0.75; margin-top: 3px; }
+.origem { font-size: 10.5px; opacity: 0.8; margin-bottom: 2px; font-weight: 600; }
+.erroMsg { font-size: 11px; color: #ffd2d2; margin-top: 4px; }
+.vazio { margin: auto; text-align: center; color: var(--nx-ink-3); font-size: 13px; max-width: 420px; line-height: 1.6; }
+
+.envio { border-top: 1px solid var(--nx-border); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.aviso { font-size: 12px; color: var(--nx-amber); line-height: 1.5; }
+.avisoErro { font-size: 12px; color: var(--nx-red); }
+.linhaEnvio { display: flex; gap: 8px; align-items: flex-end; }
+.linhaEnvio textarea {
+  flex: 1; min-height: 40px; max-height: 140px; resize: none; border-radius: 10px; border: 1px solid var(--nx-border);
+  background: var(--nx-surface-3); color: var(--nx-ink); padding: 10px 12px; font: inherit; font-size: 13px;
+}
+.enviar {
+  height: 40px; padding: 0 18px; border-radius: 10px; border: 0; background: var(--nx-accent); color: #fff; font-weight: 600; cursor: pointer; font-size: 13px;
+}
+.enviar:disabled { opacity: 0.5; cursor: not-allowed; }
+
+@media (max-width: 767px) {
+  .tela { grid-template-columns: 1fr; height: calc(100vh - 170px); }
+  .lista { border-right: 0; }
+  .comConversa .lista { display: none; }
+  .semConversa .conversa { display: none; }
+  .voltar { display: inline-block; }
+  .balao { max-width: 85%; }
+}
