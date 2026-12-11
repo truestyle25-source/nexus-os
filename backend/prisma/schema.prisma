@@ -247,6 +247,9 @@ model Empresa {
   regrasPromocionais       RegraPromocional[]
   cotacoes                 Cotacao[]
   metasPerda               MetaPerda[]
+  crediarioClientes        CrediarioCliente[]
+  crediarioContratos       CrediarioContrato[]
+  condicionais             Condicional[]
 }
 
 // --- Importação de dados (CSV/API) --------------------------------------------
@@ -1476,6 +1479,7 @@ enum TipoMovimentoCaixa {
   DEVOLUCAO
   AJUSTE
   FECHAMENTO
+  RECEBIMENTO // Fase 4: parcela do crediário recebida em dinheiro no caixa
 }
 
 model Caixa {
@@ -5403,4 +5407,131 @@ model MetaPerda {
   updatedAt        DateTime @updatedAt
 
   @@unique([empresaId, filialId, categoriaId])
+}
+
+// Fase 4 (11/12/2026) — crediário próprio da loja (Roupas). A análise usa só dados financeiros
+// objetivos (renda informada, histórico de compras e de pagamentos); nunca idade, sexo, endereço etc.
+model CrediarioCliente {
+  id             String   @id @default(cuid())
+  empresaId      String
+  empresa        Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  clienteId      String
+  limite         Decimal  @default(0) @db.Decimal(12, 2)
+  status         String   @default("ATIVO") // ATIVO | BLOQUEADO
+  bloqueioManual Boolean  @default(false)
+  motivoBloqueio String?
+  rendaInformada Decimal? @db.Decimal(12, 2)
+  /// Critérios usados na última análise (só dados financeiros objetivos) e o limite sugerido.
+  analise        Json?
+  /// O cliente autorizou receber avisos de parcela pelo WhatsApp (LGPD).
+  aceitaAvisos   Boolean  @default(false)
+  aprovadoPorId  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([empresaId, clienteId])
+}
+
+model CrediarioContrato {
+  id              String             @id @default(cuid())
+  empresaId       String
+  empresa         Empresa            @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId        String
+  clienteId       String
+  vendaId         String             @unique
+  numero          Int
+  valorFinanciado Decimal            @db.Decimal(12, 2)
+  valorTotal      Decimal            @db.Decimal(12, 2) // com os juros do parcelamento
+  parcelas        Int
+  jurosMensalPct  Decimal            @default(0) @db.Decimal(5, 2)
+  status          String             @default("ABERTO") // ABERTO | QUITADO | CANCELADO
+  criadoPorId     String?
+  canceladoEm     DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  itens           CrediarioParcela[]
+
+  @@unique([empresaId, numero])
+  @@index([empresaId, clienteId, status])
+}
+
+model CrediarioParcela {
+  id             String                 @id @default(cuid())
+  empresaId      String
+  contratoId     String
+  contrato       CrediarioContrato      @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  numero         Int
+  vencimento     DateTime
+  valor          Decimal                @db.Decimal(12, 2)
+  valorPago      Decimal                @default(0) @db.Decimal(12, 2) // principal já pago
+  status         String                 @default("ABERTA") // ABERTA | PAGA | CANCELADA
+  pagoEm         DateTime?
+  financeiroId   String?                @unique
+  avisoEm        DateTime?
+  avisoVencidaEm DateTime?
+  recebimentos   CrediarioRecebimento[]
+
+  @@unique([contratoId, numero])
+  @@index([empresaId, status, vencimento])
+}
+
+model CrediarioRecebimento {
+  id                   String           @id @default(cuid())
+  empresaId            String
+  parcelaId            String
+  parcela              CrediarioParcela @relation(fields: [parcelaId], references: [id], onDelete: Cascade)
+  principal            Decimal          @db.Decimal(12, 2)
+  juros                Decimal          @default(0) @db.Decimal(12, 2)
+  multa                Decimal          @default(0) @db.Decimal(12, 2)
+  total                Decimal          @db.Decimal(12, 2)
+  forma                String
+  caixaId              String?
+  usuarioId            String?
+  chave                String
+  encargosFinanceiroId String?
+  estornadoEm          DateTime?
+  estornadoPorId       String?
+  motivoEstorno        String?
+  createdAt            DateTime         @default(now())
+
+  @@unique([empresaId, chave])
+  @@index([empresaId, createdAt])
+}
+
+// Fase 4 — venda condicional: o cliente leva as peças para provar e devolve ou compra no prazo.
+model Condicional {
+  id            String            @id @default(cuid())
+  empresaId     String
+  empresa       Empresa           @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId      String
+  clienteId     String
+  numero        Int
+  status        String            @default("ABERTA") // ABERTA | ENCERRADA
+  prazo         DateTime
+  responsavelId String?
+  observacoes   String?
+  termoAceito   Boolean           @default(false)
+  vendaIds      String[]          @default([])
+  criadoPorId   String?
+  encerradaEm   DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  itens         CondicionalItem[]
+
+  @@unique([empresaId, numero])
+  @@index([empresaId, status, prazo])
+}
+
+model CondicionalItem {
+  id            String      @id @default(cuid())
+  empresaId     String
+  condicionalId String
+  condicional   Condicional @relation(fields: [condicionalId], references: [id], onDelete: Cascade)
+  produtoId     String
+  quantidade    Decimal     @db.Decimal(14, 3)
+  devolvida     Decimal     @default(0) @db.Decimal(14, 3)
+  vendida       Decimal     @default(0) @db.Decimal(14, 3)
+  preco         Decimal     @db.Decimal(10, 2)
+
+  @@index([empresaId, condicionalId])
 }

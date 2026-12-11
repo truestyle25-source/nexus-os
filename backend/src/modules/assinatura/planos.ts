@@ -159,6 +159,8 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   [/^\/vales-troca(\/|$)/, 'moda'],
   [/^\/pdv\/vendedores(\/|$)/, 'moda'],
   [/^\/relatorios\/comissao(\/|$)/, 'moda'],
+  // Fase 4 (11/12): crediário próprio e venda condicional = Moda.
+  [/^\/(crediario|condicionais)(\/|$)/, 'moda'],
   // NEXUS CLUB (painel da loja): Completo, Rede ou adicional no Essencial.
   [/^\/clientes\/clube(\/|$)/, 'clube'],
 ];

@@ -8,6 +8,7 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { emitirNfceAposVenda, cancelarDocumento } from '../fiscal/nfce.service.js';
+import { cancelarCrediarioDaVenda, criarCrediarioDaVenda } from '../roupas/crediario.service.js';
 import { calcularPromocoesMercado } from '../mercado/promocoes-mercado.js';
 import { carregarRegrasPromocionais } from '../mercado/promocoes-mercado.service.js';
 import { carregarPromocoesClube, dividirLinhaPeloClube, valorBeneficioClube, distribuirBeneficio } from '../clube/preco-clube-pdv.js';
@@ -864,6 +865,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // espelha a forma principal (compatibilidade), as demais só entram
         // quando o PDV envia `pagamentos`. `total` grava o valor recebido.
         const linhasPagamento: Array<{ forma: FormaPagamento; valor: number; ordem: number; referencia: string | null }> = [];
+        let valorCrediario = 0;
         if (data.pagamentos) {
           data.pagamentos.forEach((p, i) => linhasPagamento.push({ forma: p.forma, valor: arred2(p.valor), ordem: i + 1, referencia: p.referencia ?? null }));
         }
@@ -883,6 +885,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           });
           // Etapa E: vale-troca (forma OUTRO com referência VT-…) é conferido e baixado aqui, na mesma transação.
           await usarValesNaVenda(tx, user.empresaId, linhasPagamento);
+          // Fase 4: crediário (forma OUTRO com referência CRED-n): contrato, parcelas e contas a receber.
+          valorCrediario = await criarCrediarioDaVenda(tx, { empresaId: user.empresaId, filialId: data.filialId, vendaId: venda.id, clienteId: data.clienteId, usuarioId: user.id, pagamentos: linhasPagamento });
           // Plano 1: a cobrança PIX do caixa fica ligada a esta venda (não paga outra).
           if (cartaoDaVenda.length > 0) {
             const ligadosCartao = await tx.cartaoCobranca.updateMany({ where: { empresaId: user.empresaId, id: { in: cartaoDaVenda.map((p) => p.referencia!.trim()) }, status: 'APROVADO', vendaId: null }, data: { vendaId: venda.id } });
@@ -1069,7 +1073,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           await tx.meta.update({ where: { id: meta.id }, data: { realizado: novo, percentual: Number(meta.metaValor) ? (novo / Number(meta.metaValor)) * 100 : 0, diferenca: novo - Number(meta.metaValor) } });
         }
 
-        await tx.financeiro.create({
+        // A parte no crediário já virou contas a receber (uma por parcela); aqui entra só o recebido.
+        if (arred2(total - valorCrediario) > 0) await tx.financeiro.create({
           data: {
             empresaId: user.empresaId,
             filialId: data.filialId,
@@ -1077,7 +1082,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             categoria: 'vendas',
             centroCusto: data.setorId,
             descricao: `Venda ${venda.id} - ${data.formaPagamento}`,
-            valor: total,
+            valor: arred2(total - valorCrediario),
             status: 'PAGO',
             vendaId: venda.id,
             origem: data.origem,
@@ -1348,6 +1353,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         if (body.estornarFinanceiro) await tx.financeiro.updateMany({ where: { vendaId: id, empresaId: user.empresaId }, data: { status: 'CANCELADO' } });
         // D5 (SIM-C) — o que foi pago com vale-troca volta para o vale (e o vale volta a valer).
         if (body.estornarFinanceiro) await devolverValesDaVenda(tx, user.empresaId, venda.pagamentos);
+        // Fase 4: crediário da venda é cancelado junto (recusa se já houve parcela recebida).
+        await cancelarCrediarioDaVenda(tx, user.empresaId, id);
 
         const filialVenda = await tx.filial.findFirst({
           where: { id: venda.filialId, empresaId: venda.empresaId },

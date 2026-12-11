@@ -113,6 +113,46 @@ export const PARAMETROS: DefParametro[] = [
     rotulo: 'Vencimento padrão', ajuda: 'Conta em aberto lançada sem vencimento vence esta quantidade de dias depois. 0 = fica sem vencimento, como hoje.',
     ondeVale: 'Servidor: novo lançamento financeiro.', porFilial: false,
   },
+  {
+    chave: 'crediario.jurosMensalPct', grupo: 'FINANCEIRO', tipo: 'numero', padrao: 0, min: 0, max: 15, unidade: '% ao mês',
+    rotulo: 'Crediário: juros do parcelamento', ajuda: '0 = parcelas sem juros. Com juros, as parcelas seguem a tabela Price.',
+    ondeVale: 'Servidor: venda no crediário (valor das parcelas).', porFilial: false,
+  },
+  {
+    chave: 'crediario.maxParcelas', grupo: 'FINANCEIRO', tipo: 'numero', padrao: 6, min: 1, max: 24, inteiro: true, unidade: 'parcelas',
+    rotulo: 'Crediário: número máximo de parcelas', ajuda: 'A venda com mais parcelas é recusada.',
+    ondeVale: 'Servidor: venda no crediário.', porFilial: false,
+  },
+  {
+    chave: 'crediario.primeiroVencimentoDias', grupo: 'FINANCEIRO', tipo: 'numero', padrao: 30, min: 1, max: 90, inteiro: true, unidade: 'dias',
+    rotulo: 'Crediário: primeira parcela vence em', ajuda: 'As seguintes vencem de mês em mês.',
+    ondeVale: 'Servidor: venda no crediário.', porFilial: false,
+  },
+  {
+    chave: 'crediario.multaAtrasoPct', grupo: 'FINANCEIRO', tipo: 'numero', padrao: 2, min: 0, max: 2, unidade: '%',
+    rotulo: 'Crediário: multa por atraso', ajuda: 'O Código de Defesa do Consumidor limita a multa a 2%.',
+    ondeVale: 'Servidor: recebimento de parcela vencida.', porFilial: false,
+  },
+  {
+    chave: 'crediario.jurosMoraMensalPct', grupo: 'FINANCEIRO', tipo: 'numero', padrao: 1, min: 0, max: 1, unidade: '% ao mês',
+    rotulo: 'Crediário: juros de mora', ajuda: 'Cobrados por dia de atraso (pro rata).',
+    ondeVale: 'Servidor: recebimento de parcela vencida.', porFilial: false,
+  },
+  {
+    chave: 'crediario.diasAtrasoBloqueio', grupo: 'FINANCEIRO', tipo: 'numero', padrao: 15, min: 1, max: 180, inteiro: true, unidade: 'dias',
+    rotulo: 'Crediário: bloquear novas compras com parcela atrasada há mais de', ajuda: 'O cliente volta a comprar quando paga o atraso.',
+    ondeVale: 'Servidor: venda no crediário.', porFilial: false,
+  },
+  {
+    chave: 'crediario.limitePctRenda', grupo: 'FINANCEIRO', tipo: 'numero', padrao: 30, min: 0, max: 100, unidade: '% da renda',
+    rotulo: 'Crediário: limite sugerido na análise', ajuda: 'Percentual da renda informada pelo cliente. A análise usa só dados financeiros (renda, compras e pagamentos).',
+    ondeVale: 'Servidor: análise de crédito (sugestão; quem aprova é o gestor).', porFilial: false,
+  },
+  {
+    chave: 'condicional.prazoMaximoDias', grupo: 'ESTOQUE', tipo: 'numero', padrao: 7, min: 1, max: 30, inteiro: true, unidade: 'dias',
+    rotulo: 'Venda condicional: prazo máximo para devolver', ajuda: 'O cliente leva as peças para provar e devolve ou compra até o prazo.',
+    ondeVale: 'Servidor: abrir condicional.', porFilial: true,
+  },
 
   // ---------------------------------- RH ---------------------------------
   {
