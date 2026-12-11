@@ -27,8 +27,8 @@ const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora em HH:MM.');
 const jornadaSchema = z.object({
   nome: z.string().trim().min(2).max(60),
   tipo: z.enum(['SEMANAL', 'DOZE_TRINTA_SEIS']),
-  dias: z.array(z.object({ dia: z.number().int().min(0).max(6), entrada: HHMM, saida: HHMM, intervaloMin: z.number().int().min(0).max(240) })).max(7).default([]),
-  entrada: HHMM.nullish(), saida: HHMM.nullish(),
+  dias: z.array(z.object({ dia: z.number().int().min(0).max(6), entrada: HHMM, saida: HHMM, intervaloMin: z.number().int().min(0).max(240).default(0), saidaIntervalo: HHMM.nullish(), voltaIntervalo: HHMM.nullish() })).max(7).default([]),
+  entrada: HHMM.nullish(), saida: HHMM.nullish(), saidaIntervalo: HHMM.nullish(), voltaIntervalo: HHMM.nullish(),
   intervaloMin: z.number().int().min(0).max(240).optional(),
   toleranciaMin: z.number().int().min(0).max(10).optional(),
   ativo: z.boolean().optional(),
@@ -66,7 +66,7 @@ export async function fase8Routes(app: FastifyInstance) {
     return gerarEscala({ empresaId: req.user.empresaId, usuarioId: req.user.id, ...d });
   });
   app.put('/rh/escala/dia', rhEditar, async (req: any) => {
-    const d = z.object({ funcionarioId: z.string(), data: DATA, entrada: HHMM.nullable(), saida: HHMM.nullable(), intervaloMin: z.number().int().min(0).max(240), folga: z.boolean() }).parse(req.body);
+    const d = z.object({ funcionarioId: z.string(), data: DATA, entrada: HHMM.nullable(), saida: HHMM.nullable(), intervaloMin: z.number().int().min(0).max(240).default(0), saidaIntervalo: HHMM.nullish(), voltaIntervalo: HHMM.nullish(), folga: z.boolean() }).parse(req.body);
     return ajustarDia({ empresaId: req.user.empresaId, usuarioId: req.user.id, ...d });
   });
   app.get('/rh/escala', rhVer, async (req: any) => {

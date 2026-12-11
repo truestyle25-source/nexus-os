@@ -18,9 +18,33 @@ const DIA_MS = 86_400_000;
 const min = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
 export const hhmm = (m: number) => `${m < 0 ? '-' : ''}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}:${String(Math.abs(m) % 60).padStart(2, '0')}`;
 
-export interface DiaJornada { dia: number; entrada: string; saida: string; intervaloMin: number }
-export interface JornadaEntrada { nome: string; tipo: 'SEMANAL' | 'DOZE_TRINTA_SEIS'; dias: DiaJornada[]; entrada?: string | null; saida?: string | null; intervaloMin?: number; toleranciaMin?: number; ativo?: boolean }
-export interface Previsto { entrada: string | null; saida: string | null; intervaloMin: number; folga: boolean }
+/**
+ * Os 4 horários do dia: entrada, saída para o intervalo, volta do intervalo e saída.
+ * `saidaIntervalo`/`voltaIntervalo` são opcionais (meio período não tem intervalo; jornadas antigas
+ * só tinham `intervaloMin`). Quando os dois vêm, `intervaloMin` passa a ser calculado deles, e é
+ * ele que o banco de horas usa — então o cálculo continua o mesmo.
+ */
+export interface DiaJornada { dia: number; entrada: string; saida: string; intervaloMin: number; saidaIntervalo?: string | null; voltaIntervalo?: string | null }
+export interface JornadaEntrada { nome: string; tipo: 'SEMANAL' | 'DOZE_TRINTA_SEIS'; dias: DiaJornada[]; entrada?: string | null; saida?: string | null; intervaloMin?: number; saidaIntervalo?: string | null; voltaIntervalo?: string | null; toleranciaMin?: number; ativo?: boolean }
+export interface Previsto { entrada: string | null; saida: string | null; intervaloMin: number; folga: boolean; saidaIntervalo?: string | null; voltaIntervalo?: string | null }
+
+/** Minutos de `a` até `b` andando para frente no relógio (passa da meia-noite se precisar). */
+const adiante = (a: string, b: string) => { const d = min(b) - min(a); return d < 0 ? d + 24 * 60 : d; };
+
+/**
+ * Confere os horários do intervalo e devolve o intervaloMin que vale.
+ * Os dois horários juntos (ou nenhum); a ordem tem de ser entrada → saída p/ intervalo → volta → saída.
+ */
+export function intervaloDosHorarios(entrada: string, saida: string, saidaIntervalo: string | null | undefined, voltaIntervalo: string | null | undefined, intervaloMin: number): number {
+  const si = saidaIntervalo || null; const vi = voltaIntervalo || null;
+  if (!si && !vi) return intervaloMin;
+  if (!si || !vi) throw new ErroDeNegocio('Informe a saída e a volta do intervalo (ou deixe as duas em branco).', 422);
+  if (!HHMM.test(si) || !HHMM.test(vi)) throw new ErroDeNegocio('Horários em HH:MM.', 422);
+  const total = adiante(entrada, saida) || 24 * 60;
+  const ateSaidaInt = adiante(entrada, si); const ateVolta = adiante(entrada, vi);
+  if (ateSaidaInt <= 0 || ateVolta <= ateSaidaInt || ateVolta >= total) throw new ErroDeNegocio('O intervalo tem de ficar entre a entrada e a saída, com a volta depois da saída para o intervalo.', 422);
+  return ateVolta - ateSaidaInt;
+}
 
 /** Minutos previstos de um dia (aceita virar a meia-noite, ex.: 19:00–07:00). */
 export function minutosPrevistos(p: Previsto): number {
@@ -39,6 +63,7 @@ export function validarJornada(j: JornadaEntrada) {
       if (!Number.isInteger(d.dia) || d.dia < 0 || d.dia > 6 || vistos.has(d.dia)) throw new ErroDeNegocio('Dias da semana de 0 (domingo) a 6, sem repetir.', 422);
       if (!HHMM.test(d.entrada) || !HHMM.test(d.saida) || d.entrada === d.saida) throw new ErroDeNegocio('Horários em HH:MM.', 422);
       vistos.add(d.dia);
+      d.intervaloMin = intervaloDosHorarios(d.entrada, d.saida, d.saidaIntervalo, d.voltaIntervalo, d.intervaloMin);
       const m = minutosPrevistos({ entrada: d.entrada, saida: d.saida, intervaloMin: d.intervaloMin, folga: false });
       if (m > 10 * 60) throw new ErroDeNegocio('Jornada acima de 10 horas por dia (CLT art. 59).', 422);
       if (m > 6 * 60 && d.intervaloMin < 60) throw new ErroDeNegocio('Mais de 6 horas no dia exige intervalo de ao menos 1 hora (CLT art. 71).', 422);
@@ -47,22 +72,24 @@ export function validarJornada(j: JornadaEntrada) {
     if (semana > 44 * 60) throw new ErroDeNegocio('Jornada acima de 44 horas por semana (Constituição, art. 7º, XIII).', 422);
   } else {
     if (!j.entrada || !j.saida || !HHMM.test(j.entrada) || !HHMM.test(j.saida)) throw new ErroDeNegocio('Informe entrada e saída do plantão (HH:MM).', 422);
-    const m = minutosPrevistos({ entrada: j.entrada, saida: j.saida, intervaloMin: j.intervaloMin ?? 60, folga: false });
+    j.intervaloMin = intervaloDosHorarios(j.entrada, j.saida, j.saidaIntervalo, j.voltaIntervalo, j.intervaloMin ?? 60);
+    const m = minutosPrevistos({ entrada: j.entrada, saida: j.saida, intervaloMin: j.intervaloMin, folga: false });
     if (m > 12 * 60) throw new ErroDeNegocio('Plantão 12x36 com mais de 12 horas.', 422);
   }
   if ((j.toleranciaMin ?? 10) < 0 || (j.toleranciaMin ?? 10) > 10) throw new ErroDeNegocio('Tolerância de 0 a 10 minutos por dia (CLT art. 58 §1º).', 422);
 }
 
 /** Previsto de uma data pela jornada. 12x36: dia sim, dia não a partir de `inicio12x36`. */
-export function previstoDaJornada(j: { tipo: string; dias: DiaJornada[]; entrada: string | null; saida: string | null; intervaloMin: number }, data: string, inicio12x36?: string): Previsto {
+export function previstoDaJornada(j: { tipo: string; dias: DiaJornada[]; entrada: string | null; saida: string | null; intervaloMin: number; saidaIntervalo?: string | null; voltaIntervalo?: string | null }, data: string, inicio12x36?: string): Previsto {
+  const FOLGA: Previsto = { entrada: null, saida: null, intervaloMin: 0, folga: true, saidaIntervalo: null, voltaIntervalo: null };
   if (j.tipo === 'DOZE_TRINTA_SEIS') {
     const base = Date.parse(`${inicio12x36 ?? data}T12:00:00Z`);
     const n = Math.round((Date.parse(`${data}T12:00:00Z`) - base) / DIA_MS);
-    return n % 2 === 0 ? { entrada: j.entrada, saida: j.saida, intervaloMin: j.intervaloMin, folga: false } : { entrada: null, saida: null, intervaloMin: 0, folga: true };
+    return n % 2 === 0 ? { entrada: j.entrada, saida: j.saida, intervaloMin: j.intervaloMin, folga: false, saidaIntervalo: j.saidaIntervalo ?? null, voltaIntervalo: j.voltaIntervalo ?? null } : FOLGA;
   }
   const dia = new Date(`${data}T12:00:00Z`).getUTCDay();
   const d = j.dias.find((x) => x.dia === dia);
-  return d ? { entrada: d.entrada, saida: d.saida, intervaloMin: d.intervaloMin, folga: false } : { entrada: null, saida: null, intervaloMin: 0, folga: true };
+  return d ? { entrada: d.entrada, saida: d.saida, intervaloMin: d.intervaloMin, folga: false, saidaIntervalo: d.saidaIntervalo ?? null, voltaIntervalo: d.voltaIntervalo ?? null } : FOLGA;
 }
 
 export function diasEntre(de: string, ate: string): string[] {
@@ -73,7 +100,9 @@ export function diasEntre(de: string, ate: string): string[] {
 
 export async function salvarJornada(empresaId: string, usuarioId: string, j: JornadaEntrada, id?: string) {
   validarJornada(j);
-  const dados = { nome: j.nome.trim().slice(0, 60), tipo: j.tipo, dias: (j.tipo === 'SEMANAL' ? j.dias : []) as any, entrada: j.entrada ?? null, saida: j.saida ?? null, intervaloMin: j.intervaloMin ?? 60, toleranciaMin: j.toleranciaMin ?? 10, ativo: j.ativo ?? true };
+  const doze = j.tipo === 'DOZE_TRINTA_SEIS';
+  const dias = j.tipo === 'SEMANAL' ? j.dias.map((d) => ({ dia: d.dia, entrada: d.entrada, saida: d.saida, intervaloMin: d.intervaloMin, saidaIntervalo: d.saidaIntervalo || null, voltaIntervalo: d.voltaIntervalo || null })) : [];
+  const dados = { nome: j.nome.trim().slice(0, 60), tipo: j.tipo, dias: dias as any, entrada: j.entrada ?? null, saida: j.saida ?? null, intervaloMin: j.intervaloMin ?? 60, saidaIntervalo: doze ? j.saidaIntervalo || null : null, voltaIntervalo: doze ? j.voltaIntervalo || null : null, toleranciaMin: j.toleranciaMin ?? 10, ativo: j.ativo ?? true };
   let r;
   if (id) {
     if (!(await prisma.jornadaTrabalho.count({ where: { id, empresaId } }))) throw NaoEncontrado('Jornada não encontrada.');
@@ -103,9 +132,17 @@ export async function gerarEscala(p: { empresaId: string; usuarioId: string; de:
   for (const f of fs) {
     const j = jornadas.get(f.jornadaTrabalhoId!)!;
     const manuais = new Set((await prisma.escalaDia.findMany({ where: { empresaId: p.empresaId, funcionarioId: f.id, data: { gte: p.de, lte: p.ate }, origem: 'MANUAL' }, select: { data: true } })).map((x) => x.data));
+    // 12x36 sem data de início informada: continua o revezamento do último dia já na escala
+    // (trabalhou nele → ele é a base; folgou → a base é o dia seguinte). Sem histórico, começa no 1º dia.
+    // Antes, sem a data, a base era o próprio dia e a pessoa ficava escalada todos os dias.
+    let inicio12x36 = p.inicio12x36;
+    if (j.tipo === 'DOZE_TRINTA_SEIS' && !inicio12x36) {
+      const ultimo = await prisma.escalaDia.findFirst({ where: { empresaId: p.empresaId, funcionarioId: f.id, data: { lt: p.de } }, orderBy: { data: 'desc' }, select: { data: true, folga: true } });
+      inicio12x36 = ultimo ? (ultimo.folga ? diasEntre(ultimo.data, p.de)[1] : ultimo.data) : p.de;
+    }
     for (const data of dias) {
       if (manuais.has(data)) { mantidos++; continue; }
-      const pr = previstoDaJornada({ tipo: j.tipo, dias: j.dias as any, entrada: j.entrada, saida: j.saida, intervaloMin: j.intervaloMin }, data, p.inicio12x36);
+      const pr = previstoDaJornada({ tipo: j.tipo, dias: j.dias as any, entrada: j.entrada, saida: j.saida, intervaloMin: j.intervaloMin, saidaIntervalo: j.saidaIntervalo, voltaIntervalo: j.voltaIntervalo }, data, inicio12x36);
       await prisma.escalaDia.upsert({ where: { funcionarioId_data: { funcionarioId: f.id, data } }, create: { empresaId: p.empresaId, funcionarioId: f.id, data, ...pr, origem: 'GERADA' }, update: { ...pr, origem: 'GERADA' } });
       gravados++;
     }
@@ -117,8 +154,9 @@ export async function gerarEscala(p: { empresaId: string; usuarioId: string; de:
 export async function ajustarDia(p: { empresaId: string; usuarioId: string; funcionarioId: string; data: string } & Previsto) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.data)) throw new ErroDeNegocio('Data em AAAA-MM-DD.', 422);
   if (!p.folga && (!p.entrada || !p.saida || !HHMM.test(p.entrada) || !HHMM.test(p.saida))) throw new ErroDeNegocio('Horários em HH:MM.', 422);
+  const intervaloMin = p.folga ? 0 : intervaloDosHorarios(p.entrada!, p.saida!, p.saidaIntervalo, p.voltaIntervalo, p.intervaloMin);
   if (!(await prisma.funcionario.count({ where: { id: p.funcionarioId, empresaId: p.empresaId } }))) throw NaoEncontrado('Funcionário não encontrado.');
-  const dados = { entrada: p.folga ? null : p.entrada, saida: p.folga ? null : p.saida, intervaloMin: p.folga ? 0 : p.intervaloMin, folga: p.folga, origem: 'MANUAL' };
+  const dados = { entrada: p.folga ? null : p.entrada, saida: p.folga ? null : p.saida, intervaloMin, saidaIntervalo: p.folga ? null : p.saidaIntervalo || null, voltaIntervalo: p.folga ? null : p.voltaIntervalo || null, folga: p.folga, origem: 'MANUAL' };
   const r = await prisma.escalaDia.upsert({ where: { funcionarioId_data: { funcionarioId: p.funcionarioId, data: p.data } }, create: { empresaId: p.empresaId, funcionarioId: p.funcionarioId, data: p.data, ...dados }, update: dados });
   await registrarAuditoria({ usuarioId: p.usuarioId, empresaId: p.empresaId, acao: 'EDITAR', entidade: 'EscalaDia', entidadeId: r.id, valorNovo: dados, origem: 'MANUAL' });
   return r;
