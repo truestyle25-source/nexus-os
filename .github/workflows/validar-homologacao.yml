@@ -42,7 +42,7 @@ jobs:
       # ela é testada à mão pelo roteiro de docs/HOMOLOGACAO.md.
       - run: npx playwright test -c playwright.ci.config.ts --grep-invert "nota:"
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: validacao-homologacao
           path: |
