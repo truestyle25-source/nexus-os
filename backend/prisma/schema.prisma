@@ -259,6 +259,10 @@ model Empresa {
   ifoodEventos             IfoodEvento[]
   operacoesRestaurante     OperacaoRestaurante[]
   horariosEspeciais        HorarioEspecial[]
+  jornadasTrabalho         JornadaTrabalho[]
+  escalaDias               EscalaDia[]
+  bancoHorasLancamentos    BancoHorasLancamento[]
+  painelEnvios             PainelEnvio[]
   comissaoRegras           ComissaoRegra[]
   pedidosQr                PedidoQr[]
 }
@@ -1922,6 +1926,8 @@ model Funcionario {
   // `@db.Date` que o projeto já cometeu três vezes (13º, indicadores e marcação
   // de ponto) — o valor lido em UTC e o mostrado em São Paulo divergem. `HH:MM`
   // é texto puro: ordena, subtrai e chega intacto na tela, no PDF e na API.
+  /// Fase 8: jornada de trabalho (dias, horários, tolerância) usada na escala e no banco de horas.
+  jornadaTrabalhoId         String?
   horarioEntradaPrevisto    String? // ex: 08:00
   horarioSaidaPrevisto      String? // ex: 17:00
   // --- Benefícios (VA e VR são independentes: nenhum, um ou os dois) ---
@@ -5795,6 +5801,91 @@ model HorarioEspecial {
   ativo        Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([empresaId, ativo])
+}
+
+/// Fase 8 (RH): jornada de trabalho. `dias`: [{ dia: 0-6, entrada: "HH:MM", saida: "HH:MM", intervaloMin }].
+/// 12X36: `dias` vazio; usa `entrada`/`saida` do primeiro plantão e alterna 1 dia sim, 1 não.
+model JornadaTrabalho {
+  id            String   @id @default(cuid())
+  empresaId     String
+  empresa       Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  nome          String
+  /// SEMANAL | DOZE_TRINTA_SEIS
+  tipo          String   @default("SEMANAL")
+  dias          Json     @default("[]")
+  entrada       String?
+  saida         String?
+  intervaloMin  Int      @default(60)
+  /// Tolerância diária em minutos (CLT art. 58 §1º: até 5 por marcação, 10 no dia).
+  toleranciaMin Int      @default(10)
+  ativo         Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([empresaId, ativo])
+}
+
+/// Fase 8 (RH): escala do dia de cada pessoa (gerada da jornada ou ajustada à mão).
+model EscalaDia {
+  id            String   @id @default(cuid())
+  empresaId     String
+  empresa       Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  funcionarioId String
+  /// Dia em "YYYY-MM-DD" (texto, sem fuso).
+  data          String
+  entrada       String?
+  saida         String?
+  intervaloMin  Int      @default(0)
+  folga         Boolean  @default(false)
+  /// GERADA | MANUAL (a manual não é sobrescrita ao gerar de novo)
+  origem        String   @default("GERADA")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([funcionarioId, data])
+  @@index([empresaId, data])
+}
+
+/// Fase 8 (RH): banco de horas. APURACAO (do ponto × escala, por dia), COMPENSACAO (folga),
+/// PAGAMENTO (horas pagas na folha), AJUSTE (manual, com motivo).
+model BancoHorasLancamento {
+  id            String   @id @default(cuid())
+  empresaId     String
+  empresa       Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  funcionarioId String
+  data          String
+  minutos       Int
+  tipo          String
+  periodo       String?
+  observacao    String?
+  usuarioId     String?
+  createdAt     DateTime @default(now())
+
+  @@index([empresaId, funcionarioId, data])
+  @@index([empresaId, periodo, tipo])
+}
+
+/// Fase 8: envio agendado do painel do dono por e-mail ou WhatsApp.
+model PainelEnvio {
+  id            String    @id @default(cuid())
+  empresaId     String
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  /// EMAIL | WHATSAPP
+  canal         String
+  destino       String
+  /// DIARIA | SEMANAL | MENSAL
+  frequencia    String
+  hora          String
+  diaSemana     Int?
+  filialId      String?
+  ativo         Boolean   @default(true)
+  ultimoEnvioEm DateTime?
+  ultimoErro    String?
+  criadoPorId   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@index([empresaId, ativo])
 }

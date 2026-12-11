@@ -58,6 +58,8 @@ import { alimentacaoRoutes } from './modules/comandas/alimentacao.routes.js';
 import { gradeVendedoresRoutes } from './modules/roupas/grade-vendedores.routes.js';
 import { deliveryRoutes } from './modules/comandas/delivery.routes.js';
 import { iniciarPollingIfood, pararPollingIfood } from './modules/comandas/ifood.service.js';
+import { fase8Routes } from './modules/gestao/fase8.routes.js';
+import { iniciarEnviosPainel, pararEnviosPainel } from './modules/gestao/painel-dono.service.js';
 import { iniciarAvisosCrediario, pararAvisosCrediario } from './modules/roupas/crediario.service.js';
 import { iniciarAgendadorDeRebaixa, pararAgendadorDeRebaixa } from './modules/mercado/promocoes-mercado.service.js';
 import { comandasRoutes } from './modules/comandas/comandas.routes.js';
@@ -298,6 +300,7 @@ await app.register(crediarioCondicionalRoutes);
 await app.register(alimentacaoRoutes);
 await app.register(gradeVendedoresRoutes);
 await app.register(deliveryRoutes);
+await app.register(fase8Routes); // Fase 8: painel do dono, RH (escala/banco/folha), modelo por ramo
 await app.register(comandasRoutes);
 await app.register(roupasRoutes);
 await app.register(suporteRoutes);
@@ -375,6 +378,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Lembretes de parcela do crediário pelo WhatsApp: só com CREDIARIO_AVISOS=1 (mensagem ao cliente final).
   void comoSistema('agendador:avisos-crediario', () => iniciarAvisosCrediario(app.log));
   iniciarPollingIfood(app.log); // Fase 7: só com IFOOD_POLLING=1
+  iniciarEnviosPainel(app.log); // Fase 8: só com PAINEL_ENVIO=1
 
   async function encerrarComCuidado(sinal: string) {
     app.log.info(`${sinal} recebido, encerrando NEXUS OS...`);
@@ -388,6 +392,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     pararAgendadorDeRebaixa();
     pararAvisosCrediario();
     pararPollingIfood();
+    pararEnviosPainel();
     await app.close();
     await prisma.$disconnect();
   }
