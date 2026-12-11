@@ -250,6 +250,10 @@ model Empresa {
   crediarioClientes        CrediarioCliente[]
   crediarioContratos       CrediarioContrato[]
   condicionais             Condicional[]
+  setoresProducao          SetorProducao[]
+  impressoesCozinha        ImpressaoCozinha[]
+  cardapiosQr              CardapioQr[]
+  pedidosQr                PedidoQr[]
 }
 
 // --- Importação de dados (CSV/API) --------------------------------------------
@@ -4963,28 +4967,30 @@ model Comanda {
 }
 
 model ComandaItem {
-  id            String    @id @default(cuid())
-  empresaId     String
-  comandaId     String
-  comanda       Comanda   @relation(fields: [comandaId], references: [id], onDelete: Cascade)
-  produtoId     String
-  nome          String
-  quantidade    Decimal   @db.Decimal(14, 3)
-  precoUnit     Decimal   @db.Decimal(10, 2)
+  id              String    @id @default(cuid())
+  empresaId       String
+  comandaId       String
+  comanda         Comanda   @relation(fields: [comandaId], references: [id], onDelete: Cascade)
+  produtoId       String
+  nome            String
+  quantidade      Decimal   @db.Decimal(14, 3)
+  precoUnit       Decimal   @db.Decimal(10, 2)
   // [{ grupo, nome, produtoId?, preco }]
-  escolhas      Json?
-  observacao    String?
+  escolhas        Json?
+  observacao      String?
   // null = não vai para a cozinha. PENDENTE | PREPARANDO | PRONTO | ENTREGUE
-  statusCozinha String?
-  lancadoPorId  String
-  lancadoEm     DateTime  @default(now())
-  prontoEm      DateTime?
-  canceladoEm   DateTime?
-  canceladoPor  String?
-  motivoCancel  String?
+  statusCozinha   String?
+  lancadoPorId    String
+  lancadoEm       DateTime  @default(now())
+  prontoEm        DateTime?
+  canceladoEm     DateTime?
+  canceladoPor    String?
+  motivoCancel    String?
+  /// Fase 5: setor que prepara (cozinha, bar, pizzaria...) — define onde o pedido é impresso.
+  setorProducaoId String?
   // 10/12: divisão da conta por item. A venda que pagou este item (null = ainda não pago).
-  vendaId       String?
-  pagoEm        DateTime?
+  vendaId         String?
+  pagoEm          DateTime?
 
   @@index([empresaId, statusCozinha])
   @@index([comandaId])
@@ -5534,4 +5540,85 @@ model CondicionalItem {
   preco         Decimal     @db.Decimal(10, 2)
 
   @@index([empresaId, condicionalId])
+}
+
+// Fase 5 (11/12/2026) — alimentação: setores de produção com impressão por setor, cardápio por
+// QR Code na mesa e pedidos do cliente pelo QR (o garçom aceita antes de ir para a conta).
+model SetorProducao {
+  id                 String   @id @default(cuid())
+  empresaId          String
+  empresa            Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  /// null = vale para todas as filiais.
+  filialId           String?
+  nome               String
+  categoriaIds       String[] @default([])
+  produtoIds         String[] @default([])
+  /// NAVEGADOR = a estação do setor (tablet/PC) imprime; REDE = o agente local manda para a impressora IP.
+  impressao          String   @default("NAVEGADOR")
+  impressoraEndereco String?
+  colunas            Int      @default(48)
+  ativo              Boolean  @default(true)
+  ordem              Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([empresaId, ativo])
+}
+
+model ImpressaoCozinha {
+  id              String    @id @default(cuid())
+  empresaId       String
+  empresa         Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId        String
+  setorProducaoId String?
+  comandaId       String
+  itemIds         String[]  @default([])
+  conteudo        String
+  status          String    @default("PENDENTE") // PENDENTE | IMPRESSO | FALHOU
+  tentativas      Int       @default(0)
+  motivo          String?
+  impressoPorId   String?
+  impressoEm      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([empresaId, filialId, status, createdAt])
+}
+
+model CardapioQr {
+  id            String     @id @default(cuid())
+  empresaId     String
+  empresa       Empresa    @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId      String
+  /// Mesa ligada ao QR (null = cardápio só para ver).
+  mesa          String?
+  token         String     @unique
+  permitePedido Boolean    @default(false)
+  categoriaIds  String[]   @default([])
+  ativo         Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  pedidos       PedidoQr[]
+
+  @@unique([empresaId, filialId, mesa])
+}
+
+model PedidoQr {
+  id            String     @id @default(cuid())
+  empresaId     String
+  empresa       Empresa    @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId      String
+  cardapioQrId  String
+  cardapioQr    CardapioQr @relation(fields: [cardapioQrId], references: [id], onDelete: Cascade)
+  mesa          String
+  /// [{ produtoId, quantidade, escolhas, observacao }] — o preço é sempre o do servidor, na hora do aceite.
+  itens         Json
+  observacao    String?
+  status        String     @default("AGUARDANDO") // AGUARDANDO | ACEITO | RECUSADO
+  comandaId     String?
+  decididoPorId String?
+  decididoEm    DateTime?
+  motivo        String?
+  createdAt     DateTime   @default(now())
+
+  @@index([empresaId, filialId, status])
 }
