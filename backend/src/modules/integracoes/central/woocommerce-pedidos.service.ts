@@ -38,8 +38,10 @@ export interface PedidoWoo {
   total?: string | number;
   payment_method?: string;
   payment_method_title?: string;
-  line_items?: { sku?: string | null; quantity?: number; price?: string | number; name?: string }[];
+  line_items?: { sku?: string | null; quantity?: number; price?: string | number; name?: string; variacaoId?: string | null; anuncioId?: string | null }[];
 }
+
+const CANAL_GRADE: Record<string, string> = { shopify: 'SHOPIFY', nuvemshop: 'NUVEMSHOP' };
 
 export interface ItemRelatorioWoo { pedido: string; vendaId: string | null; acao: 'importada' | 'atualizada' | 'duplicada' | 'semVinculoProduto' | 'ignorado' | 'moedaNaoSuportada' | 'erro'; detalhe?: string }
 
@@ -105,9 +107,15 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
     const sku = (l.sku ?? '').trim();
     const quantidade = Math.trunc(Number(l.quantity ?? 0));
     const preco = num(l.price);
-    if (!sku) return { pedido: idPedido, vendaId: null, acao: 'semVinculoProduto', detalhe: `Item "${(l.name ?? '').slice(0, 60)}" sem SKU na loja.` };
-    if (!(quantidade > 0) || !(preco >= 0)) return { pedido: idPedido, vendaId: null, acao: 'erro', detalhe: `Item ${sku} com quantidade ou preço inválido.` };
-    const produto = await prisma.produto.findFirst({ where: { empresaId, sku }, select: { id: true, custo: true } });
+    // Fase 6: variação (tamanho/cor) ligada em Moda › Grade nos canais vale mesmo sem SKU igual.
+    const vinculo = l.variacaoId && l.anuncioId
+      ? await prisma.gradeAnuncio.findFirst({ where: { empresaId, canal: CANAL_GRADE[canal.prefixo] ?? '-', anuncioId: String(l.anuncioId), variacaoExternaId: String(l.variacaoId) }, select: { produtoId: true } })
+      : null;
+    if (!sku && !vinculo) return { pedido: idPedido, vendaId: null, acao: 'semVinculoProduto', detalhe: `Item "${(l.name ?? '').slice(0, 60)}" sem SKU na loja.` };
+    if (!(quantidade > 0) || !(preco >= 0)) return { pedido: idPedido, vendaId: null, acao: 'erro', detalhe: `Item ${sku || l.variacaoId} com quantidade ou preço inválido.` };
+    const produto = vinculo
+      ? await prisma.produto.findFirst({ where: { empresaId, id: vinculo.produtoId }, select: { id: true, custo: true } })
+      : await prisma.produto.findFirst({ where: { empresaId, sku }, select: { id: true, custo: true } });
     if (!produto) return { pedido: idPedido, vendaId: null, acao: 'semVinculoProduto', detalhe: `SKU ${sku} não existe no NEXUS. Cadastre o produto com o mesmo SKU.` };
     itens.push({ produtoId: produto.id, custo: Number(produto.custo), quantidade, preco });
   }

@@ -253,6 +253,8 @@ model Empresa {
   setoresProducao          SetorProducao[]
   impressoesCozinha        ImpressaoCozinha[]
   cardapiosQr              CardapioQr[]
+  gradeAnuncios            GradeAnuncio[]
+  comissaoRegras           ComissaoRegra[]
   pedidosQr                PedidoQr[]
 }
 
@@ -1815,7 +1817,9 @@ model Meta {
   filialId      String?
   setorId       String?
   funcionarioId String?
-  tipo          String // EMPRESA, FILIAL, SETOR, FUNCIONARIO, VENDAS, FINANCEIRO, PRODUTO, PRODUTIVIDADE, ESTOQUE
+  /// Fase 6: meta de um vendedor (Usuario que atende no PDV). Usada com tipo = VENDEDOR.
+  vendedorId    String?
+  tipo          String // EMPRESA, FILIAL, SETOR, FUNCIONARIO, VENDAS, FINANCEIRO, PRODUTO, PRODUTIVIDADE, ESTOQUE, VENDEDOR
   periodo       String // 2026-09, 2026-Q3, 2026
   metaValor     Decimal  @db.Decimal(12, 2)
   realizado     Decimal  @default(0) @db.Decimal(12, 2)
@@ -1827,6 +1831,7 @@ model Meta {
   createdAt     DateTime @default(now())
 
   @@index([empresaId, tipo, periodo])
+  @@index([empresaId, vendedorId, periodo])
 }
 
 // --- PARTE 5: Se+ï¿½+ï¿½o 20 RH ---
@@ -5621,4 +5626,48 @@ model PedidoQr {
   createdAt     DateTime   @default(now())
 
   @@index([empresaId, filialId, status])
+}
+
+/// Fase 6 (Roupas): cada variação (tamanho/cor) de um anúncio no marketplace ligada à
+/// variação do NEXUS (cada variação é um Produto). Serve para estoque por variação e
+/// para reconhecer o tamanho/cor certo nos pedidos.
+model GradeAnuncio {
+  id                String   @id @default(cuid())
+  empresaId         String
+  empresa           Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  /// MERCADO_LIVRE | SHOPEE | NUVEMSHOP | SHOPIFY
+  canal             String
+  anuncioId         String
+  /// Id da variação no canal (ML variation_id, Shopee model_id, Nuvemshop variant id, Shopify variant id).
+  variacaoExternaId String
+  produtoId         String
+  modeloId          String?
+  sku               String?
+  /// AUTOMATICO (achado pelo SKU/tamanho/cor) | MANUAL | PUBLICADO (criado pelo NEXUS)
+  origem            String   @default("MANUAL")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([empresaId, canal, anuncioId, variacaoExternaId])
+  @@index([empresaId, produtoId])
+  @@index([empresaId, canal, anuncioId])
+}
+
+/// Fase 6 (Roupas): regras de comissão além da % do produto.
+/// FAIXA: a partir de `minimo` vendido (líquido) no mês, vale `percentual` no mês todo.
+/// CATEGORIA: % para itens da categoria (vale antes da faixa; a % do produto vale antes de tudo).
+model ComissaoRegra {
+  id          String   @id @default(cuid())
+  empresaId   String
+  empresa     Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId    String?
+  tipo        String
+  minimo      Decimal? @db.Decimal(12, 2)
+  categoriaId String?
+  percentual  Decimal  @db.Decimal(5, 2)
+  ativo       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([empresaId, tipo, ativo])
 }

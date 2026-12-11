@@ -110,6 +110,23 @@ export async function getShopify(config: Record<string, string>, segredos: Recor
   return r;
 }
 
+/** Fase 6: escrita no Shopify (publicar produto com grade). Aceita 200/201. */
+export async function enviarShopify(config: Record<string, string>, segredos: Record<string, string>, metodo: 'POST' | 'PUT', caminho: string, corpo: unknown) {
+  const { loja, token } = await tokenShopify(config, segredos);
+  const r = await chamar(`https://${loja}/admin/api/${SHOPIFY_VERSAO_API}${caminho}`, { method: metodo, headers: { 'X-Shopify-Access-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  if (r.status !== 200 && r.status !== 201) {
+    if (r.status === 422) throw new ErroLoja(`Shopify recusou os dados: ${resumoErros(r.json)}`, 'FALHA_COMUNICACAO', 422);
+    throw erroPorStatus(r.status, 'Shopify');
+  }
+  return r;
+}
+
+function resumoErros(json: any): string {
+  const e = json?.errors ?? json?.message ?? json?.description ?? json;
+  const t = typeof e === 'string' ? e : JSON.stringify(e ?? {});
+  return t.slice(0, 300);
+}
+
 export async function testarShopify(config: Record<string, string>, segredos: Record<string, string>): Promise<ResultadoTeste> {
   try {
     const r = await getShopify(config, segredos, '/shop.json');
@@ -132,6 +149,19 @@ export async function getNuvemshop(config: Record<string, string>, segredos: Rec
   if (!/^\d{1,15}$/.test(loja) || !token) throw new ErroLoja('Informe o ID da loja (só números) e o token de acesso.', 'CONFIGURACAO_INCOMPLETA');
   const r = await chamar(`${NUVEMSHOP_BASE}/${loja}${caminho}`, { headers: { Authentication: `bearer ${token}` } });
   if (r.status !== 200) throw erroPorStatus(r.status, 'Nuvemshop');
+  return r;
+}
+
+/** Fase 6: escrita na Nuvemshop (publicar produto com grade, estoque por variante). */
+export async function enviarNuvemshop(config: Record<string, string>, segredos: Record<string, string>, metodo: 'POST' | 'PUT', caminho: string, corpo: unknown) {
+  const loja = String(config.lojaId ?? '').trim();
+  const token = (segredos.accessToken ?? '').trim();
+  if (!/^\d{1,15}$/.test(loja) || !token) throw new ErroLoja('Informe o ID da loja (só números) e o token de acesso.', 'CONFIGURACAO_INCOMPLETA');
+  const r = await chamar(`${NUVEMSHOP_BASE}/${loja}${caminho}`, { method: metodo, headers: { Authentication: `bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  if (r.status !== 200 && r.status !== 201) {
+    if (r.status === 422) throw new ErroLoja(`Nuvemshop recusou os dados: ${resumoErros(r.json)}`, 'FALHA_COMUNICACAO', 422);
+    throw erroPorStatus(r.status, 'Nuvemshop');
+  }
   return r;
 }
 

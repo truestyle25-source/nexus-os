@@ -37,7 +37,7 @@ export function pedidoShopifyParaWoo(o: any): PedidoWoo {
     id: o?.id, status, currency: o?.currency, total: o?.total_price,
     date_created_gmt: paraUtcSemZona(o?.created_at), date_paid_gmt: null,
     payment_method: Array.isArray(o?.payment_gateway_names) ? o.payment_gateway_names.join(' ') : '',
-    line_items: (Array.isArray(o?.line_items) ? o.line_items : []).map((l: any) => ({ sku: l?.sku ?? null, quantity: Number(l?.quantity), price: l?.price, name: String(l?.title ?? l?.name ?? '') })),
+    line_items: (Array.isArray(o?.line_items) ? o.line_items : []).map((l: any) => ({ sku: l?.sku ?? null, quantity: Number(l?.quantity), price: l?.price, name: String(l?.title ?? l?.name ?? ''), variacaoId: l?.variant_id != null ? String(l.variant_id) : null, anuncioId: l?.product_id != null ? String(l.product_id) : null })),
   };
 }
 
@@ -54,7 +54,7 @@ export function pedidoNuvemshopParaWoo(o: any): PedidoWoo {
     id: o?.id, status, currency: o?.currency, total: o?.total,
     date_created_gmt: paraUtcSemZona(o?.created_at), date_paid_gmt: null,
     payment_method: `${o?.gateway ?? ''} ${o?.payment_details?.method ?? ''}`.trim(),
-    line_items: (Array.isArray(o?.products) ? o.products : []).map((l: any) => ({ sku: l?.sku ?? null, quantity: Number(l?.quantity), price: l?.price, name: nomeItem(l?.name) })),
+    line_items: (Array.isArray(o?.products) ? o.products : []).map((l: any) => ({ sku: l?.sku ?? null, quantity: Number(l?.quantity), price: l?.price, name: nomeItem(l?.name), variacaoId: l?.variant_id != null ? String(l.variant_id) : null, anuncioId: l?.product_id != null ? String(l.product_id) : null })),
   };
 }
 

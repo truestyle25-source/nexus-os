@@ -419,6 +419,31 @@ export async function sincronizarProdutos(params: {
 // ---------------------------------------------------------------------------
 // ETAPA 3 — Estoque (precedência NEXUS OS → ML: apenas EMPURRA o saldo interno)
 // ---------------------------------------------------------------------------
+/**
+ * Fase 6: envia ao ML a quantidade de cada variação ligada (GradeAnuncio). O PUT do ML
+ * apaga variações que não forem enviadas, então todas vão no corpo: as sem vínculo só
+ * com o id (o ML mantém como estão).
+ */
+export async function estoqueDasVariacoesML(p: { empresaId: string; cadastroId: string; filialId: string; anuncioId: string; variacoes: Array<{ id: number | string; available_quantity?: number | null }> }): Promise<{ acao: 'atualizado' | 'semAlteracao' | 'semVinculo' | 'erro'; detalhe: string }> {
+  const vinculos = await prisma.gradeAnuncio.findMany({ where: { empresaId: p.empresaId, canal: 'MERCADO_LIVRE', anuncioId: p.anuncioId }, select: { variacaoExternaId: true, produtoId: true } });
+  if (!vinculos.length) return { acao: 'semVinculo', detalhe: '' };
+  const porVariacao = new Map(vinculos.map((v) => [v.variacaoExternaId, v.produtoId]));
+  const estoques = await prisma.estoque.findMany({ where: { empresaId: p.empresaId, filialId: p.filialId, produtoId: { in: vinculos.map((v) => v.produtoId) } }, select: { produtoId: true, quantidade: true } });
+  const saldo = new Map(estoques.map((e) => [e.produtoId, Math.max(0, Math.floor(Number(e.quantidade)))]));
+  let mudou = 0;
+  const corpo = p.variacoes.map((v) => {
+    const produtoId = porVariacao.get(String(v.id));
+    if (!produtoId || !saldo.has(produtoId)) return { id: v.id };
+    const q = saldo.get(produtoId)!;
+    if (v.available_quantity !== q) mudou++;
+    return { id: v.id, available_quantity: q };
+  });
+  if (!mudou) return { acao: 'semAlteracao', detalhe: `${vinculos.length} variação(ões) ligada(s), quantidades já iguais.` };
+  const put = await chamarML(p.empresaId, p.cadastroId, 'PUT', `/items/${encodeURIComponent(p.anuncioId)}`, { corpo: { variations: corpo } });
+  if (!put.ok) return { acao: 'erro', detalhe: `PUT das variações recusado (HTTP ${put.status}).` };
+  return { acao: 'atualizado', detalhe: `${mudou} variação(ões) atualizada(s).` };
+}
+
 export interface RelatorioItemEstoque {
   produtoId: string;
   sku: string | null;
@@ -543,7 +568,17 @@ export async function sincronizarEstoque(params: {
         continue;
       }
       if (Array.isArray(item.variations) && item.variations.length > 0) {
-        relatorio.push({ ...base, saldoInterno, acao: 'anuncioComVariacoes', detalhe: 'Anúncio com variações: quantidade por variação não é gerida por este sync (limitação documentada).' });
+        // Fase 6: quantidade por variação (tamanho/cor) quando as variações estão ligadas
+        // em Moda › Grade nos canais. Sem vínculo, nada é enviado (como antes).
+        const r = await estoqueDasVariacoesML({ empresaId, cadastroId: cadastro.id, filialId, anuncioId, variacoes: item.variations });
+        if (r.acao === 'semVinculo') {
+          relatorio.push({ ...base, saldoInterno, acao: 'anuncioComVariacoes', detalhe: 'Anúncio com variações sem vínculo: ligue cada tamanho/cor em Moda › Grade nos canais para enviar a quantidade por variação.' });
+        } else if (r.acao === 'erro') {
+          falhas.push({ anuncioId, erro: r.detalhe });
+          relatorio.push({ ...base, saldoInterno, acao: 'erro', detalhe: r.detalhe });
+        } else {
+          relatorio.push({ ...base, saldoInterno, acao: r.acao, detalhe: r.detalhe });
+        }
         continue;
       }
       if (saldoMlAntes === saldoInterno) {
@@ -689,6 +724,12 @@ async function resolverProdutoDoItemPedido(
 ): Promise<{ produtoId: string; custoUnitario: number } | null> {
   const anuncioId = String(orderItem.item?.id ?? '');
   if (!anuncioId) return null;
+  // Fase 6: pedido de uma variação (tamanho/cor) ligada → baixa a variação certa.
+  if (orderItem.item?.variation_id != null) {
+    const v = await prisma.gradeAnuncio.findFirst({ where: { empresaId, canal: 'MERCADO_LIVRE', anuncioId, variacaoExternaId: String(orderItem.item.variation_id) }, select: { produtoId: true } });
+    const p = v ? await prisma.produto.findFirst({ where: { empresaId, id: v.produtoId }, select: { id: true, custo: true } }) : null;
+    if (p) return { produtoId: p.id, custoUnitario: Number(p.custo) };
+  }
   const sku = skuDeAnuncio(anuncioId);
   let produto = await prisma.produto.findFirst({ where: { empresaId, sku } });
   if (!produto) {
