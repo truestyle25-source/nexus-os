@@ -139,8 +139,11 @@ export async function salvarMetas(empresaId: string, usuarioId: string, mes: str
 export async function rankingDoMes(empresaId: string, mes: string, padraoPct: number, filialId?: string | null, agora = new Date()) {
   const { de, ate } = intervaloDoMes(mes);
   const linhas = await comissaoDoPeriodo(empresaId, de, ate, padraoPct, filialId);
-  const metas = await prisma.meta.findMany({ where: { empresaId, tipo: 'VENDEDOR', periodo: mes, filialId: filialId ?? null }, select: { vendedorId: true, metaValor: true } });
-  const meta = new Map(metas.map((m) => [m.vendedorId!, Number(m.metaValor)]));
+  // Meta da loja vale primeiro; sem ela, vale a meta "todas as lojas" (filialId vazio) do vendedor.
+  const metas = await prisma.meta.findMany({ where: { empresaId, tipo: 'VENDEDOR', periodo: mes, filialId: filialId ? { in: [filialId] } : null }, select: { vendedorId: true, metaValor: true } });
+  const gerais = filialId ? await prisma.meta.findMany({ where: { empresaId, tipo: 'VENDEDOR', periodo: mes, filialId: null }, select: { vendedorId: true, metaValor: true } }) : [];
+  const meta = new Map(gerais.map((m) => [m.vendedorId!, Number(m.metaValor)]));
+  for (const m of metas) meta.set(m.vendedorId!, Number(m.metaValor));
   const diasMes = Math.round((ate.getTime() - de.getTime()) / DIA);
   const decorridos = agora >= ate ? diasMes : Math.max(1, Math.ceil((agora.getTime() - de.getTime()) / DIA));
   // Quem tem meta e ainda não vendeu também aparece (com zero).

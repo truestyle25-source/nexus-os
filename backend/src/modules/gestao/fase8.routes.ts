@@ -80,7 +80,7 @@ export async function fase8Routes(app: FastifyInstance) {
     return apurarBancoHoras({ empresaId: req.user.empresaId, usuarioId: req.user.id, ...d });
   });
   app.post('/rh/banco-horas/lancamentos', rhEditar, async (req: any) => {
-    const d = z.object({ funcionarioId: z.string(), data: DATA, minutos: z.number().int().min(1).max(60 * 200), tipo: z.enum(['COMPENSACAO', 'PAGAMENTO', 'AJUSTE']), observacao: z.string().trim().min(3).max(300) }).parse(req.body);
+    const d = z.object({ funcionarioId: z.string(), data: DATA, minutos: z.number().int().min(-60 * 200).max(60 * 200).refine((m) => m !== 0, 'Informe as horas.'), tipo: z.enum(['COMPENSACAO', 'PAGAMENTO', 'AJUSTE']), observacao: z.string().trim().min(3).max(300) }).parse(req.body);
     return lancarBanco({ empresaId: req.user.empresaId, usuarioId: req.user.id, ...d });
   });
   app.get('/rh/banco-horas/saldos', rhVer, async (req: any) => {

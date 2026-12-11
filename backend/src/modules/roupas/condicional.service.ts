@@ -45,6 +45,8 @@ export async function abrirCondicional(empresaId: string, usuarioId: string, d: 
   const atrasada = await prisma.condicional.findFirst({ where: { empresaId, clienteId: d.clienteId, status: 'ABERTA', prazo: { lt: new Date() } }, select: { numero: true } });
   if (atrasada) throw Conflito(`O cliente tem a condicional ${doc(atrasada.numero)} com prazo vencido. Resolva antes de abrir outra.`);
   return prisma.$transaction(async (tx) => {
+    // Numeração em sequência sem repetir quando duas vendedoras abrem condicional ao mesmo tempo.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`condicional:${empresaId}`}, 0)) IS NULL AS "ok"`;
     const ult = await tx.condicional.findFirst({ where: { empresaId }, orderBy: { numero: 'desc' }, select: { numero: true } });
     const numero = (ult?.numero ?? 0) + 1;
     const itens = [];

@@ -106,6 +106,7 @@ export async function criarCrediarioDaVenda(tx: Tx, p: { empresaId: string; fili
 
   const valores = tabelaPrice(valor, n, cfg.juros);
   const datas = vencimentos(new Date(), n, cfg.primeiro);
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`crediario:${p.empresaId}`}, 0)) IS NULL AS "ok"`;
   const ult = await tx.crediarioContrato.findFirst({ where: { empresaId: p.empresaId }, orderBy: { numero: 'desc' }, select: { numero: true } });
   const contrato = await tx.crediarioContrato.create({
     data: { empresaId: p.empresaId, filialId: p.filialId, clienteId: p.clienteId, vendaId: p.vendaId, numero: (ult?.numero ?? 0) + 1, valorFinanciado: valor, valorTotal: r2(valores.reduce((t, v) => t + v, 0)), parcelas: n, jurosMensalPct: cfg.juros, criadoPorId: p.usuarioId },
