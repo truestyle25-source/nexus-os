@@ -130,6 +130,9 @@ export async function reimprimir(empresaId: string, id: string) {
 export async function painelDoGarcom(empresaId: string, filialId: string, agora = new Date()) {
   const comandas = await prisma.comanda.findMany({ where: { empresaId, filialId, status: { in: ['ABERTA', 'FECHANDO'] } }, include: { itens: { where: { canceladoEm: null } } }, orderBy: { abertaEm: 'asc' } });
   const pedidosQr = await prisma.pedidoQr.findMany({ where: { empresaId, filialId, status: 'AGUARDANDO' }, orderBy: { createdAt: 'asc' } });
+  // Nome dos pratos para o garçom conferir o pedido (o JSON do pedido guarda só o produtoId).
+  const idsQr = [...new Set(pedidosQr.flatMap((p) => ((p.itens as any[]) ?? []).map((i) => String(i?.produtoId ?? ''))).filter(Boolean))];
+  const nomes = new Map(idsQr.length ? (await prisma.produto.findMany({ where: { empresaId, id: { in: idsQr } }, select: { id: true, nome: true } })).map((x) => [x.id, x.nome]) : []);
   return {
     mesas: comandas.map((c) => ({
       id: c.id, tipo: c.tipo, identificacao: c.identificacao, status: c.status, pessoas: c.pessoas,
@@ -138,7 +141,7 @@ export async function painelDoGarcom(empresaId: string, filialId: string, agora 
       prontosParaLevar: c.itens.filter((i) => i.statusCozinha === 'PRONTO').map((i) => ({ id: i.id, nome: i.nome, quantidade: Number(i.quantidade), prontoEm: i.prontoEm })),
       emPreparo: c.itens.filter((i) => i.statusCozinha === 'PENDENTE' || i.statusCozinha === 'PREPARANDO').length,
     })),
-    pedidosQr: pedidosQr.map((p) => ({ id: p.id, mesa: p.mesa, itens: p.itens, observacao: p.observacao, minutos: Math.round((agora.getTime() - p.createdAt.getTime()) / 60_000) })),
+    pedidosQr: pedidosQr.map((p) => ({ id: p.id, mesa: p.mesa, itens: ((p.itens as any[]) ?? []).map((i) => ({ ...i, nome: nomes.get(String(i?.produtoId ?? '')) ?? 'Item' })), observacao: p.observacao, minutos: Math.round((agora.getTime() - p.createdAt.getTime()) / 60_000) })),
   };
 }
 

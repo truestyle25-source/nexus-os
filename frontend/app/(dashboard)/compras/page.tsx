@@ -7,9 +7,10 @@ import { Alternador, Aviso, Botao, Metrica, Secao, Selo, Tabela, cx, estilos as 
 import { fmtData, fmtNum, fmtQtd, mensagemDeErro } from '@/lib/produto-ficha';
 import { ROTULO_STATUS, TOM_STATUS, compraApi, type Painel } from '@/lib/compra-ficha';
 import EntradaXml from '@/components/compra/EntradaXml';
+import Cotacoes from '@/components/fases/compras/Cotacoes';
 
-type Aba = 'pedidos' | 'recebimentos' | 'notas' | 'historico';
-const ABAS: Array<[Aba, string]> = [['pedidos', 'Pedidos'], ['recebimentos', 'Recebimentos'], ['notas', 'Notas Fiscais'], ['historico', 'Histórico']];
+type Aba = 'pedidos' | 'recebimentos' | 'notas' | 'historico' | 'cotacoes';
+const ABAS: Array<[Aba, string]> = [['pedidos', 'Pedidos'], ['recebimentos', 'Recebimentos'], ['notas', 'Notas Fiscais'], ['historico', 'Histórico'], ['cotacoes', 'Cotação de rede']];
 const brl = (v: number | null | undefined) => (v == null ? '—' : `R$ ${fmtNum(v)}`);
 const t = (v: string | null | undefined) => v || '—';
 
@@ -31,6 +32,7 @@ export default function ComprasPage() {
   useEffect(() => { void carregarPainel(); }, [carregarPainel]);
 
   const carregar = useCallback(async () => {
+    if (aba === 'cotacoes') { setCarregando(false); return; }
     setCarregando(true);
     const p = Object.fromEntries(Object.entries(filtros).filter(([, v]) => v));
     try {
@@ -92,11 +94,13 @@ export default function ComprasPage() {
         <div><Alternador l={4} rotulo="Exigir aprovação antes do envio" ligado={!!painel.empresa?.comprasExigeAprovacao} onChange={alternarAprovacao} ajuda="Aprovação exige compras.administrar" /></div>
       )}
 
-      <nav className={s.abas} role="tablist" aria-label="Seções de compras">
+      <nav className={cx(s.abas, 'nx-abas-fixas')} role="tablist" aria-label="Seções de compras">
         {ABAS.map(([k, tx]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={cx(s.aba, aba === k && s.abaAtiva)} onClick={() => { if (k === aba) return; setLinhas([]); setAba(k); }}>{tx}</button>)}
       </nav>
 
-      <Secao titulo={ABAS.find(([k]) => k === aba)![1]}>
+      {aba === 'cotacoes' && <Cotacoes fornecedores={fornecedores} filiais={painel?.filiais ?? []} />}
+
+      {aba !== 'cotacoes' && <Secao titulo={ABAS.find(([k]) => k === aba)![1]}>
         {aba !== 'historico' && (
           <div className={s.filtros}>
             <input className={s.entrada} placeholder={aba === 'notas' ? 'Número ou chave da NF-e' : 'Nº do pedido ou fornecedor'} value={filtros.busca} onChange={(e) => f('busca', e.target.value)} aria-label="Pesquisar" />
@@ -197,7 +201,7 @@ export default function ComprasPage() {
               { chave: 'u', titulo: 'Usuário', render: (l: any) => t(l.usuario) },
             ]} />
         )}
-      </Secao>
+      </Secao>}
     </div>
   );
 }

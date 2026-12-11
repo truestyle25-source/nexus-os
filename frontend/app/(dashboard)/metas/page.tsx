@@ -392,6 +392,7 @@ export default function Metas() {
           {podeCriarMeta && <button type="button" className="metas-btn-p" style={btnP} onClick={() => { setForm(EMPTY_FORM); setEditing(null); setShowNew(true); }}><Plus size={14} /> Nova Meta</button>}
         </div>
       </div>
+      <div className="nx-abas-fixas">
       <div role="tablist" aria-label="Categorias de metas" style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 14, padding: 6, gap: 6, width: 'fit-content', margin: '20px 0', display: 'flex', flexWrap: 'wrap' }}>
         {TABS.map((t, i) => {
           const active = tab === t;
@@ -403,6 +404,7 @@ export default function Metas() {
             </button>
           );
         })}
+      </div>
       </div>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 20 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Periodo</span><select value={periodoF} onChange={(e) => setPeriodoF(e.target.value)} aria-label="Periodo" className="metas-input" style={{ ...inp, height: 40, minWidth: 160 }}>{PERIODOS.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>

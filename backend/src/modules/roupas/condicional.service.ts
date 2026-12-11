@@ -140,8 +140,9 @@ export async function listarCondicionais(empresaId: string, f: { status?: string
     orderBy: [{ status: 'asc' }, { prazo: 'asc' }], take: 300, include: { itens: true },
   });
   const clientes = await prisma.cliente.findMany({ where: { empresaId, id: { in: [...new Set(lista.map((c) => c.clienteId))] } }, select: { id: true, nome: true, telefone: true } });
+  const produtos = new Map((await prisma.produto.findMany({ where: { empresaId, id: { in: [...new Set(lista.flatMap((c) => c.itens.map((i) => i.produtoId)))] } }, select: { id: true, nome: true, sku: true } })).map((p) => [p.id, p]));
   return lista.map((c) => {
     const comCliente = c.itens.reduce((t, i) => t + pendente(i) * Number(i.preco), 0);
-    return { ...c, documento: doc(c.numero), cliente: clientes.find((x) => x.id === c.clienteId) ?? null, valorComCliente: Math.round(comCliente * 100) / 100, vencida: c.status === 'ABERTA' && c.prazo < agora, pecasComCliente: r3(c.itens.reduce((t, i) => t + pendente(i), 0)) };
+    return { ...c, itens: c.itens.map((i) => ({ ...i, produto: produtos.get(i.produtoId)?.nome ?? '—', sku: produtos.get(i.produtoId)?.sku ?? null, pendente: pendente(i) })), documento: doc(c.numero), cliente: clientes.find((x) => x.id === c.clienteId) ?? null, valorComCliente: Math.round(comCliente * 100) / 100, vencida: c.status === 'ABERTA' && c.prazo < agora, pecasComCliente: r3(c.itens.reduce((t, i) => t + pendente(i), 0)) };
   });
 }

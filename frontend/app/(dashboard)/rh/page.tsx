@@ -8,6 +8,8 @@ import {
   ShieldCheck, FileText, ChevronRight, UserCheck, Printer, Check, Download,
   Wallet, Banknote, Receipt, TrendingUp, Lock, Trash2,
 } from 'lucide-react';
+import { CalendarClock } from 'lucide-react';
+import EscalaBanco from '@/components/fases/rh/EscalaBanco';
 import api, { getToken } from '@/lib/api';
 // Upload REAL de documentos: lê o arquivo do disco e sobe para o bucket.
 // O download é importado como `baixarArquivoBucket` porque a página JÁ tem
@@ -32,7 +34,7 @@ import GestaoTempoPainel from '@/components/rh/GestaoTempoPainel';
 const CARGOS_REFERENCIA = [{ valor: 'OPERADOR', rotulo: 'Operador' }, { valor: 'SUPERVISOR', rotulo: 'Supervisor' }, { valor: 'FINANCEIRO', rotulo: 'Financeiro / RH' }, { valor: 'GESTOR', rotulo: 'Gestor' }];
 const rotuloCargoLogin = (c?: string | null) => CARGOS_REFERENCIA.find((x) => x.valor === c)?.rotulo ?? 'Sem cargo';
 
-type Aba = 'funcionarios' | 'presenca' | 'desempenho' | 'advertencias' | 'suspensoes' | 'desligamento' | 'folha' | 'espelho';
+type Aba = 'funcionarios' | 'presenca' | 'desempenho' | 'advertencias' | 'suspensoes' | 'desligamento' | 'folha' | 'espelho' | 'escala';
 
 const ABAS: { key: Aba; label: string; icon: any }[] = [
   { key: 'funcionarios', label: 'Funcionários', icon: Users },
@@ -43,6 +45,7 @@ const ABAS: { key: Aba; label: string; icon: any }[] = [
   { key: 'desligamento', label: 'Desligamento', icon: LogOut },
   { key: 'folha', label: 'Folha de Pagamento', icon: Wallet },
   { key: 'espelho', label: 'Espelho de Ponto', icon: ScrollText },
+  { key: 'escala', label: 'Escala e Banco de Horas', icon: CalendarClock },
 ];
 
 const FUNC_VAZIO = {
@@ -2064,6 +2067,7 @@ export default function RH() {
         subtitle="Módulo RH • dados reais da empresa • ponto, disciplina e rescisão"
       />
       {/* Barra de abas — pílula branca na ativa, com o halo do design. */}
+      <div className="nx-abas-fixas">
       <div className="rh3-tabs" role="tablist" aria-label={traduzir('abas_rh', 'Módulos do RH')}>
         {ABAS.map((t) => (
           <button
@@ -2078,6 +2082,7 @@ export default function RH() {
             {traduzir(`aba_${t.key}`, t.label)}
           </button>
         ))}
+      </div>
       </div>
 
       <div className="rh-badgebar">
@@ -3095,6 +3100,8 @@ export default function RH() {
           )}
         </div>
       )}
+
+      {aba === 'escala' && <EscalaBanco />}
 
       {aba === 'espelho' && (
         <div className="space-y-6">

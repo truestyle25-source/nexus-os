@@ -157,6 +157,15 @@ test('Fase 7 com banco: delivery, iFood, couvert, happy hour e ficha técnica', 
     assert.equal(pub.json().status, 'SAIU'); assert.equal(pub.json().etapas.length, 5);
     assert.ok(!JSON.stringify(pub.json()).includes('Rua A') && !JSON.stringify(pub.json()).includes('99999'), 'sem endereço nem telefone no link público');
     assert.equal((await app.inject({ method: 'GET', url: '/publico/delivery/token-que-nao-existe' })).statusCode, 404);
+    // A lista da loja traz o token para a tela copiar o link de acompanhamento ao cliente.
+    const lista = (await inj('GET', `/delivery/pedidos?filialId=${loja.id}`)).json();
+    assert.equal(lista.find((x: any) => x.id === ped.id).tokenAcompanhamento, ped.tokenAcompanhamento);
+    // Ficha técnica sem baixa: prato da cozinha com composição mas sem tipo KIT aparece; o burger (KIT) não.
+    const prato = await prisma.produto.create({ data: { empresaId: empresa.id, nome: `Prato sem tipo ${suf}`, sku: `F7FSB${suf}`, custo: 0, precoVenda: 20, unidade: 'UN', status: 'ATIVO', enviaCozinha: true, controlaEstoque: false } });
+    await prisma.composicaoKit.create({ data: { empresaId: empresa.id, kitProdutoId: prato.id, ingredienteProdutoId: pao.id, quantidadePorKit: 1, ordem: 1 } });
+    const fichas = await inj('GET', '/cozinha/fichas-sem-baixa');
+    assert.equal(fichas.statusCode, 200, fichas.body);
+    assert.deepEqual(fichas.json().map((f: any) => f.nome), [`Prato sem tipo ${suf}`]);
     assert.equal((await inj('POST', `/delivery/pedidos/${ped.id}/status`, { status: 'ENTREGUE' }, outroUser)).statusCode, 404, 'outra empresa');
     const rec = await inj('POST', `/delivery/pedidos/${ped.id}/receber`, { caixaId: cx.id, chave: `rec-${suf}`, pagamentos: [{ forma: 'DINHEIRO', valor: 37 }] });
     assert.equal(rec.statusCode, 201, rec.body);

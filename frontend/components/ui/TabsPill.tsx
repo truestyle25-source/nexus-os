@@ -20,12 +20,15 @@ export default function TabsPill<T extends string>({
   onChange,
   variant = 'container',
   className = '',
+  fixa = false,
 }: {
   items: TabItem<T>[];
   value: T;
   onChange: (key: T) => void;
   variant?: 'container' | 'loose';
   className?: string;
+  /** Abas do módulo: ficam paradas no alto enquanto o conteúdo rola (tela fixa). */
+  fixa?: boolean;
 }) {
   const activeCls = 'bg-white text-black border-white shadow font-medium';
   const idleCls =
@@ -50,15 +53,15 @@ export default function TabsPill<T extends string>({
     );
   });
 
-  if (variant === 'container') {
-    return (
-      <div
-        className={`flex flex-wrap items-center gap-1 p-1.5 rounded-[14px] bg-[#1A1A2E] border border-white/[0.06] w-fit max-w-full ${className}`}
-      >
-        {buttons}
-      </div>
-    );
-  }
+  const barra = variant === 'container' ? (
+    <div
+      className={`flex flex-wrap items-center gap-1 p-1.5 rounded-[14px] bg-[#1A1A2E] border border-white/[0.06] w-fit max-w-full ${fixa ? '' : className}`}
+    >
+      {buttons}
+    </div>
+  ) : (
+    <div className={`flex flex-wrap gap-2 ${fixa ? '' : className}`}>{buttons}</div>
+  );
 
-  return <div className={`flex flex-wrap gap-2 ${className}`}>{buttons}</div>;
+  return fixa ? <div className={`nx-abas-fixas ${className}`}>{barra}</div> : barra;
 }

@@ -11,9 +11,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AlertTriangle, Building2, Clock3, CreditCard, FileText, History, LayoutDashboard,
+  AlertTriangle, Building2, CalendarClock, Clock3, CreditCard, FileText, History, LayoutDashboard,
   Receipt, Scale, ShieldCheck, Wallet,
 } from 'lucide-react';
+import Recorrencias from '@/components/fases/financeiro/Recorrencias';
+import Divergencias from '@/components/fases/financeiro/Divergencias';
 import api, { getToken } from '@/lib/api';
 import ModuleHeader from '@/components/ModuleHeader';
 import { KpiCard, TabsPill, type TabItem } from '@/components/ui';
@@ -23,7 +25,7 @@ import {
   AbaTurnos, AbaVisaoGeral, Aviso, PERIODOS, type CaixaLinha, type PeriodoDias,
 } from './abas';
 
-type Aba = 'geral' | 'caixa' | 'conferencia' | 'fiscal' | 'historico' | 'bancaria' | 'cartoes' | 'aprovacoes' | 'turnos';
+type Aba = 'geral' | 'caixa' | 'conferencia' | 'fiscal' | 'historico' | 'bancaria' | 'cartoes' | 'aprovacoes' | 'turnos' | 'fixas' | 'divergencias';
 
 const ABAS: TabItem<Aba>[] = [
   { key: 'geral', label: 'Visão geral', icon: LayoutDashboard },
@@ -35,6 +37,8 @@ const ABAS: TabItem<Aba>[] = [
   { key: 'cartoes', label: 'Cartões', icon: CreditCard },
   { key: 'aprovacoes', label: 'Aprovações', icon: ShieldCheck },
   { key: 'turnos', label: 'Turnos', icon: Clock3 },
+  { key: 'fixas', label: 'Contas fixas', icon: CalendarClock },
+  { key: 'divergencias', label: 'Divergências', icon: AlertTriangle },
 ];
 
 type Visao = { kpis: { caixasAbertos: number; totalVendas: number; aguardandoAprovacao: number; divergencias: number }; caixas: CaixaLinha[] };
@@ -76,7 +80,7 @@ export default function FluxoCaixaPage() {
     if (!getToken()) return;
     api.get<{ financeiro: boolean }>('/fluxo/operadores').then((r) => setFinanceiro(r.data.financeiro)).catch(() => setFinanceiro(true));
   }, []);
-  const abas = useMemo(() => ABAS.filter((a) => financeiro !== false || !['bancaria', 'cartoes'].includes(a.key)), [financeiro]);
+  const abas = useMemo(() => ABAS.filter((a) => financeiro !== false || !['bancaria', 'cartoes', 'fixas', 'divergencias'].includes(a.key)), [financeiro]);
 
   const abrirCaixa = useCallback((id: string, destino: Aba = 'caixa') => { setCaixaId(id); setAba(destino); }, []);
   const caixas = visao?.caixas ?? [];
@@ -109,7 +113,7 @@ export default function FluxoCaixaPage() {
         <KpiCard title="Divergências" value={k ? String(k.divergencias) : '—'} sub="Caixas com diferença no fechamento" icon={AlertTriangle} iconTone="red" />
       </div>
 
-      <TabsPill className="mt-6" items={abas} value={aba} onChange={setAba} />
+      <TabsPill fixa className="mt-6" items={abas} value={aba} onChange={setAba} />
 
       <section className="mt-5">
         {aba === 'geral' && <AbaVisaoGeral caixas={caixas} carregado={visao !== null} onAbrir={abrirCaixa} comFinanceiro={financeiro === true} />}
@@ -121,6 +125,8 @@ export default function FluxoCaixaPage() {
         {aba === 'cartoes' && <AbaCartoes params={params} />}
         {aba === 'aprovacoes' && <AbaAprovacoes onMudou={carregar} />}
         {aba === 'turnos' && <AbaTurnos caixas={caixas} params={params} />}
+        {aba === 'fixas' && <Recorrencias />}
+        {aba === 'divergencias' && <Divergencias />}
       </section>
     </main>
   );

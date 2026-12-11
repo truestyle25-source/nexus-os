@@ -100,7 +100,16 @@ test('Fase 5 com banco: setores, impressão, garçom e QR', { skip: !BANCO_DE_TE
     assert.equal(ped.statusCode, 201, ped.body);
     // Ainda não entrou na conta: espera o garçom.
     assert.equal(await prisma.comanda.count({ where: { empresaId: empresa.id, identificacao: '9' } }), 0);
-    assert.equal((await app.inject({ method: 'GET', url: `/garcom/painel?filialId=${filial.id}`, headers: h(gerente) })).json().pedidosQr.length, 1);
+    const pqr = (await app.inject({ method: 'GET', url: `/garcom/painel?filialId=${filial.id}`, headers: h(gerente) })).json().pedidosQr;
+    assert.equal(pqr.length, 1);
+    assert.equal(pqr[0].itens[0].nome, prato.nome, 'garçom vê o nome do prato pedido pelo QR');
+    // Imagem do QR para imprimir: link do app + PNG; outra empresa não acessa; endereço inválido recusado.
+    const img = await app.inject({ method: 'GET', url: `/cardapio/qr/${qr.id}/imagem?origem=${encodeURIComponent('https://app.nexusos.app.br')}`, headers: h(gerente) });
+    assert.equal(img.statusCode, 200, img.body);
+    assert.equal(img.json().link, `https://app.nexusos.app.br/cardapio/${qr.token}`);
+    assert.match(img.json().imagem, /^data:image\/png;base64,/);
+    assert.equal((await app.inject({ method: 'GET', url: `/cardapio/qr/${qr.id}/imagem?origem=${encodeURIComponent('https://app.nexusos.app.br')}`, headers: h(outroUser) })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'GET', url: `/cardapio/qr/${qr.id}/imagem?origem=${encodeURIComponent('javascript:alert(1)')}`, headers: h(gerente) })).statusCode, 400);
     assert.equal((await app.inject({ method: 'POST', url: `/garcom/pedidos-qr/${ped.json().id}/aceitar`, headers: h(outroUser) })).statusCode, 404);
     const aceito = await app.inject({ method: 'POST', url: `/garcom/pedidos-qr/${ped.json().id}/aceitar`, headers: h(gerente) });
     assert.equal(aceito.statusCode, 200, aceito.body);

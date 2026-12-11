@@ -173,7 +173,7 @@ export async function listarPedidos(empresaId: string, f: { filialId?: string; s
       id: x.id, numero: x.numero, origem: x.origem, externoNumero: x.externoNumero, modalidade: x.modalidade, status: x.status, clienteNome: x.clienteNome,
       telefone: x.telefone, endereco: x.endereco, bairro: x.bairro, taxaEntrega: Number(x.taxaEntrega), subtotal, total: arred2(subtotal + Number(x.taxaEntrega)),
       prePago: x.prePago, pagamentoPrevisto: x.pagamentoPrevisto, trocoPara: x.trocoPara == null ? null : Number(x.trocoPara), entregador: x.entregadorId ? entregadores.get(x.entregadorId) ?? null : null,
-      comandaId: x.comandaId, contaPaga: c?.status === 'PAGA', previsaoEm: x.previsaoEm, createdAt: x.createdAt, saiuEm: x.saiuEm, entregueEm: x.entregueEm,
+      tokenAcompanhamento: x.tokenAcompanhamento, comandaId: x.comandaId, contaPaga: c?.status === 'PAGA', previsaoEm: x.previsaoEm, createdAt: x.createdAt, saiuEm: x.saiuEm, entregueEm: x.entregueEm,
       itens: itens.map((i) => ({ nome: i.nome, quantidade: Number(i.quantidade), observacao: i.observacao, cozinha: i.statusCozinha })),
     };
   });

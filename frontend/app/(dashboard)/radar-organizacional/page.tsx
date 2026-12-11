@@ -2857,6 +2857,7 @@ function RadarConteudo() {
         </div>
       </header>
 
+      <div className="nx-abas-fixas">
       <div aria-label={traduzir('secoes_do_radar', "Seções do Radar")} role="tablist" aria-orientation="horizontal" onKeyDown={aoTeclarTabs} className="mb-6 mt-6 flex w-fit max-w-full flex-wrap gap-1.5 overflow-x-auto rounded-[14px] border border-[var(--nx-border)] bg-[var(--nx-surface-2)] p-1.5">
         {TABS.map((t, i) => {
           const ativo = aba === t.key;
@@ -2867,6 +2868,7 @@ function RadarConteudo() {
             </button>
           );
         })}
+      </div>
       </div>
       <main>
         {aba === 'visao' && (

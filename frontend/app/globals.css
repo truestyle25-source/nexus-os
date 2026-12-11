@@ -1235,3 +1235,28 @@ textarea.rh3-input { height: auto; padding: 12px 14px; resize: vertical; font-fa
   .nxm-wrap { flex-wrap: wrap !important; }
   .nxm-scrollx { overflow-x: auto !important; max-width: 100% !important; }
 }
+
+/* ------------------------------------------------------------------
+   Tela fixa (11/12/2026, aprovado pelo Samuel): no computador o menu e o
+   topo ficam parados e só o conteúdo rola (#nx-conteudo). As abas do módulo
+   (classe nx-abas-fixas) grudam no alto do conteúdo. No celular a página
+   rola como antes; o topo do celular gruda e as abas ficam logo abaixo dele.
+   ------------------------------------------------------------------ */
+.nx-abas-fixas {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--nx-abas-fundo, var(--nx-canvas));
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+@media (max-width: 1023px) {
+  .nx-abas-fixas { top: 57px; }
+}
+/* Telas com fundo próprio: a faixa das abas usa o mesmo fundo da tela. */
+.configuracoes-root, .metas-root, .fin-root { --nx-abas-fundo: var(--bg); }
+@media print {
+  .nx-shell, .nx-shell-coluna { height: auto !important; overflow: visible !important; }
+  #nx-conteudo { overflow: visible !important; }
+  .nx-abas-fixas { position: static !important; }
+}

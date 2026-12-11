@@ -65,6 +65,8 @@ import {
 import { formatBRL } from '@/lib/format';
 import { api } from '@/lib/api';
 import PainelAtencaoFiscal from '@/components/fiscal/PainelAtencaoFiscal';
+import NotasAvulsas from '@/components/fiscal/NotasAvulsas';
+import SpedApuracao from '@/components/fiscal/SpedApuracao';
 
 /* =============================================================================
    1. TIPOS
@@ -1911,7 +1913,7 @@ export default function FiscalPage() {
 
         {/* 4. Tabs */}
         <nav
-          className="fiscal-scroll-hide flex gap-2 overflow-x-auto pb-2"
+          className="nx-abas-fixas fiscal-scroll-hide flex gap-2 overflow-x-auto pb-2"
           aria-label="Tipos de documento fiscal"
         >
           {TABS.map((tab) => {
@@ -1948,6 +1950,10 @@ export default function FiscalPage() {
         {integracaoConectada && aba === 'nfe' && (
           <PainelAtencaoFiscal onAviso={showToast} onMudou={() => void carregarNotas()} />
         )}
+        {integracaoConectada && aba === 'nfe' && <NotasAvulsas onAviso={showToast} />}
+
+        {/* Fase 2: apuração do mês, SPED (ICMS/IPI e Contribuições), contador e certificado A1 */}
+        {aba === 'relatorios' && <SpedApuracao onAviso={showToast} />}
 
         {/* 5. Card de conteúdo */}
         <section className="overflow-hidden rounded-[24px] border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-[var(--nx-shadow-pop)]">

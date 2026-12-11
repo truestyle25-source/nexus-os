@@ -6,6 +6,10 @@ import api from '@/lib/api';
 import ModuleHeader from '@/components/ModuleHeader';
 import { Panel, SectionTitle, EmptyState, Badge, TabsPill } from '@/components/ui';
 import { formatBRL } from '@/lib/format';
+import Delivery from '@/components/fases/mesas/Delivery';
+import Garcom from '@/components/fases/mesas/Garcom';
+import Operacao from '@/components/fases/mesas/Operacao';
+import SetoresQr from '@/components/fases/mesas/SetoresQr';
 
 /**
  * Mesas e comandas (etapa D, alimentação). Feita para o celular do garçom também:
@@ -31,12 +35,17 @@ const COZINHA: Record<string, { r: string; t: 'amber' | 'accent' | 'emerald' | '
 };
 
 export default function MesasPage() {
-  const [aba, setAba] = useState<'salao' | 'cardapio'>('salao');
+  const [aba, setAba] = useState<'salao' | 'cardapio' | 'garcom' | 'delivery' | 'setores' | 'operacao'>('salao');
   return (
     <main className="p-4 md:p-8 space-y-5 max-w-[1400px] mx-auto">
       <ModuleHeader kicker="Alimentação" title="Mesas e comandas" subtitle="Pedidos do salão, cozinha e conta." />
-      <TabsPill items={[{ key: 'salao', label: 'Salão' }, { key: 'cardapio', label: 'Cardápio e custo' }]} value={aba} onChange={setAba} />
-      {aba === 'salao' ? <Salao /> : <Cardapio />}
+      <TabsPill fixa items={[{ key: 'salao', label: 'Salão' }, { key: 'cardapio', label: 'Cardápio e custo' }, { key: 'garcom', label: 'Garçom' }, { key: 'delivery', label: 'Delivery' }, { key: 'setores', label: 'Setores, impressão e QR' }, { key: 'operacao', label: 'Couvert e happy hour' }]} value={aba} onChange={setAba} />
+      {aba === 'salao' && <Salao />}
+      {aba === 'cardapio' && <Cardapio />}
+      {aba === 'garcom' && <Garcom />}
+      {aba === 'delivery' && <Delivery />}
+      {aba === 'setores' && <SetoresQr />}
+      {aba === 'operacao' && <Operacao />}
     </main>
   );
 }

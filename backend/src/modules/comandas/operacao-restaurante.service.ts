@@ -213,7 +213,7 @@ export async function fichasSemBaixa(empresaId: string) {
     SELECT p."id", p."nome", COUNT(ck."id")::int AS ingredientes FROM "Produto" p
     JOIN "ComposicaoKit" ck ON ck."kitProdutoId" = p."id"
     LEFT JOIN "TipoProduto" t ON t."id" = p."tipoProdutoId"
-    WHERE p."empresaId" = ${empresaId} AND p."status" = 'ATIVO' AND p."enviaCozinha" = true AND COALESCE(t."codigo", '') <> 'KIT'
+    WHERE p."empresaId" = ${empresaId} AND p."status" = 'ATIVO' AND p."enviaCozinha" = true AND COALESCE(t."codigo"::text, '') <> 'KIT'
     GROUP BY 1, 2 ORDER BY 2 LIMIT 500`);
   return linhas;
 }

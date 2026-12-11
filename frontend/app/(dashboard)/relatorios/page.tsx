@@ -10,6 +10,7 @@ import {
   EmptyState,
 } from '@/components/ui';
 import IaCriadoraRelatorios from '@/components/relatorios/IaCriadoraRelatorios';
+import PainelDono from '@/components/fases/gestao/PainelDono';
 import FormularioDisc from '@/components/relatorios/FormularioDisc';
 
 /**
@@ -25,6 +26,7 @@ import FormularioDisc from '@/components/relatorios/FormularioDisc';
  * abas permanecem vazias até a integração com as fontes por módulo.
  */
 const TABS = [
+  'Painel do dono',
   'Vendas',
   'Financeiro',
   'Estoque',
@@ -78,15 +80,16 @@ export default function RelatoriosPage() {
       />
 
       <TabsPill
+        fixa
         variant="loose"
         items={TABS.map((t) => ({ key: t, label: t }))}
         value={tab}
         onChange={setTab}
       />
 
-      <IaCriadoraRelatorios tab={tab} />
+      {tab === 'Painel do dono' ? <PainelDono /> : <IaCriadoraRelatorios tab={tab} />}
 
-      {tab === 'DISC' ? (
+      {tab === 'Painel do dono' ? null : tab === 'DISC' ? (
         <Panel>
           <SectionTitle kicker="Central de Relatórios • Avaliação DISC">
             Avaliação de perfil comportamental

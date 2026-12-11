@@ -13,6 +13,7 @@ import { Badge, EmptyState, toneForStatus } from '@/components/ui';
 import { formatDate } from '@/lib/format';
 import { podeVerAbaConfig } from '@/lib/acessoMenu';
 import { PainelFerramentas, PainelFiliais, PainelParametros, PainelPerfis, PainelSessoes } from '@/components/configuracoes/ConfiguracoesERP';
+import ModeloRamo from '@/components/fases/gestao/ModeloRamo';
 import {
   CHAVE_PREFS as CHAVE_PREFS_COMPARTILHADA,
   gravarPrefs as gravarPrefsCompartilhado,
@@ -1691,6 +1692,7 @@ export default function ConfiguracoesPage() {
         )}
 
         {/* 2. Abas acessíveis: role=tablist + setas do teclado + aria-controls */}
+        <div className="nx-abas-fixas">
         <div
           role="tablist"
           aria-label={traduzir('label_secoes_de_configuracao', 'Seções de configuração')}
@@ -1717,6 +1719,7 @@ export default function ConfiguracoesPage() {
               </button>
             );
           })}
+        </div>
         </div>
 
         {/* 3. Painel da aba ativa */}
@@ -1915,6 +1918,14 @@ export default function ConfiguracoesPage() {
                   possível.
                 </p>
               )}
+            </Card>
+          )}
+
+          {tab === 'Empresa' && (
+            <Card>
+              <CardHead kicker="Modelo do ramo" title="Cadastros prontos para o seu ramo" />
+              <p className="mb-3 text-[12px] text-white/45">Cria só o que falta: grupos de produto, parâmetros, setores da cozinha e jornadas de trabalho. O que já existe fica como está.</p>
+              <ModeloRamo podeEditar={podeEditarEmpresa} aviso={addToast} />
             </Card>
           )}
 
