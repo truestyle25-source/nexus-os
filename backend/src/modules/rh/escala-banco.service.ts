@@ -188,7 +188,8 @@ export async function apurarBancoHoras(p: { empresaId: string; usuarioId: string
 export async function lancarBanco(p: { empresaId: string; usuarioId: string; funcionarioId: string; data: string; minutos: number; tipo: 'COMPENSACAO' | 'PAGAMENTO' | 'AJUSTE'; observacao: string }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.data)) throw new ErroDeNegocio('Data em AAAA-MM-DD.', 422);
   if (!p.minutos || Math.abs(p.minutos) > 24 * 60 * 31) throw new ErroDeNegocio('Minutos inválidos.', 422);
-  if ((p.tipo === 'COMPENSACAO' || p.tipo === 'PAGAMENTO') && p.minutos > 0) throw new ErroDeNegocio('Compensação e pagamento tiram horas do banco (minutos negativos).', 422);
+  // Compensação (folga) e pagamento sempre TIRAM horas do banco: a tela manda as horas em positivo.
+  if (p.tipo === 'COMPENSACAO' || p.tipo === 'PAGAMENTO') p = { ...p, minutos: -Math.abs(p.minutos) };
   if (!(await prisma.funcionario.count({ where: { id: p.funcionarioId, empresaId: p.empresaId } }))) throw NaoEncontrado('Funcionário não encontrado.');
   const r = await prisma.bancoHorasLancamento.create({ data: { empresaId: p.empresaId, funcionarioId: p.funcionarioId, data: p.data, minutos: p.minutos, tipo: p.tipo, periodo: p.data.slice(0, 7), observacao: p.observacao.slice(0, 200), usuarioId: p.usuarioId } });
   await registrarAuditoria({ usuarioId: p.usuarioId, empresaId: p.empresaId, acao: 'CRIAR', entidade: 'BancoHorasLancamento', entidadeId: r.id, valorNovo: { tipo: p.tipo, minutos: p.minutos, funcionarioId: p.funcionarioId }, origem: 'MANUAL', contexto: p.observacao });

@@ -235,9 +235,21 @@ export async function distribuirCotacao(empresaId: string, usuarioId: string, id
   if (c.status !== 'FECHADA') throw new ErroDeNegocio('Feche a cotação e receba a compra antes de distribuir.', 409);
   const feitas: Array<{ produtoId: string; filialId: string; quantidade: number; transferenciaId: string }> = [];
   const pendentes: Array<{ produtoId: string; filialId: string; quantidade: number; motivo: string }> = [];
+  // A distribuição só sai depois que a compra do item chegou (entrada no estoque da filial que
+  // compra). Antes disso a transferência levaria o estoque que já estava na loja (e emitiria a
+  // NF-e de transferência de uma mercadoria que ainda não chegou).
+  const compraIds = [...new Set(c.fornecedores.map((f) => f.compraId).filter((x): x is string => !!x))];
+  const statusCompra = new Map((compraIds.length ? await prisma.compra.findMany({ where: { empresaId, id: { in: compraIds } }, select: { id: true, status: true } }) : []).map((x) => [x.id, String(x.status)]));
+  const recebida = (st?: string) => st === 'RECEBIDA' || st === 'CONCLUIDA';
   for (const item of c.itens) {
     const dist = (item.distribuicao as unknown as Distribuicao) ?? [];
     let mudou = false;
+    const vencedora = item.propostas.find((p) => p.vencedora);
+    const compraId = vencedora ? c.fornecedores.find((f) => f.id === vencedora.cotacaoFornecedorId)?.compraId ?? null : null;
+    if (!compraId || !recebida(statusCompra.get(compraId))) {
+      for (const linha of dist) if (!linha.transferenciaId) pendentes.push({ produtoId: item.produtoId, filialId: linha.filialId, quantidade: linha.quantidade, motivo: compraId ? 'A compra deste item ainda não foi recebida. Receba a mercadoria antes de distribuir.' : 'Item sem fornecedor vencedor na cotação.' });
+      continue;
+    }
     for (const linha of dist) {
       if (linha.transferenciaId) continue;
       try {

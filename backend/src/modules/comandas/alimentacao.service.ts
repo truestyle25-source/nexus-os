@@ -18,7 +18,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
-import { abrirComanda, lancarItem, normalizarOpcoes } from './comandas.service.js';
+import { abrirComanda, lancarItem, normalizarOpcoes, validarEscolhas } from './comandas.service.js';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -196,6 +196,15 @@ export async function registrarPedidoQr(qr: { id: string; empresaId: string; fil
   const ids = [...new Set(d.itens.map((i) => i.produtoId))];
   const ok = await prisma.produto.count({ where: { empresaId: qr.empresaId, id: { in: ids }, status: 'ATIVO', ...(qr.categoriaIds.length ? { categoriaId: { in: qr.categoriaIds } } : { enviaCozinha: true }) } });
   if (ok !== ids.length) throw new ErroDeNegocio('Algum item não está no cardápio.', 422);
+  // Opções obrigatórias (ex.: ponto da carne) conferidas já no celular: o pedido não chega ao
+  // garçom incompleto. Os preços dos adicionais são recalculados ao lançar na mesa.
+  const prods = await prisma.produto.findMany({ where: { empresaId: qr.empresaId, id: { in: ids } }, select: { id: true, nome: true, opcoesPreparo: true } });
+  for (const i of d.itens) {
+    const prod = prods.find((x) => x.id === i.produtoId)!;
+    const grupos = normalizarOpcoes(prod.opcoesPreparo);
+    const precos = new Map(grupos.flatMap((g) => g.opcoes.map((o) => o.produtoId)).filter((x): x is string => Boolean(x)).map((id) => [id, 0]));
+    try { validarEscolhas(grupos, i.escolhas ?? [], precos); } catch (e) { throw new ErroDeNegocio(`${prod.nome}: ${e instanceof Error ? e.message : 'opção inválida'}`, 422); }
+  }
   const abertos = await prisma.pedidoQr.count({ where: { cardapioQrId: qr.id, status: 'AGUARDANDO' } });
   if (abertos >= 5) throw new ErroDeNegocio('Já há pedidos desta mesa esperando o garçom. Aguarde um instante.', 429);
   const p = await prisma.pedidoQr.create({ data: { empresaId: qr.empresaId, filialId: qr.filialId, cardapioQrId: qr.id, mesa: qr.mesa, itens: d.itens as unknown as Prisma.InputJsonValue, observacao: d.observacao ?? null } });
@@ -213,11 +222,11 @@ export async function aceitarPedidoQr(empresaId: string, usuarioId: string, id: 
   const trava = await prisma.pedidoQr.updateMany({ where: { id, empresaId, status: 'AGUARDANDO' }, data: { status: 'ACEITO', decididoPorId: usuarioId, decididoEm: new Date() } });
   if (trava.count !== 1) throw Conflito('Este pedido já foi aceito ou recusado.');
   const p = await prisma.pedidoQr.findUniqueOrThrow({ where: { id } });
+  const lancados: Array<{ id: string }> = [];
   try {
     let comanda = await prisma.comanda.findFirst({ where: { empresaId, filialId: p.filialId, tipo: 'MESA', identificacao: p.mesa, status: { in: ['ABERTA', 'FECHANDO'] } } });
     if (comanda && comanda.status !== 'ABERTA') throw Conflito(`A mesa ${p.mesa} está fechando a conta. Reabra para lançar.`);
     if (!comanda) comanda = await abrirComanda({ empresaId, usuarioId, filialId: p.filialId, tipo: 'MESA', identificacao: p.mesa });
-    const lancados = [];
     for (const i of p.itens as Array<{ produtoId: string; quantidade: number; escolhas: Array<{ grupo: string; nome: string }>; observacao?: string | null }>) {
       const item = await lancarItem({ empresaId, usuarioId, comandaId: comanda.id, produtoId: i.produtoId, quantidade: i.quantidade, escolhas: i.escolhas ?? [], observacao: [i.observacao, p.observacao].filter(Boolean).join(' · ') || null });
       lancados.push(item);
@@ -226,7 +235,13 @@ export async function aceitarPedidoQr(empresaId: string, usuarioId: string, id: 
     await prisma.pedidoQr.update({ where: { id }, data: { comandaId: comanda.id } });
     return { comandaId: comanda.id, itens: lancados.length };
   } catch (e) {
-    // Nada foi para a conta: o pedido volta a esperar (o garçom vê o motivo).
+    // Nada fica na conta pela metade: tira o que este aceite chegou a lançar (e os tickets dele)
+    // e o pedido volta a esperar (o garçom vê o motivo). Aceitar de novo não duplica itens.
+    if (lancados.length) {
+      const idsLancados = lancados.map((x) => x.id);
+      await prisma.impressaoCozinha.deleteMany({ where: { empresaId, itemIds: { hasSome: idsLancados } } }).catch(() => undefined);
+      await prisma.comandaItem.deleteMany({ where: { empresaId, id: { in: idsLancados }, vendaId: null } });
+    }
     await prisma.pedidoQr.update({ where: { id }, data: { status: 'AGUARDANDO', decididoPorId: null, decididoEm: null, motivo: e instanceof Error ? e.message.slice(0, 200) : 'Erro ao lançar' } });
     throw e;
   }

@@ -109,6 +109,15 @@ export async function crediarioCondicionalRoutes(app: FastifyInstance) {
     }).parse(req.body);
     const chave = String(req.headers['x-idempotency-key'] ?? '').trim();
     if (!chave) throw new ErroDeNegocio('Envie o cabeçalho x-idempotency-key.', 400);
+    // Reenvio da MESMA compra (queda de rede, clique duplo): não mexe de novo no estoque nem na
+    // condicional; devolve a resposta da venda já feita.
+    const ja = await prisma.idempotencyKey.findUnique({ where: { empresaId_key: { empresaId: req.user.empresaId, key: `cond-${chave}` } } });
+    if (ja && ja.status === 'CONFIRMADA') {
+      const corpo = (ja.responseBody ?? null) as Record<string, unknown> | null;
+      const venda = !corpo && ja.vendaId ? await prisma.venda.findFirst({ where: { id: ja.vendaId, empresaId: req.user.empresaId }, include: { itens: true } }) : null;
+      return reply.status(ja.responseStatus ?? 201).send({ ...(corpo ?? { venda }), condicionalId: id, duplicada: true });
+    }
+    if (ja && ja.status === 'PROCESSANDO') throw new ErroDeNegocio('Esta compra ainda está sendo registrada. Aguarde alguns segundos e confira a venda.', 409);
     const { condicional, linhas } = await prepararCompra(req.user.empresaId, req.user.id, id, d.itens);
     const headers: Record<string, string> = { 'content-type': 'application/json', 'x-idempotency-key': `cond-${chave}` };
     for (const h of ['authorization', 'cookie', 'x-nexus-app']) if (req.headers[h]) headers[h] = String(req.headers[h]);

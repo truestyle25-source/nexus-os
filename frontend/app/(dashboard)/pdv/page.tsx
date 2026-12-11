@@ -271,6 +271,7 @@ export default function PDV() {
   }, [filialId, clienteId, idsNoCarrinho]);
   const carrinhoTela = useMemo(() => aplicarPrecosClube(carrinho, precosClube), [carrinho, precosClube]);
 
+
   // Etapa D — conta de mesa/comanda enviada pelo salão: os itens entram no carrinho.
   // D3 (SIM-C) — a taxa de serviço da conta é cobrada no caixa (o cliente pode recusar).
   const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string; taxaServico: number; taxaPct: number; itemIds?: string[]; acrescimos?: number; descontoHorario?: number; linhasAcrescimo?: Array<{ nome: string; valor: number }> } | null>(null);
@@ -314,11 +315,34 @@ export default function PDV() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contextoPdv, filialId]);
 
+  // SIM-D (11/12) — promoções do mercado (leve X pague Y, atacado, % por grupo, oferta): o servidor
+  // calcula pelo carrinho e o total da tela já sai com elas, igual à etiqueta da gôndola. Sem conexão,
+  // fica o preço normal (o servidor aceita e registra que a promoção não foi aplicada).
+  const [promoMercado, setPromoMercado] = useState<{ desconto: number; descricoes: string[] }>({ desconto: 0, descricoes: [] });
+  const chavePromo = useMemo(() => carrinhoTela.map((i) => `${i.produtoId}:${i.quantidade}:${i.preco}:${i.precoNormal ?? ''}`).join('|'), [carrinhoTela]);
+  useEffect(() => {
+    if (!filialId || !carrinhoTela.length || comandaNoCaixa) { setPromoMercado({ desconto: 0, descricoes: [] }); return; }
+    let ativo = true;
+    const t = setTimeout(() => {
+      api.post('/pdv/promocoes-mercado', { filialId, itens: carrinhoTela.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade, precoUnitario: i.preco, jaTemPromocao: i.precoNormal != null })) })
+        .then(({ data }) => {
+          if (!ativo) return;
+          const lista: Array<{ desconto: number; descricao?: string }> = Array.isArray(data?.descontos) ? data.descontos : [];
+          const desconto = Math.round(lista.reduce((t2, d) => t2 + (Number(d.desconto) || 0), 0) * 100) / 100;
+          setPromoMercado({ desconto, descricoes: [...new Set(lista.map((d) => d.descricao).filter((x): x is string => Boolean(x)))] });
+        })
+        .catch(() => { if (ativo) setPromoMercado({ desconto: 0, descricoes: [] }); });
+    }, 250);
+    return () => { ativo = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filialId, chavePromo, comandaNoCaixa]);
+
   // Fase 4 · 5b — desconto geral do membro do Clube (por compra, até o limite do clube).
   const beneficioMembro = useMemo(() => beneficioDoMembro(carrinhoTela, regraMembro), [carrinhoTela, regraMembro]);
   const { descontoAplicado: descontoNum, total: totalItens, descontoInvalido } = totalComDesconto(carrinhoTela, Number(descontoGeral) || 0, beneficioMembro);
   const taxaServicoCobrada = comandaNoCaixa && cobrarTaxaServico ? comandaNoCaixa.taxaServico : 0;
-  const total = Math.round((totalItens + taxaServicoCobrada + (comandaNoCaixa?.acrescimos ?? 0) - (comandaNoCaixa?.descontoHorario ?? 0)) * 100) / 100;
+  const descontoPromoMercado = comandaNoCaixa ? 0 : Math.min(promoMercado.desconto, Math.max(totalItens, 0));
+  const total = Math.round((totalItens - descontoPromoMercado + taxaServicoCobrada + (comandaNoCaixa?.acrescimos ?? 0) - (comandaNoCaixa?.descontoHorario ?? 0)) * 100) / 100;
   // Carrinho esvaziado: a conta da mesa deixa de valer para a próxima venda.
   useEffect(() => { if (comandaNoCaixa && carrinho.length === 0) setComandaNoCaixa(null); }, [carrinho.length, comandaNoCaixa]);
   const subtotal = useMemo(() => subtotalDoCarrinho(carrinhoTela) - beneficioMembro, [carrinhoTela, beneficioMembro]);
@@ -1630,6 +1654,12 @@ export default function PDV() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#10b981' }}>
                   <span>🪪 Desconto de membro ({regraMembro?.percentual.toLocaleString('pt-BR')}%)</span>
                   <span>− {brl(beneficioMembro)}</span>
+                </div>
+              )}
+              {descontoPromoMercado > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#10b981' }}>
+                  <span>🏷️ Promoção{promoMercado.descricoes.length ? ` (${promoMercado.descricoes.join(', ')})` : ''}</span>
+                  <span>− {brl(descontoPromoMercado)}</span>
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 13 }}>

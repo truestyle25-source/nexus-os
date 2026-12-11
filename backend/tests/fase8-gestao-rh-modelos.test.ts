@@ -127,10 +127,12 @@ test('Fase 8 com banco: RH, painel do dono e modelo por ramo', { skip: !BANCO_DE
     assert.equal(minAna, 120 + 180 - 18 * 480, JSON.stringify(ap));
     const ap2 = (await inj('POST', '/rh/banco-horas/apurar', { periodo: '2026-11' })).json();
     assert.equal(ap2.porPessoa[0].minutos, minAna, 'apurar de novo não duplica');
-    assert.equal((await inj('POST', '/rh/banco-horas/lancamentos', { funcionarioId: ana.id, data: '2026-11-30', minutos: 60, tipo: 'COMPENSACAO', observacao: 'folga compensada' })).statusCode, 422, 'compensação é negativa');
+    // Compensação informada em horas positivas vira débito no banco (D6 da simulação de dia inteiro).
+    assert.equal((await inj('POST', '/rh/banco-horas/lancamentos', { funcionarioId: ana.id, data: '2026-11-30', minutos: 60, tipo: 'COMPENSACAO', observacao: 'folga compensada' })).statusCode, 200);
+    assert.equal((await inj('POST', '/rh/banco-horas/lancamentos', { funcionarioId: ana.id, data: '2026-11-30', minutos: 0, tipo: 'AJUSTE' })).statusCode, 400, 'zero minutos é recusado');
     assert.equal((await inj('POST', '/rh/banco-horas/lancamentos', { funcionarioId: ana.id, data: '2026-11-30', minutos: 120, tipo: 'AJUSTE', observacao: 'abono atestado' })).statusCode, 200);
     const saldo = (await inj('GET', '/rh/banco-horas/saldos')).json();
-    assert.equal(saldo.find((s: any) => s.funcionarioId === ana.id).saldoMin, minAna + 120);
+    assert.equal(saldo.find((s: any) => s.funcionarioId === ana.id).saldoMin, minAna - 60 + 120);
     assert.equal((await inj('GET', '/rh/banco-horas/saldos', undefined, intruso)).json().length, 0);
     await prisma.folha.create({ data: { empresaId: empresa.id, competencia: '2026-11', status: 'FECHADA' } as any });
     assert.equal((await inj('POST', '/rh/banco-horas/apurar', { periodo: '2026-11' })).statusCode, 409, 'folha fechada trava o mês');

@@ -194,6 +194,7 @@ export async function fecharParaCaixa(empresaId: string, id: string, itens?: Arr
           return tx.comandaItem.create({
             data: {
               empresaId, comandaId: c.id, produtoId: item.produtoId, nome: item.nome, quantidade: q, precoUnit: item.precoUnit, escolhas: item.escolhas ?? undefined,
+              descontoUnit: (item as any).descontoUnit ?? 0, horarioEspecialId: (item as any).horarioEspecialId ?? null,
               observacao: item.observacao, statusCozinha: item.statusCozinha, lancadoPorId: item.lancadoPorId, lancadoEm: item.lancadoEm, prontoEm: item.prontoEm,
             },
           });
