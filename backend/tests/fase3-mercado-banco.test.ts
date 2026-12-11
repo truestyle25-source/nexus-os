@@ -120,7 +120,11 @@ test('Fase 3 com banco: promoções, cotação de rede, perdas e caixa', { skip:
     // Antes de chegar o arroz no CD a distribuição fica pendente; depois sai a transferência e não repete.
     const d1 = (await app.inject({ method: 'POST', url: `/compras/cotacoes/${q0.id}/distribuir`, headers: h(gerente), payload: {} })).json();
     assert.equal(d1.feitas.length, 0); assert.equal(d1.pendentes.length, 1);
-    await prisma.estoque.update({ where: { filialId_produtoId: { filialId: cd.id, produtoId: arroz.id } }, data: { quantidade: 10 } });
+    await prisma.estoque.update({ where: { filialId_produtoId: { filialId: cd.id, produtoId: arroz.id } }, data: { quantidade: 10 } }); 
+    // Estoque já no CD não basta: só distribui depois de a compra ser recebida (D8 da simulação de dia inteiro).
+    const dSemReceber = (await app.inject({ method: 'POST', url: `/compras/cotacoes/${q0.id}/distribuir`, headers: h(gerente), payload: {} })).json();
+    assert.equal(dSemReceber.feitas.length, 0, 'compra não recebida não distribui');
+    await prisma.compra.update({ where: { id: compraA.id }, data: { status: 'RECEBIDA' } });
     const d2 = (await app.inject({ method: 'POST', url: `/compras/cotacoes/${q0.id}/distribuir`, headers: h(gerente), payload: {} })).json();
     assert.equal(d2.feitas.length, 1, JSON.stringify(d2));
     const transf = await prisma.transferenciaEstoque.findUniqueOrThrow({ where: { id: d2.feitas[0].transferenciaId } });
