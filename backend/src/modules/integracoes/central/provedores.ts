@@ -174,6 +174,18 @@ export const PROVEDORES: readonly DefinicaoProvedor[] = [
     ],
   },
   {
+    id: 'ifood', tipo: 'IFOOD', nome: 'iFood', autenticacao: 'API de Parceiros do iFood (aplicativo centralizado: Client ID e Client Secret)', disponibilidade: 'CREDENCIAIS',
+    documentacao: 'https://developer.ifood.com.br/pt-BR/docs/getting-started',
+    campos: [
+      { chave: 'clientId', rotulo: 'Client ID', tipo: 'texto', obrigatorio: true, secreto: false, ajuda: 'Liberado pelo iFood no credenciamento do aplicativo (Portal do Desenvolvedor).' },
+      { chave: 'clientSecret', rotulo: 'Client Secret', tipo: 'segredo', obrigatorio: true, secreto: true, ajuda: 'Fica só aqui, guardado criptografado. Nunca envie por mensagem.' },
+      { chave: 'merchantId', rotulo: 'ID da loja no iFood (merchantId)', tipo: 'texto', obrigatorio: true, secreto: false, ajuda: 'Portal do Parceiro › Perfil da loja. A loja precisa autorizar o aplicativo.' },
+      { chave: 'filialPedidos', rotulo: 'Filial que recebe os pedidos (ID)', tipo: 'texto', obrigatorio: false, secreto: false, avancado: true },
+      { chave: 'receberAutomatico', rotulo: 'Receber pedidos automaticamente', tipo: 'selecao', obrigatorio: false, secreto: false, avancado: true, opcoes: [{ valor: 'NAO', rotulo: 'Não' }, { valor: 'SIM', rotulo: 'Sim, a cada 30 segundos' }] },
+      { chave: 'confirmarAutomatico', rotulo: 'Confirmar pedidos ao receber', tipo: 'selecao', obrigatorio: false, secreto: false, avancado: true, opcoes: [{ valor: 'NAO', rotulo: 'Não (a loja confirma)' }, { valor: 'SIM', rotulo: 'Sim' }] },
+    ],
+  },
+  {
     id: 'melhor-envio', tipo: 'MELHOR_ENVIO', nome: 'Melhor Envio', autenticacao: 'Token gerado no painel do Melhor Envio (Bearer)', disponibilidade: 'CREDENCIAIS',
     documentacao: 'https://docs.melhorenvio.com.br/',
     campos: [

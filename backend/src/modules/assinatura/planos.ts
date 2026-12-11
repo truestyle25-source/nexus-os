@@ -130,7 +130,7 @@ export function modulosDoPlano(plano: string | null | undefined, ramo?: string |
  * marketplaces, WooCommerce, WhatsApp e Google Maps (entrega por km do Clube).
  */
 const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
-  [/^\/(comandas|cozinha|cardapio|garcom)(\/|$)/, 'mesas'],
+  [/^\/(comandas|cozinha|cardapio|garcom|delivery|ifood|restaurante)(\/|$)/, 'mesas'],
   [/^\/produtos\/[^/]+\/opcoes-preparo(\/|$)/, 'mesas'],
   [/^\/(ia|api\/v1\/nexus-ai)(\/|$)/, 'ia'],
   [/^\/metas(\/|$)/, 'metas'],

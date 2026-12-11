@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { faltasDeIngredientes } from './operacao-restaurante.service.js';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
@@ -80,7 +81,10 @@ export async function comandasRoutes(app: FastifyInstance) {
     // Fase 5: item de preparo vai para a fila de impressão do setor (cozinha, bar...). Falha aqui não perde o pedido:
     // ele já está na tela da cozinha.
     await enfileirarItem(req.user.empresaId, item.id).catch((err) => req.log.warn({ err: err instanceof Error ? err.message : 'erro' }, 'ticket de cozinha não gerado'));
-    return reply.status(201).send(item);
+    // Fase 7: aviso (não bloqueia) quando os ingredientes da ficha técnica não dão para os pedidos em aberto.
+    const comanda = await prisma.comanda.findFirst({ where: { id: cid, empresaId: req.user.empresaId }, select: { filialId: true } });
+    const faltas = comanda ? await faltasDeIngredientes(req.user.empresaId, comanda.filialId).catch(() => []) : [];
+    return reply.status(201).send({ ...item, alertasEstoque: faltas.map((f) => `Falta ${f.nome}: precisa ${f.precisa} ${f.unidade}, tem ${f.tem}.`) });
   });
 
   app.post('/comandas/itens/:id/cancelar', lancar, async (req: any) => {
@@ -104,7 +108,7 @@ export async function comandasRoutes(app: FastifyInstance) {
     const d = z.object({ itens: z.array(z.object({ itemId: z.string().min(1).max(40), quantidade: z.number().positive().max(999).optional() })).max(300).optional() }).parse(req.body ?? {});
     const cid = id.parse(req.params).id;
     await naFilial(req, cid);
-    return fecharParaCaixa(req.user.empresaId, cid, d.itens);
+    return fecharParaCaixa(req.user.empresaId, cid, d.itens, req.user.id);
   });
   app.post('/comandas/:id/reabrir', lancar, async (req: any) => {
     const cid = id.parse(req.params).id;

@@ -6,6 +6,9 @@
  * estoque, ficha técnica e NFC-e seguem exatamente o caminho de qualquer venda.
  */
 import { prisma } from '../../lib/prisma.js';
+import { aplicarAcrescimos, fusoDaFilial, horaLocal, precoEspecial, regrasAtivas, SKU_CONSUMACAO, SKU_COUVERT, SKU_TAXA_ENTREGA } from './operacao-restaurante.service.js';
+
+const SKUS_ACRESCIMO = new Set([SKU_COUVERT, SKU_CONSUMACAO, SKU_TAXA_ENTREGA]);
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 
 const arred2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -64,8 +67,9 @@ export async function abrirComanda(p: { empresaId: string; usuarioId: string; fi
 export async function lancarItem(p: { empresaId: string; usuarioId: string; comandaId: string; produtoId: string; quantidade: number; escolhas: Array<{ grupo: string; nome: string }>; observacao?: string | null }) {
   const c = await comandaDaEmpresa(p.empresaId, p.comandaId);
   if (c.status !== 'ABERTA') throw Conflito('Esta comanda não está aberta para novos pedidos.');
-  const prod = await prisma.produto.findFirst({ where: { id: p.produtoId, empresaId: p.empresaId, status: 'ATIVO' }, select: { id: true, nome: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true, enviaCozinha: true, opcoesPreparo: true, vendaFracionada: true } });
+  const prod = await prisma.produto.findFirst({ where: { id: p.produtoId, empresaId: p.empresaId, status: 'ATIVO' }, select: { id: true, nome: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true, enviaCozinha: true, opcoesPreparo: true, vendaFracionada: true, categoriaId: true, sku: true } });
   if (!prod) throw NaoEncontrado('Produto não encontrado.');
+  if (prod.sku && SKUS_ACRESCIMO.has(prod.sku)) throw new ErroDeNegocio('Couvert, consumação e taxa de entrega são lançados pelo sistema ao fechar a conta.', 422);
   if (!(p.quantidade > 0) || (!prod.vendaFracionada && !Number.isInteger(p.quantidade))) throw new ErroDeNegocio('Quantidade inválida.', 422);
   const grupos = normalizarOpcoes(prod.opcoesPreparo);
   const idsAdic = grupos.flatMap((g) => g.opcoes.map((o) => o.produtoId)).filter((x): x is string => Boolean(x));
@@ -73,10 +77,15 @@ export async function lancarItem(p: { empresaId: string; usuarioId: string; coma
   const escolhas = validarEscolhas(grupos, p.escolhas, new Map(adicionais.map((a) => [a.id, Number(a.precoVenda)])));
   const agora = new Date();
   const emPromo = prod.precoPromocional != null && (!prod.promocaoInicio || prod.promocaoInicio <= agora) && (!prod.promocaoFim || prod.promocaoFim >= agora);
-  const preco = Number(emPromo ? prod.precoPromocional : prod.precoVenda);
+  const precoNormal = Number(emPromo ? prod.precoPromocional : prod.precoVenda);
+  // Fase 7: horário especial (happy hour) vigente agora, no fuso da loja. Vale o preço da hora do pedido.
+  const { dia, hhmm } = horaLocal(agora, await fusoDaFilial(p.empresaId, c.filialId));
+  const especial = precoEspecial(await regrasAtivas(p.empresaId, c.filialId), { id: prod.id, categoriaId: prod.categoriaId }, precoNormal, dia, hhmm);
+  const preco = especial ? especial.preco : precoNormal;
   return prisma.comandaItem.create({
     data: {
       empresaId: p.empresaId, comandaId: c.id, produtoId: prod.id, nome: prod.nome, quantidade: p.quantidade,
+      descontoUnit: especial ? arred2(precoNormal - especial.preco) : 0, horarioEspecialId: especial?.regraId ?? null,
       precoUnit: arred2(preco + escolhas.reduce((s, e) => s + e.preco, 0)), escolhas: escolhas as any,
       observacao: p.observacao?.trim().slice(0, 140) || null, statusCozinha: prod.enviaCozinha ? 'PENDENTE' : null, lancadoPorId: p.usuarioId,
     },
@@ -104,18 +113,23 @@ export async function transferirItens(p: { empresaId: string; deId: string; para
  * Totais da conta. 10/12 (divisão por item): `pago` é o que já foi recebido no caixa em partes
  * (itens com venda) e `restante`, o que falta; a divisão por pessoa é feita sobre o restante.
  */
-export function totaisDaConta(itens: Array<{ quantidade: unknown; precoUnit: unknown; canceladoEm: Date | null; vendaId?: string | null }>, taxaPct: number, pessoas?: number | null) {
+export function totaisDaConta(itens: Array<{ quantidade: unknown; precoUnit: unknown; canceladoEm: Date | null; vendaId?: string | null; acrescimo?: string | null; descontoUnit?: unknown }>, taxaPct: number, pessoas?: number | null) {
   const ativos = itens.filter((i) => !i.canceladoEm);
   const soma = (l: typeof ativos) => arred2(l.reduce((s, i) => s + Number(i.quantidade) * Number(i.precoUnit), 0));
+  // Fase 7: couvert, consumação mínima e taxa de entrega ficam fora da taxa de serviço.
+  const baseTaxa = (l: typeof ativos) => soma(l.filter((i) => !i.acrescimo));
   const subtotal = soma(ativos);
-  const taxa = arred2(subtotal * (taxaPct / 100));
+  const taxa = arred2(baseTaxa(ativos) * (taxaPct / 100));
   const total = arred2(subtotal + taxa);
-  const subtotalRestante = soma(ativos.filter((i) => !i.vendaId));
-  const taxaRestante = arred2(subtotalRestante * (taxaPct / 100));
+  const restantes = ativos.filter((i) => !i.vendaId);
+  const subtotalRestante = soma(restantes);
+  const taxaRestante = arred2(baseTaxa(restantes) * (taxaPct / 100));
   const restante = arred2(subtotalRestante + taxaRestante);
   return {
     subtotal, taxaServico: taxa, total, porPessoa: pessoas && pessoas > 1 ? arred2(restante / pessoas) : null,
     pago: arred2(subtotal - subtotalRestante), subtotalRestante, taxaRestante, restante,
+    acrescimos: soma(ativos.filter((i) => i.acrescimo)),
+    descontoHorario: arred2(ativos.filter((i) => !i.acrescimo).reduce((s, i) => s + Number(i.quantidade) * Number(i.descontoUnit ?? 0), 0)),
   };
 }
 
@@ -130,9 +144,10 @@ export async function detalharComanda(empresaId: string, id: string) {
  * dele; cada adicional cobrado entra como linha do produto do adicional (estoque e nota certos).
  */
 /** Linhas que a conta manda para o caixa: cada prato pelo produto dele e cada adicional cobrado pelo produto do adicional. */
-export function linhasDaComanda(itens: Array<{ produtoId: string; quantidade: unknown; canceladoEm: Date | null; escolhas: unknown }>): Map<string, number> {
+export function linhasDaComanda(itens: Array<{ produtoId: string; quantidade: unknown; canceladoEm: Date | null; escolhas: unknown; acrescimo?: string | null }>): Map<string, number> {
   const linhas = new Map<string, number>();
-  for (const i of itens.filter((x) => !x.canceladoEm)) {
+  // Fase 7: acréscimos (couvert, consumação, entrega) a venda cobra pelo servidor, não pelo carrinho.
+  for (const i of itens.filter((x) => !x.canceladoEm && !x.acrescimo)) {
     const q = Number(i.quantidade);
     linhas.set(i.produtoId, (linhas.get(i.produtoId) ?? 0) + q);
     for (const e of (Array.isArray(i.escolhas) ? i.escolhas : []) as unknown as EscolhaFeita[]) {
@@ -150,7 +165,12 @@ export function linhasDaComanda(itens: Array<{ produtoId: string; quantidade: un
  *    é menor que a da linha, a linha é separada em duas (ex.: 1 de 3 cervejas). A mesa continua
  *    aberta para novos pedidos e só fica paga quando o último item for pago.
  */
-export async function fecharParaCaixa(empresaId: string, id: string, itens?: Array<{ itemId: string; quantidade?: number }>) {
+export async function fecharParaCaixa(empresaId: string, id: string, itens?: Array<{ itemId: string; quantidade?: number }>, usuarioId?: string) {
+  // Fase 7: conta inteira → o sistema lança couvert, consumação mínima e taxa de entrega.
+  if (!itens?.length && usuarioId) {
+    const st = await prisma.comanda.findFirst({ where: { id, empresaId }, select: { status: true } });
+    if (st && (st.status === 'ABERTA' || st.status === 'FECHANDO')) await aplicarAcrescimos(empresaId, id, usuarioId);
+  }
   const c = await detalharComanda(empresaId, id);
   if (c.status !== 'ABERTA' && c.status !== 'FECHANDO') throw Conflito('Esta comanda já foi paga ou cancelada.');
   const naoPagos = c.itens.filter((i) => !i.canceladoEm && !i.vendaId);
@@ -185,14 +205,15 @@ export async function fecharParaCaixa(empresaId: string, id: string, itens?: Arr
     }
   }
   const linhas = linhasDaComanda(alvo);
-  if (!linhas.size) throw new ErroDeNegocio(itens?.length ? 'Escolha ao menos um item.' : 'A comanda está vazia.', 422);
+  if (!linhas.size && !alvo.some((i) => i.acrescimo)) throw new ErroDeNegocio(itens?.length ? 'Escolha ao menos um item.' : 'A comanda está vazia.', 422);
   const parcial = Boolean(itens?.length);
   if (!parcial) await prisma.comanda.update({ where: { id: c.id }, data: { status: 'FECHANDO' } });
   const t = totaisDaConta(alvo, Number(c.taxaServicoPct), null);
   return {
     comandaId: c.id, filialId: c.filialId, identificacao: c.identificacao, taxaServicoPct: Number(c.taxaServicoPct), parcial,
     itemIds: alvo.map((i) => i.id),
-    totais: { subtotal: t.subtotal, taxaServico: t.taxaServico, total: t.total },
+    totais: { subtotal: t.subtotal, taxaServico: t.taxaServico, total: t.total, acrescimos: t.acrescimos, descontoHorario: t.descontoHorario },
+    acrescimos: alvo.filter((i) => i.acrescimo).map((i) => ({ tipo: i.acrescimo, nome: i.nome, quantidade: Number(i.quantidade), valor: arred2(Number(i.quantidade) * Number(i.precoUnit)) })),
     itens: [...linhas.entries()].map(([produtoId, quantidade]) => ({ produtoId, quantidade })),
   };
 }

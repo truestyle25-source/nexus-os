@@ -254,6 +254,11 @@ model Empresa {
   impressoesCozinha        ImpressaoCozinha[]
   cardapiosQr              CardapioQr[]
   gradeAnuncios            GradeAnuncio[]
+  entregadores             Entregador[]
+  pedidosDelivery          PedidoDelivery[]
+  ifoodEventos             IfoodEvento[]
+  operacoesRestaurante     OperacaoRestaurante[]
+  horariosEspeciais        HorarioEspecial[]
   comissaoRegras           ComissaoRegra[]
   pedidosQr                PedidoQr[]
 }
@@ -4993,6 +4998,12 @@ model ComandaItem {
   motivoCancel    String?
   /// Fase 5: setor que prepara (cozinha, bar, pizzaria...) — define onde o pedido é impresso.
   setorProducaoId String?
+  /// Fase 7: desconto por unidade do horário especial (happy hour) vigente no lançamento.
+  descontoUnit      Decimal @default(0) @db.Decimal(10, 2)
+  horarioEspecialId String?
+  /// Fase 7: linha de acréscimo da conta calculada pelo sistema (COUVERT | CONSUMACAO | ENTREGA).
+  /// Não vai para a cozinha nem para o carrinho do caixa como item: a venda cobra pelo servidor.
+  acrescimo         String?
   // 10/12: divisão da conta por item. A venda que pagou este item (null = ainda não pago).
   vendaId         String?
   pagoEm          DateTime?
@@ -5670,4 +5681,120 @@ model ComissaoRegra {
   updatedAt   DateTime @updatedAt
 
   @@index([empresaId, tipo, ativo])
+}
+
+/// Fase 7 (Alimentação): entregador próprio da loja.
+model Entregador {
+  id        String   @id @default(cuid())
+  empresaId String
+  empresa   Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId  String?
+  nome      String
+  telefone  String?
+  veiculo   String?
+  ativo     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([empresaId, ativo])
+}
+
+/// Fase 7 (Alimentação): pedido de entrega (balcão, telefone, WhatsApp ou iFood). Os itens ficam
+/// na comanda tipo ENTREGA (cozinha, impressão por setor e caixa reaproveitados).
+model PedidoDelivery {
+  id                  String    @id @default(cuid())
+  empresaId           String
+  empresa             Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId            String
+  numero              Int
+  comandaId           String    @unique
+  /// BALCAO | TELEFONE | WHATSAPP | SITE | IFOOD
+  origem              String
+  externoId           String?
+  externoNumero       String?
+  /// ENTREGA | RETIRADA
+  modalidade          String    @default("ENTREGA")
+  clienteId           String?
+  clienteNome         String
+  telefone            String?
+  endereco            Json?
+  bairro              String?
+  taxaEntrega         Decimal   @default(0) @db.Decimal(10, 2)
+  /// DINHEIRO | PIX | CARTAO | ONLINE (pago no app do canal)
+  pagamentoPrevisto   String?
+  trocoPara           Decimal?  @db.Decimal(10, 2)
+  prePago             Boolean   @default(false)
+  valorPrePago        Decimal   @default(0) @db.Decimal(12, 2)
+  /// RECEBIDO → CONFIRMADO → PREPARANDO → PRONTO → SAIU → ENTREGUE; ou CANCELADO
+  status              String    @default("RECEBIDO")
+  entregadorId        String?
+  previsaoEm          DateTime?
+  saiuEm              DateTime?
+  entregueEm          DateTime?
+  canceladoMotivo     String?
+  tokenAcompanhamento String    @unique
+  historico           Json      @default("[]")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([empresaId, numero])
+  @@unique([empresaId, origem, externoId])
+  @@index([empresaId, filialId, status])
+}
+
+/// Fase 7: eventos recebidos do iFood (polling), gravados antes do processamento para não repetir.
+model IfoodEvento {
+  id              String    @id @default(cuid())
+  empresaId       String
+  empresa         Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  eventoId        String
+  codigo          String
+  pedidoExternoId String
+  merchantId      String?
+  recebidoEm      DateTime  @default(now())
+  processadoEm    DateTime?
+  erro            String?
+
+  @@unique([empresaId, eventoId])
+  @@index([empresaId, processadoEm])
+}
+
+/// Fase 7: couvert e consumação mínima por loja.
+model OperacaoRestaurante {
+  id                String   @id @default(cuid())
+  empresaId         String
+  empresa           Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId          String
+  couvertValor      Decimal  @default(0) @db.Decimal(10, 2)
+  /// Dias da semana do couvert (0 = domingo). Vazio = todos os dias.
+  couvertDias       Int[]    @default([])
+  couvertInicio     String?
+  couvertFim        String?
+  consumacaoMinima  Decimal  @default(0) @db.Decimal(10, 2)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([empresaId, filialId])
+}
+
+/// Fase 7: horário especial (happy hour): preço ou % de desconto por dia e hora.
+model HorarioEspecial {
+  id           String   @id @default(cuid())
+  empresaId    String
+  empresa      Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId     String?
+  nome         String
+  diasSemana   Int[]    @default([])
+  inicio       String
+  fim          String
+  /// PERCENTUAL | PRECO
+  tipo         String
+  valor        Decimal  @db.Decimal(10, 2)
+  produtoIds   String[] @default([])
+  categoriaIds String[] @default([])
+  ativo        Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([empresaId, ativo])
 }

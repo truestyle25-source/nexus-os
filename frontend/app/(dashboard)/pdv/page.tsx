@@ -273,11 +273,11 @@ export default function PDV() {
 
   // Etapa D — conta de mesa/comanda enviada pelo salão: os itens entram no carrinho.
   // D3 (SIM-C) — a taxa de serviço da conta é cobrada no caixa (o cliente pode recusar).
-  const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string; taxaServico: number; taxaPct: number; itemIds?: string[] } | null>(null);
+  const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string; taxaServico: number; taxaPct: number; itemIds?: string[]; acrescimos?: number; descontoHorario?: number; linhasAcrescimo?: Array<{ nome: string; valor: number }> } | null>(null);
   const [cobrarTaxaServico, setCobrarTaxaServico] = useState(true);
   useEffect(() => {
     if (!contextoPdv || !filialId) return;
-    let dados: { comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }>; totais?: { taxaServico?: number }; taxaServicoPct?: number; parcial?: boolean; itemIds?: string[] } | null = null;
+    let dados: { comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }>; totais?: { taxaServico?: number; acrescimos?: number; descontoHorario?: number }; acrescimos?: Array<{ nome: string; valor: number }>; taxaServicoPct?: number; parcial?: boolean; itemIds?: string[] } | null = null;
     try { dados = JSON.parse(sessionStorage.getItem('nexus_comanda_caixa') || 'null'); } catch { dados = null; }
     if (!dados?.comandaId || dados.filialId !== filialId) return;
     sessionStorage.removeItem('nexus_comanda_caixa');
@@ -301,9 +301,15 @@ export default function PDV() {
         if (!r.erro) itens = r.itens; else faltando.push(p.nome);
       }
       setCarrinho(itens);
-      setComandaNoCaixa({ comandaId: dados!.comandaId, identificacao: dados!.identificacao, taxaServico: Number(dados!.totais?.taxaServico ?? 0), taxaPct: Number(dados!.taxaServicoPct ?? 0), ...(dados!.parcial && dados!.itemIds?.length ? { itemIds: dados!.itemIds } : {}) });
+      setComandaNoCaixa({ comandaId: dados!.comandaId, identificacao: dados!.identificacao, taxaServico: Number(dados!.totais?.taxaServico ?? 0), taxaPct: Number(dados!.taxaServicoPct ?? 0), ...(dados!.parcial && dados!.itemIds?.length ? { itemIds: dados!.itemIds } : {}),
+        // Fase 7: couvert/consumação/entrega e happy hour vêm calculados pelo servidor.
+        acrescimos: Number(dados!.totais?.acrescimos ?? 0), descontoHorario: Number(dados!.totais?.descontoHorario ?? 0), linhasAcrescimo: dados!.acrescimos ?? [] });
       setCobrarTaxaServico(true);
-      setNotice(`${dados!.parcial ? 'Parte da conta' : 'Conta'} ${dados!.identificacao} no caixa.${faltando.length ? ` Atenção: ${faltando.length} item(ns) não entraram; confira.` : ''}`);
+      const extras = [
+        ...(dados!.acrescimos ?? []).map((a) => `${a.nome} R$ ${Number(a.valor).toFixed(2).replace('.', ',')}`),
+        ...(Number(dados!.totais?.descontoHorario ?? 0) > 0 ? [`happy hour -R$ ${Number(dados!.totais!.descontoHorario).toFixed(2).replace('.', ',')}`] : []),
+      ];
+      setNotice(`${dados!.parcial ? 'Parte da conta' : 'Conta'} ${dados!.identificacao} no caixa.${extras.length ? ` Inclui: ${extras.join('; ')}.` : ''}${faltando.length ? ` Atenção: ${faltando.length} item(ns) não entraram; confira.` : ''}`);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contextoPdv, filialId]);
@@ -312,7 +318,7 @@ export default function PDV() {
   const beneficioMembro = useMemo(() => beneficioDoMembro(carrinhoTela, regraMembro), [carrinhoTela, regraMembro]);
   const { descontoAplicado: descontoNum, total: totalItens, descontoInvalido } = totalComDesconto(carrinhoTela, Number(descontoGeral) || 0, beneficioMembro);
   const taxaServicoCobrada = comandaNoCaixa && cobrarTaxaServico ? comandaNoCaixa.taxaServico : 0;
-  const total = Math.round((totalItens + taxaServicoCobrada) * 100) / 100;
+  const total = Math.round((totalItens + taxaServicoCobrada + (comandaNoCaixa?.acrescimos ?? 0) - (comandaNoCaixa?.descontoHorario ?? 0)) * 100) / 100;
   // Carrinho esvaziado: a conta da mesa deixa de valer para a próxima venda.
   useEffect(() => { if (comandaNoCaixa && carrinho.length === 0) setComandaNoCaixa(null); }, [carrinho.length, comandaNoCaixa]);
   const subtotal = useMemo(() => subtotalDoCarrinho(carrinhoTela) - beneficioMembro, [carrinhoTela, beneficioMembro]);
@@ -1149,6 +1155,8 @@ export default function PDV() {
       }
       const itensCupom = carrinhoTela.map((i) => ({ nome: i.nome, quantidade: i.quantidade, total: brutoDaLinha(i) - i.desconto }));
       if (taxaServicoCobrada > 0) itensCupom.push({ nome: 'Taxa de serviço', quantidade: 1, total: taxaServicoCobrada });
+      for (const a of comandaNoCaixa?.linhasAcrescimo ?? []) itensCupom.push({ nome: a.nome, quantidade: 1, total: Number(a.valor) });
+      if ((comandaNoCaixa?.descontoHorario ?? 0) > 0) itensCupom.push({ nome: 'Desconto happy hour', quantidade: 1, total: -Number(comandaNoCaixa!.descontoHorario) });
       setCupom({
         id: data.venda.id, criadoEm: data.venda.createdAt ?? new Date().toISOString(),
         filialNome: filiais.find((f) => f.id === filialId)?.nome ?? '',

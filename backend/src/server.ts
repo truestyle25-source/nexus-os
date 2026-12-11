@@ -56,6 +56,8 @@ import { mercadoFase3Routes } from './modules/mercado/mercado-fase3.routes.js';
 import { crediarioCondicionalRoutes } from './modules/roupas/crediario-condicional.routes.js';
 import { alimentacaoRoutes } from './modules/comandas/alimentacao.routes.js';
 import { gradeVendedoresRoutes } from './modules/roupas/grade-vendedores.routes.js';
+import { deliveryRoutes } from './modules/comandas/delivery.routes.js';
+import { iniciarPollingIfood, pararPollingIfood } from './modules/comandas/ifood.service.js';
 import { iniciarAvisosCrediario, pararAvisosCrediario } from './modules/roupas/crediario.service.js';
 import { iniciarAgendadorDeRebaixa, pararAgendadorDeRebaixa } from './modules/mercado/promocoes-mercado.service.js';
 import { comandasRoutes } from './modules/comandas/comandas.routes.js';
@@ -295,6 +297,7 @@ await app.register(mercadoFase3Routes);
 await app.register(crediarioCondicionalRoutes);
 await app.register(alimentacaoRoutes);
 await app.register(gradeVendedoresRoutes);
+await app.register(deliveryRoutes);
 await app.register(comandasRoutes);
 await app.register(roupasRoutes);
 await app.register(suporteRoutes);
@@ -371,6 +374,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   void comoSistema('agendador:rebaixa-validade', () => iniciarAgendadorDeRebaixa(app.log));
   // Lembretes de parcela do crediário pelo WhatsApp: só com CREDIARIO_AVISOS=1 (mensagem ao cliente final).
   void comoSistema('agendador:avisos-crediario', () => iniciarAvisosCrediario(app.log));
+  iniciarPollingIfood(app.log); // Fase 7: só com IFOOD_POLLING=1
 
   async function encerrarComCuidado(sinal: string) {
     app.log.info(`${sinal} recebido, encerrando NEXUS OS...`);
@@ -383,6 +387,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     pararAgendadorDeRecorrencias();
     pararAgendadorDeRebaixa();
     pararAvisosCrediario();
+    pararPollingIfood();
     await app.close();
     await prisma.$disconnect();
   }

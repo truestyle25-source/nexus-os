@@ -108,7 +108,7 @@ test('totais da conta separam o que já foi pago', () => {
     { quantidade: 1, precoUnit: 40, canceladoEm: null, vendaId: null },
     { quantidade: 1, precoUnit: 99, canceladoEm: new Date(), vendaId: null },
   ], 10, 2);
-  assert.deepEqual(t, { subtotal: 100, taxaServico: 10, total: 110, porPessoa: 22, pago: 60, subtotalRestante: 40, taxaRestante: 4, restante: 44 });
+  assert.deepEqual(t, { subtotal: 100, taxaServico: 10, total: 110, porPessoa: 22, pago: 60, subtotalRestante: 40, taxaRestante: 4, restante: 44, acrescimos: 0, descontoHorario: 0 });
 });
 
 test('cancelar venda com PIX devolve pelo provedor; devolução de itens em dinheiro e PIX', { skip: pular }, async () => {
@@ -207,7 +207,7 @@ test('mesa dividida por item: cada parte vira uma venda e a mesa só fica paga n
     const parteA = await T.G('POST', `/comandas/${cid}/fechar`, { itens: [{ itemId: ic.b.id, quantidade: 1 }, { itemId: ip.b.id }] });
     assert.equal(parteA.s, 200, JSON.stringify(parteA.b));
     assert.equal(parteA.b.parcial, true);
-    assert.deepEqual(parteA.b.totais, { subtotal: 72, taxaServico: 7.2, total: 79.2 });
+    assert.deepEqual(parteA.b.totais, { subtotal: 72, taxaServico: 7.2, total: 79.2, acrescimos: 0, descontoHorario: 0 });
     assert.equal((await prisma.comanda.findUniqueOrThrow({ where: { id: cid } })).status, 'ABERTA', 'a mesa continua aberta');
     const vA = await T.G('POST', '/vendas', { filialId: T.filial.id, formaPagamento: 'DINHEIRO', comandaId: cid, comandaItemIds: parteA.b.itemIds, itens: parteA.b.itens, pagamentos: [{ forma: 'DINHEIRO', valor: 79.2 }] });
     assert.equal(vA.s, 201, JSON.stringify(vA.b));
