@@ -69,6 +69,11 @@ export const PARAMETROS: DefParametro[] = [
     rotulo: 'Motivo do cancelamento com pelo menos', ajuda: 'Tamanho mínimo do motivo ao cancelar uma venda.',
     ondeVale: 'Servidor: cancelamento de venda.', porFilial: true,
   },
+  {
+    chave: 'pdv.fechamentoCego', grupo: 'PDV', tipo: 'booleano', padrao: false,
+    rotulo: 'Fechamento cego do caixa', ajuda: 'O operador conta a gaveta sem ver o valor esperado; o supervisor vê a diferença depois.',
+    ondeVale: 'Servidor: resumo do caixa aberto (esconde o esperado de quem não é supervisor).', porFilial: true,
+  },
 
   // ------------------------------- Estoque -------------------------------
   {
@@ -80,6 +85,16 @@ export const PARAMETROS: DefParametro[] = [
     chave: 'estoque.divergenciaMaximaInventarioPct', grupo: 'ESTOQUE', tipo: 'numero', padrao: 0, min: 0, max: 100, unidade: '%',
     rotulo: 'Divergência máxima do inventário', ajuda: '0 = sem limite. Acima disso, só quem administra o estoque conclui a contagem.',
     ondeVale: 'Servidor: concluir folha de inventário.', porFilial: true,
+  },
+  {
+    chave: 'mercado.rebaixaValidadeDias', grupo: 'ESTOQUE', tipo: 'numero', padrao: 0, min: 0, max: 60, inteiro: true, unidade: 'dias',
+    rotulo: 'Rebaixa automática: lotes vencendo em até', ajuda: '0 = desligado. O lote perto de vencer ganha uma oferta na filial dele até a validade.',
+    ondeVale: 'Servidor: rotina de rebaixa por validade (cria a promoção do lote).', porFilial: false,
+  },
+  {
+    chave: 'mercado.rebaixaValidadePercentual', grupo: 'ESTOQUE', tipo: 'numero', padrao: 0, min: 0, max: 90, unidade: '%',
+    rotulo: 'Rebaixa automática: desconto', ajuda: '0 = desligado. Percentual aplicado ao preço do lote perto de vencer.',
+    ondeVale: 'Servidor: rotina de rebaixa por validade (cria a promoção do lote).', porFilial: false,
   },
 
   // ------------------------------ Financeiro -----------------------------

@@ -1800,11 +1800,11 @@ export default function PDV() {
               {Number(resumo.estornos) > 0 && (
                 <span title="Gerado automaticamente ao cancelar vendas pagas em dinheiro — não foi retirada manual.">Estornos: <strong>{brl(resumo.estornos)}</strong></span>
               )}
-              <span style={{ gridColumn: '1 / -1' }}>Vendas em dinheiro: <strong>{brl(resumo.dinheiroVendas)}</strong>{Number(resumo.qtdVendas) > 0 ? ` · ${resumo.qtdVendas} venda${resumo.qtdVendas !== 1 ? 's' : ''} finalizada${resumo.qtdVendas !== 1 ? 's' : ''}` : ''}</span>
+              <span style={{ gridColumn: '1 / -1' }}>Vendas em dinheiro: <strong>{resumo.fechamentoCego ? 'oculto (fechamento cego)' : brl(resumo.dinheiroVendas)}</strong>{Number(resumo.qtdVendas) > 0 ? ` · ${resumo.qtdVendas} venda${resumo.qtdVendas !== 1 ? 's' : ''} finalizada${resumo.qtdVendas !== 1 ? 's' : ''}` : ''}</span>
               <span style={{ gridColumn: '1 / -1' }}>Ticket médio: <strong>{brl(Number(resumo.qtdVendas) > 0 ? Number(resumo.totalVendas) / Number(resumo.qtdVendas) : 0)}</strong></span>
               <span style={{ gridColumn: '1 / -1' }}>
-                Esperado em gaveta: <strong>{brl(resumo.dinheiroEsperado)}</strong>
-                {Number(resumo.saldoRegistrado) !== Number(resumo.dinheiroEsperado) && <span style={{ opacity: 0.7 }}> · registrado: {brl(resumo.saldoRegistrado)}</span>}
+                Esperado em gaveta: <strong>{resumo.fechamentoCego ? 'oculto (fechamento cego)' : brl(resumo.dinheiroEsperado)}</strong>
+                {!resumo.fechamentoCego && Number(resumo.saldoRegistrado) !== Number(resumo.dinheiroEsperado) && <span style={{ opacity: 0.7 }}> · registrado: {brl(resumo.saldoRegistrado)}</span>}
               </span>
             </div>
           ) : <p className="empty-state">Sem resumo do turno.</p>}
@@ -1847,7 +1847,7 @@ export default function PDV() {
           <label style={estiloLabel}>Valor (R$)
             <input type="number" min="0.01" step="0.01" value={valorMov} onChange={(e) => setValorMov(e.target.value)} autoFocus />
           </label>
-          {resumo && tipoMov === 'SANGRIA' && <p style={{ fontSize: 12.5, opacity: 0.8, margin: '0 0 10px' }}>Dinheiro em gaveta: <strong>{brl(Number(resumo.saldoRegistrado ?? resumo.dinheiroEsperado))}</strong></p>}
+          {resumo && !resumo.fechamentoCego && tipoMov === 'SANGRIA' && <p style={{ fontSize: 12.5, opacity: 0.8, margin: '0 0 10px' }}>Dinheiro em gaveta: <strong>{brl(Number(resumo.saldoRegistrado ?? resumo.dinheiroEsperado))}</strong></p>}
           {tipoMov === 'SANGRIA' && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
               {['Excesso de dinheiro', 'Depósito bancário', 'Pagamento a fornecedor', 'Outro'].map((m) => (
@@ -1864,7 +1864,7 @@ export default function PDV() {
       )}
       {mostrarFechar && (
         <Modal titulo="Fechar caixa" onFechar={() => setMostrarFechar(false)}>
-          {resumo && <p style={{ fontSize: 12.5, opacity: 0.8, marginBottom: 12 }}>Dinheiro esperado em gaveta: <strong>{brl(resumo.dinheiroEsperado)}</strong></p>}
+          {resumo && !resumo.fechamentoCego && <p style={{ fontSize: 12.5, opacity: 0.8, marginBottom: 12 }}>Dinheiro esperado em gaveta: <strong>{brl(resumo.dinheiroEsperado)}</strong></p>}
           <label style={estiloLabel}>Valor contado na gaveta (R$) — obrigatório
             <input type="number" min="0" step="0.01" required value={valorContado} onChange={(e) => setValorContado(e.target.value)} autoFocus />
           </label>

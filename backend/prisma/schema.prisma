@@ -244,6 +244,9 @@ model Empresa {
   apuracoesFiscais         ApuracaoFiscal[]
   financeiroMovimentos     FinanceiroMovimento[]
   financeiroRecorrencias   FinanceiroRecorrencia[]
+  regrasPromocionais       RegraPromocional[]
+  cotacoes                 Cotacao[]
+  metasPerda               MetaPerda[]
 }
 
 // --- Importação de dados (CSV/API) --------------------------------------------
@@ -1447,6 +1450,8 @@ model VendaItem {
   // Venda de KIT: cópia da composição, das quantidades baixadas e dos custos no momento da venda.
   composicaoKit      Json?
   /// Plano 5a: promoção do NEXUS CLUB que deu o preço desta linha (nulo = preço normal).
+  /// Fase 3: regra de promoção do mercado aplicada nesta linha (leve X pague Y, atacado, grupo/marca, oferta).
+  regraPromocionalId String?
   promocaoId         String?
 
   @@index([vendaId])
@@ -5275,3 +5280,127 @@ model FinanceiroRecorrencia {
   @@index([empresaId, ativa])
 }
 
+// Fase 3 (11/12/2026) — promoções do mercado: leve X pague Y, atacado, % por grupo/marca e preço de oferta,
+// com agenda por filial (datas, dias da semana, horário) e prioridade. Regra única em mercado/promocoes-mercado.ts.
+model RegraPromocional {
+  id               String   @id @default(cuid())
+  empresaId        String
+  empresa          Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  nome             String
+  tipo             String // LEVE_PAGUE | ATACADO | PERCENTUAL | PRECO_FIXO
+  alvo             String // PRODUTO | CATEGORIA | MARCA | TODOS
+  alvoIds          String[] @default([])
+  leve             Int?
+  pague            Int?
+  quantidadeMinima Decimal? @db.Decimal(12, 3)
+  percentual       Decimal? @db.Decimal(5, 2)
+  preco            Decimal? @db.Decimal(12, 2)
+  prioridade       Int      @default(0)
+  acumula          Boolean  @default(false)
+  inicio           DateTime
+  fim              DateTime
+  todasFiliais     Boolean  @default(true)
+  filialIds        String[] @default([])
+  diasSemana       Int[]    @default([])
+  horaInicio       String?
+  horaFim          String?
+  status           String   @default("ATIVA") // ATIVA | PAUSADA | ENCERRADA
+  /// MANUAL ou VALIDADE (rebaixa automática de lote perto de vencer; referencia = id do lote).
+  origem           String   @default("MANUAL")
+  referencia       String?
+  criadoPorId      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([empresaId, origem, referencia])
+  @@index([empresaId, status, fim])
+}
+
+// Fase 3 — cotação de compra com vários fornecedores, para a rede (compra centralizada + distribuição).
+model Cotacao {
+  id             String              @id @default(cuid())
+  empresaId      String
+  empresa        Empresa             @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  numero         Int
+  titulo         String
+  status         String              @default("ABERTA") // ABERTA | ENVIADA | FECHADA | CANCELADA
+  /// Filial que recebe a compra (centro de distribuição). A distribuição vai para as lojas depois.
+  filialCompraId String
+  prazoResposta  DateTime?
+  observacoes    String?
+  criadoPorId    String?
+  fechadaEm      DateTime?
+  fechadaPorId   String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  itens          CotacaoItem[]
+  fornecedores   CotacaoFornecedor[]
+
+  @@unique([empresaId, numero])
+  @@index([empresaId, status])
+}
+
+model CotacaoItem {
+  id           String            @id @default(cuid())
+  empresaId    String
+  cotacaoId    String
+  cotacao      Cotacao           @relation(fields: [cotacaoId], references: [id], onDelete: Cascade)
+  produtoId    String
+  quantidade   Decimal           @db.Decimal(14, 3)
+  /// Quanto vai para cada loja: [{ filialId, quantidade }]. A soma é a quantidade.
+  distribuicao Json              @default("[]")
+  propostas    CotacaoProposta[]
+
+  @@index([empresaId, cotacaoId])
+}
+
+model CotacaoFornecedor {
+  id                String            @id @default(cuid())
+  empresaId         String
+  cotacaoId         String
+  cotacao           Cotacao           @relation(fields: [cotacaoId], references: [id], onDelete: Cascade)
+  fornecedorId      String
+  status            String            @default("PENDENTE") // PENDENTE | ENVIADA | RESPONDEU | RECUSOU
+  enviadoEm         DateTime?
+  respondeuEm       DateTime?
+  prazoEntregaDias  Int?
+  condicaoPagamento String?
+  /// Compra gerada para este fornecedor no fechamento.
+  compraId          String?
+  propostas         CotacaoProposta[]
+
+  @@unique([cotacaoId, fornecedorId])
+  @@index([empresaId, cotacaoId])
+}
+
+model CotacaoProposta {
+  id                   String            @id @default(cuid())
+  empresaId            String
+  cotacaoItemId        String
+  item                 CotacaoItem       @relation(fields: [cotacaoItemId], references: [id], onDelete: Cascade)
+  cotacaoFornecedorId  String
+  fornecedor           CotacaoFornecedor @relation(fields: [cotacaoFornecedorId], references: [id], onDelete: Cascade)
+  precoUnitario        Decimal           @db.Decimal(14, 4)
+  quantidadeDisponivel Decimal?          @db.Decimal(14, 3)
+  observacao           String?
+  vencedora            Boolean           @default(false)
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  @@unique([cotacaoItemId, cotacaoFornecedorId])
+  @@index([empresaId])
+}
+
+// Fase 3 — meta de perdas (% do faturamento) por filial e/ou grupo de produtos.
+model MetaPerda {
+  id               String   @id @default(cuid())
+  empresaId        String
+  empresa          Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId         String?
+  categoriaId      String?
+  percentualMaximo Decimal  @db.Decimal(5, 2)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([empresaId, filialId, categoriaId])
+}

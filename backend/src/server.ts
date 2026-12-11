@@ -52,6 +52,8 @@ import { importacaoRoutes } from './modules/importacao/importacao.routes.js';
 import { assinaturaRoutes } from './modules/assinatura/assinatura.routes.js';
 import { plataformaRoutes } from './modules/assinatura/plataforma.routes.js';
 import { mercadoRoutes } from './modules/mercado/mercado.routes.js';
+import { mercadoFase3Routes } from './modules/mercado/mercado-fase3.routes.js';
+import { iniciarAgendadorDeRebaixa, pararAgendadorDeRebaixa } from './modules/mercado/promocoes-mercado.service.js';
 import { comandasRoutes } from './modules/comandas/comandas.routes.js';
 import { roupasRoutes } from './modules/roupas/roupas.routes.js';
 import { suporteRoutes } from './modules/suporte/suporte.routes.js';
@@ -285,6 +287,7 @@ await app.register(importacaoRoutes);
 await app.register(assinaturaRoutes);
 await app.register(plataformaRoutes);
 await app.register(mercadoRoutes);
+await app.register(mercadoFase3Routes);
 await app.register(comandasRoutes);
 await app.register(roupasRoutes);
 await app.register(suporteRoutes);
@@ -357,6 +360,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   void comoSistema('agendador:automacoes', () => iniciarAgendadorDeAutomacoes());
   // Contas recorrentes (aluguel, internet...) a cada 6 h. RECORRENCIAS_AGENDADAS=false desliga.
   void comoSistema('agendador:recorrencias', () => iniciarAgendadorDeRecorrencias());
+  // Rebaixa automática de lotes perto de vencer (só em quem ligou o parâmetro). REBAIXA_VALIDADE_AGENDADA=false desliga.
+  void comoSistema('agendador:rebaixa-validade', () => iniciarAgendadorDeRebaixa(app.log));
 
   async function encerrarComCuidado(sinal: string) {
     app.log.info(`${sinal} recebido, encerrando NEXUS OS...`);
@@ -367,6 +372,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     pararMonitorNexusAI();
     pararAgendadorDeAutomacoes();
     pararAgendadorDeRecorrencias();
+    pararAgendadorDeRebaixa();
     await app.close();
     await prisma.$disconnect();
   }

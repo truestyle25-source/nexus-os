@@ -147,6 +147,9 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   [/^\/estoque\/(lotes|validade)(\/|$)/, 'varejo'],
   [/^\/compras\/sugestao(\/|$)/, 'varejo'],
   [/^\/produtos\/etiquetas-alteradas(\/|$)/, 'varejo'],
+  // Fase 3 (11/12): promoções do mercado, cotação de rede e painel de perdas = varejo.
+  [/^\/mercado\/(promocoes|etiquetas-oferta|rebaixa-validade|perdas|metas-perda)(\/|$)/, 'varejo'],
+  [/^\/compras\/cotacoes(\/|$)/, 'varejo'],
   [/^\/produtos\/carga-balanca(\/|$)/, 'gondola'],
   [/^\/empresa\/balanca(\/|$)/, 'gondola', ['PUT', 'POST', 'PATCH', 'DELETE']],
   // Moda: grade de tamanho e cor, troca com vale-troca e comissão por vendedor (10/12: só Moda).
