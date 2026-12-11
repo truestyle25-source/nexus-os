@@ -27,7 +27,7 @@ jobs:
       DATABASE_URL: ${{ secrets.HOMOLOGACAO_DATABASE_URL }}
       PRODUCAO_URL: ${{ secrets.BACKUP_DATABASE_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Segredo presente e diferente de produção
         run: |
