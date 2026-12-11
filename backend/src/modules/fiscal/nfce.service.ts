@@ -21,6 +21,7 @@ import { ErroDeNegocio, FuncionalidadeNaoConfigurada, NaoEncontrado } from '../.
 import { logDe } from '../../lib/logger.js';
 import { credenciaisInternas } from '../integracoes/central/central.service.js';
 import { basicAuth, FOCUS_BASE } from '../integracoes/central/adaptadores.js';
+import { ehHomologacao } from '../../lib/ambiente.js';
 
 const log = logDe('fiscal-nfce');
 
@@ -170,7 +171,8 @@ export async function provedorFiscalDaEmpresa(empresaId: string): Promise<Proved
   if (provedorDeTeste) return provedorDeTeste(empresaId);
   const cred = await credenciaisInternas(empresaId, 'focusnfe').catch(() => null);
   if (!cred || cred.status !== 'CONECTADO' || !cred.segredos.token) return null;
-  const ambiente = cred.config.ambiente === 'PRODUCAO' ? 'PRODUCAO' : 'HOMOLOGACAO';
+  // Homologação do NEXUS nunca emite nota com validade fiscal (lib/ambiente.ts).
+  const ambiente = cred.config.ambiente === 'PRODUCAO' && !ehHomologacao() ? 'PRODUCAO' : 'HOMOLOGACAO';
   return provedorFocus(cred.segredos.token, ambiente, cred.config.emitirAutomatico === 'SIM');
 }
 

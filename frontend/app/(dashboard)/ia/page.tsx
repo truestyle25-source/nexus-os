@@ -198,7 +198,8 @@ export default function Page() {
     const token = getToken();
     const response = await fetch(`${baseUrl}/api/v1/tts`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { "Content-Type": "application/json", "x-nexus-app": "1", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: "include",
       body: JSON.stringify({ text: texto }),
     });
     if (!response.ok) throw new Error("TTS HTTP " + response.status);

@@ -15,6 +15,7 @@
  * REGRA DE SEGURANÇA (a mesma das cobranças da Central): o corpo do aviso (webhook) nunca
  * é prova de pagamento. O servidor consulta o pagamento no Asaas e só então muda o status.
  */
+import { ehHomologacao } from '../../lib/ambiente.js';
 import { timingSafeEqual } from 'node:crypto';
 import { prisma } from '../../lib/prisma.js';
 import { enviarEmail } from '../../lib/email.js';
@@ -55,7 +56,8 @@ export function cobrancaConfigurada(env: NodeJS.ProcessEnv = process.env): boole
 
 function config() {
   const chave = process.env.ASAAS_PLATAFORMA_CHAVE;
-  const base = BASE[(process.env.ASAAS_PLATAFORMA_AMBIENTE || 'SANDBOX').toUpperCase()];
+  // Homologação do NEXUS nunca cobra de verdade (lib/ambiente.ts).
+  const base = BASE[ehHomologacao() ? 'SANDBOX' : (process.env.ASAAS_PLATAFORMA_AMBIENTE || 'SANDBOX').toUpperCase()];
   if (!chave || !base) throw new FuncionalidadeNaoConfigurada('A cobrança automática da assinatura ainda não foi configurada pelo NEXUS. Fale com o suporte.');
   return { base, headers: { access_token: chave } };
 }

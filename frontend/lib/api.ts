@@ -87,8 +87,12 @@ async function requestFull<T>(
         ...(companyId
           ? { 'x-company-id': companyId }
           : {}),
+        // Sessão em cookie HttpOnly (quando ligada no servidor): o cabeçalho
+        // prova que a requisição saiu do app, não de um formulário de outro site.
+        'x-nexus-app': '1',
         ...(options.headers || {}),
       },
+      credentials: 'include',
       cache: 'no-store',
     },
   );
@@ -705,7 +709,9 @@ export const api = {
         // vazio acontece antes do roteamento, então o verbo nem é considerado.
         ...(opts.post ? { 'Content-Type': 'application/json' } : {}),
         ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+        'x-nexus-app': '1',
       },
+      credentials: 'include',
       // O corpo {} é obrigatório no POST: as rotas de documento leem `req.body`
       // e recusam corpo vazio. O chamador pode sobrepor, mas o padrão serve.
       ...(opts.post ? { body: JSON.stringify(opts.body ?? {}) } : {}),

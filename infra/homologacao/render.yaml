@@ -1,0 +1,52 @@
+# Blueprint do Render para o ambiente de HOMOLOGAÇÃO do NEXUS OS (plano nota 10, etapa 1.2).
+# Não é usado sozinho: no Render, "New > Blueprint", escolha este repositório e informe
+# o caminho infra/homologacao/render.yaml. Passo a passo em docs/HOMOLOGACAO.md.
+#
+# Segredos (sync: false) são preenchidos no painel do Render, NUNCA aqui.
+# O banco é OUTRO projeto do Supabase (nunca o de produção).
+services:
+  - type: web
+    name: nexus-os-homologacao
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    region: virginia
+    plan: free
+    branch: main
+    autoDeploy: false
+    healthCheckPath: /health/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXUS_AMBIENTE
+        value: homologacao
+      - key: EXIGIR_2FA_GESTORES
+        value: "0"
+      - key: TRIAL_DAYS
+        value: "30"
+      - key: ASSINATURA_BLOQUEIO
+        value: "0"
+      - key: EXCLUSAO_AUTOMATICA
+        value: "0"
+      - key: SNAPSHOT_AUTO_ENABLED
+        value: "false"
+      - key: ML_SYNC_AUTO
+        value: "false"
+      - key: SHOPEE_SYNC_AUTO
+        value: "false"
+      - key: FRONTEND_URLS
+        value: https://homologacao.nexusos.app.br
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CREDENTIALS_ENCRYPTION_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        value: "NEXUS OS Homologação <nao-responda@nexusos.app.br>"

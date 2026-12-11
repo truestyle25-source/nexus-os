@@ -181,7 +181,8 @@ export async function statusStorage(): Promise<StatusStorage> {
  */
 export async function baixarDocumento(doc: Documento): Promise<void> {
   const resposta = await fetch(`${API_URL}/rh/documentos/${doc.id}/download`, {
-    headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+    headers: { ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}), 'x-nexus-app': '1' },
+    credentials: 'include',
   });
   if (!resposta.ok) throw new Error('Não foi possível baixar o documento.');
 

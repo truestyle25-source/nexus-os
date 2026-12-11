@@ -1,0 +1,13 @@
+
+Running 8 tests using 1 worker
+
+  ✓  1 [chromium] › tests/e2e/login.spec.ts:17:7 › Tela de login do NEXUS OS › deve exibir os elementos principais do login (1.2s)
+  ✓  2 [chromium] › tests/e2e-ci/01-venda-mercado.spec.ts:5:5 › mercado: venda no PDV em dinheiro baixa o estoque e entra no turno (3.3s)
+  ✓  3 [chromium] › tests/e2e-ci/02-mesa-alimentacao.spec.ts:8:5 › alimentação: mesa → pedido → cozinha → conta paga no caixa com 10% (4.2s)
+  ✓  4 [chromium] › tests/e2e-ci/03-troca-roupas.spec.ts:8:5 › roupas: troca com devolução em dinheiro devolve a peça ao estoque (3.6s)
+  ✓  5 [chromium] › tests/e2e-ci/04-nota-fiscal.spec.ts:12:5 › nota: venda no PDV emite NFC-e automática e o cupom mostra a chave (5.5s)
+  ✓  6 [chromium] › tests/e2e-ci/05-todas-as-telas.spec.ts:10:7 › mercado: todas as telas do menu abrem sem erro (27.8s)
+  ✓  7 [chromium] › tests/e2e-ci/05-todas-as-telas.spec.ts:10:7 › roupas: todas as telas do menu abrem sem erro (25.8s)
+  ✓  8 [chromium] › tests/e2e-ci/05-todas-as-telas.spec.ts:10:7 › alimentacao: todas as telas do menu abrem sem erro (24.8s)
+
+  8 passed (1.6m)

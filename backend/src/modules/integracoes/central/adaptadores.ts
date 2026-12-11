@@ -316,8 +316,18 @@ const email: Adaptador = {
 // ---------------------------------------------------------------------------
 export const FOCUS_BASE: Record<string, string> = {
   PRODUCAO: 'https://api.focusnfe.com.br',
-  HOMOLOGACAO: 'https://homologacao.focusnfe.com.br',
+  HOMOLOGACAO: urlFocusHomologacao(),
 };
+/**
+ * Testes de tela do CI (frontend/tests/e2e-ci): a homologação da Focus pode apontar para o
+ * servidor local que responde como ela (`FOCUS_NFE_URL_HOMOLOGACAO`). Nunca em produção, e
+ * nunca para o ambiente de PRODUÇÃO da Focus.
+ */
+export function urlFocusHomologacao(env: NodeJS.ProcessEnv = process.env): string {
+  const outra = env.FOCUS_NFE_URL_HOMOLOGACAO?.trim();
+  if (outra && env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(outra)) return outra;
+  return 'https://homologacao.focusnfe.com.br';
+}
 const focusnfe: Adaptador = {
   async testar(config, segredos) {
     const token = (segredos.token ?? '').trim();

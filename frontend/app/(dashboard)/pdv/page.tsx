@@ -284,8 +284,16 @@ export default function PDV() {
     (async () => {
       let itens = carrinho;
       const faltando: string[] = [];
+      const doCatalogo = (produtoId: string) => db().catalogoProdutos.where('[empresaId+filialId]').equals([contextoPdv.empresaId, filialId]).filter((x) => x.id === produtoId).first();
+      // Caixa recém-aberto (ou aparelho novo): o catálogo local pode ainda não ter
+      // terminado de baixar quando a conta chega do salão. Sem isto os itens da mesa
+      // "não entravam" no carrinho (achado pelo teste de tela da mesa, 11/12/2026).
+      const algumFalta = (await Promise.all(dados.itens.map((l) => doCatalogo(l.produtoId)))).some((p) => !p);
+      if (algumFalta && estaOnline()) {
+        try { await atualizarCatalogoLocal(contextoPdv, filialId); } catch { /* segue com o que houver no catálogo local */ }
+      }
       for (const linha of dados!.itens) {
-        const p = await db().catalogoProdutos.where('[empresaId+filialId]').equals([contextoPdv.empresaId, filialId]).filter((x) => x.id === linha.produtoId).first();
+        const p = await doCatalogo(linha.produtoId);
         if (!p) { faltando.push(linha.produtoId); continue; }
         const base = itens.some((i) => i.produtoId === p.id) ? { itens, erro: null } : adicionarProduto(itens, p as any);
         if (base.erro) { faltando.push(p.nome); continue; }

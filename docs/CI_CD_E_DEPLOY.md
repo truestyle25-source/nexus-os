@@ -16,6 +16,7 @@ Atualizado em 2026-11-21.
 |---|---|
 | **Backend (TypeScript, Prisma, build, testes)** | `npm ci` · `prisma validate` · `prisma generate` · `tsc` · build · migrações num Postgres 17 descartável · **drift: schema = migrações** · testes como `postgres` · RLS + papéis + validação 10/10 · testes como `nexus_app` (RLS ativo) · `npm audit` **bloqueia alta/crítica** |
 | **Frontend (TypeScript, testes, build)** | `npm ci` · `tsc` · testes · `next build` · `npm audit` **bloqueia alta/crítica**, com exceção explícita e temporária só para `next`/`postcss` |
+| **Testes de tela (venda, mesa, troca, nota e todas as telas)** | Postgres vazio + backend + frontend de verdade · Playwright (`frontend/playwright.ci.config.ts`, pasta `frontend/tests/e2e-ci`): venda do mercado, mesa com 10% no caixa, troca com devolução em dinheiro, NFC-e automática (homologação local da Focus) e todas as telas do menu dos 3 ramos sem erro nem 5xx · relatório guardado quando falha |
 | **Imagem Docker do backend (build igual ao Render)** | `docker build` (Node 22) e a imagem precisa subir e responder `/health` |
 | **Varredura de segredos (gitleaks)** | Segredos no diff do PR, ou no último commit da `main` |
 
@@ -31,7 +32,7 @@ gh api -X PUT repos/truestyle25-source/nexus-os/branches/main/protection --input
 ```
 O que `docs/protecao-main.json` define:
 - exige Pull Request para entrar na `main`;
-- exige os 4 checks do CI aprovados e a branch atualizada;
+- exige os 5 checks do CI aprovados e a branch atualizada;
 - conversas resolvidas antes do merge;
 - proíbe force-push e exclusão da `main`;
 - aplica a regra também ao administrador.

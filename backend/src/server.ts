@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { opcoesCors } from './lib/cors.js';
+import { ehHomologacao } from './lib/ambiente.js';
 import jwt from '@fastify/jwt';
 import cookie from '@fastify/cookie';
 import dotenv from 'dotenv';
@@ -207,7 +208,8 @@ app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: Fastif
 });
 
 // Disponibilidade (liveness): o processo responde. Usado pelo health check do Render.
-app.get('/health', async () => ({ status: 'ok', service: 'NEXUS OS' }));
+// `ambiente` só aparece na homologação, para o monitor e as pessoas saberem onde estão.
+app.get('/health', async () => ({ status: 'ok', service: 'NEXUS OS', ...(ehHomologacao() ? { ambiente: 'homologacao' } : {}) }));
 
 // Prontidão (readiness): o processo consegue falar com o banco. 503 quando não.
 // Não expõe host, versão nem mensagem de erro do banco — só o estado e a latência.
