@@ -31,7 +31,7 @@ jobs:
           if [ -z "$E2E_FRONTEND_URL" ] || [ -z "$E2E_API_URL" ]; then echo "::error::Defina HOMOLOGACAO_APP_URL e HOMOLOGACAO_API_URL."; exit 1; fi
           case "$E2E_FRONTEND_URL" in *app.nexusos.app.br*|*www.nexusos.app.br*) echo "::error::Esse é o endereço de produção."; exit 1;; esac
           curl -fsS "$E2E_API_URL/health" | grep -q '"ambiente":"homologacao"' || { echo "::error::A API não respondeu como homologação (NEXUS_AMBIENTE=homologacao)."; exit 1; }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
