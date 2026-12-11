@@ -23,6 +23,7 @@ import { ErroDeNegocio, NaoEncontrado } from '../../../lib/erros.js';
 import { credenciaisInternas, credenciaisPorRegistro, registrarEvento } from './central.service.js';
 import { ASAAS_BASE } from './adaptadores.js';
 import { aplicarAvisoPixPdv } from '../../payments/pix-dinamico.js';
+import { registrarMovimento } from '../../financeiro/financeiro-avancado.service.js';
 
 const UA = 'NexusOS/1.0';
 const TIMEOUT = 15_000;
@@ -115,18 +116,46 @@ export async function gerarCobranca(empresaId: string, usuarioId: string, financ
  * Baixa condicional. Só PENDENTE/VENCIDO → PAGO, só se o valor confere e o lançamento é
  * desta empresa. Exportada para teste (não faz rede).
  */
-export async function aplicarPagamento(empresaId: string, financeiroId: string, pg: { provedor: 'ASAAS' | 'MERCADO_PAGO'; pago: boolean; valor: number; idPagamento: string; statusProvedor: string; pagoEm?: Date | null }) {
+export async function aplicarPagamento(empresaId: string, financeiroId: string, pg: { provedor: 'ASAAS' | 'MERCADO_PAGO'; pago: boolean; valor: number; idPagamento: string; statusProvedor: string; pagoEm?: Date | null; estornado?: boolean }) {
   const f = await prisma.financeiro.findFirst({ where: { id: financeiroId, empresaId, tipo: 'RECEITA' } });
   if (!f) return { resultado: 'LANCAMENTO_NAO_ENCONTRADO' as const };
   await prisma.financeiro.updateMany({ where: { id: f.id, empresaId }, data: { cobrancaStatus: pg.statusProvedor.slice(0, 40) } });
+  const base = { empresaId, financeiroId: f.id, valor: pg.valor, origem: pg.provedor, idPagamento: pg.idPagamento };
+  // Fase 2 · 2.4: estorno/chargeback no provedor reabre o título que ESTE pagamento baixou.
+  if (pg.estornado) {
+    if (f.status !== 'PAGO' || f.pagamentoExternoId !== pg.idPagamento.slice(0, 100)) return { resultado: 'ESTORNO_SEM_BAIXA' as const };
+    const r = await prisma.$transaction(async (tx) => {
+      const u = await tx.financeiro.updateMany({ where: { id: f.id, empresaId, status: 'PAGO', pagamentoExternoId: f.pagamentoExternoId }, data: { status: 'PENDENTE', pagoEm: null, pagamentoExternoId: null } });
+      if (u.count) await registrarMovimento(tx, { ...base, tipo: 'ESTORNO', chave: `${pg.provedor}:${pg.idPagamento}:ESTORNO`, motivo: `Estornado no provedor (${pg.statusProvedor}).` });
+      return u.count;
+    });
+    return { resultado: r ? 'ESTORNADO' as const : 'JA_ESTORNADO' as const };
+  }
   if (!pg.pago) return { resultado: 'NAO_PAGO' as const };
-  if (centavos(pg.valor) !== centavos(f.valor)) return { resultado: 'VALOR_DIVERGENTE' as const };
-  const r = await prisma.financeiro.updateMany({
-    where: { id: f.id, empresaId, status: { in: ['PENDENTE', 'VENCIDO'] } },
-    data: { status: 'PAGO', pagoEm: pg.pagoEm ?? new Date(), pagamentoExternoId: pg.idPagamento.slice(0, 100), cobrancaProvedor: pg.provedor },
+  if (centavos(pg.valor) !== centavos(f.valor)) {
+    await registrarMovimento(prisma, { ...base, tipo: 'VALOR_DIVERGENTE', chave: `${pg.provedor}:${pg.idPagamento}:VALOR`, motivo: `Pago ${Number(pg.valor).toFixed(2)}; o título é de ${Number(f.valor).toFixed(2)}.` });
+    return { resultado: 'VALOR_DIVERGENTE' as const };
+  }
+  const r = await prisma.$transaction(async (tx) => {
+    const u = await tx.financeiro.updateMany({
+      where: { id: f.id, empresaId, status: { in: ['PENDENTE', 'VENCIDO'] } },
+      data: { status: 'PAGO', pagoEm: pg.pagoEm ?? new Date(), pagamentoExternoId: pg.idPagamento.slice(0, 100), cobrancaProvedor: pg.provedor },
+    });
+    if (u.count) await registrarMovimento(tx, { ...base, tipo: 'BAIXA', chave: `${pg.provedor}:${pg.idPagamento}:BAIXA` });
+    return u.count;
   });
-  return { resultado: r.count ? 'BAIXADO' as const : 'JA_BAIXADO' as const };
+  if (r) return { resultado: 'BAIXADO' as const };
+  // Já pago: o mesmo pagamento de novo é só aviso repetido; outro pagamento é cobrança paga duas vezes.
+  const atual = await prisma.financeiro.findFirst({ where: { id: f.id, empresaId }, select: { pagamentoExternoId: true } });
+  if (atual?.pagamentoExternoId && atual.pagamentoExternoId !== pg.idPagamento.slice(0, 100)) {
+    await registrarMovimento(prisma, { ...base, tipo: 'DUPLICADO', chave: `${pg.provedor}:${pg.idPagamento}:DUPLICADO`, motivo: `Título já baixado pelo pagamento ${atual.pagamentoExternoId}: devolva ao cliente ou use como crédito.` });
+    return { resultado: 'PAGAMENTO_DUPLICADO' as const };
+  }
+  return { resultado: 'JA_BAIXADO' as const };
 }
+
+/** Situações do Asaas em que o dinheiro voltou ao pagador (estorno ou chargeback). */
+const ESTORNO_ASAAS = ['REFUNDED', 'CHARGEBACK_REQUESTED', 'CHARGEBACK_DISPUTE', 'AWAITING_CHARGEBACK_REVERSAL'];
 
 /** Consulta o pagamento no provedor (com a credencial da empresa) e aplica a baixa. */
 export async function conferirPagamento(empresaId: string, provedor: IdProvedor, idPagamento: string, usuarioId: string | null = null) {
@@ -141,15 +170,15 @@ export async function conferirPagamento(empresaId: string, provedor: IdProvedor,
     else if (!r.json?.externalReference) res = { resultado: 'SEM_REFERENCIA' };
     // Fase 4 · plano 1: PIX gerado no caixa (PDV), não um lançamento do Financeiro.
     else if (String(r.json.externalReference).startsWith('pdvpix:')) res = { resultado: `PIX_PDV_${await aplicarAvisoPixPdv(empresaId, String(r.json.externalReference), { pago: ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(r.json.status), valor: Number(r.json.value), status: String(r.json.status ?? ''), pagoEm: r.json.paymentDate ? new Date(r.json.paymentDate) : null, referencia: String(r.json.externalReference) })}` };
-    else res = await aplicarPagamento(empresaId, String(r.json.externalReference), { provedor: 'ASAAS', pago: ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(r.json.status), valor: Number(r.json.value), idPagamento: String(r.json.id), statusProvedor: String(r.json.status), pagoEm: r.json.paymentDate ? new Date(r.json.paymentDate) : null });
+    else res = await aplicarPagamento(empresaId, String(r.json.externalReference), { provedor: 'ASAAS', estornado: ESTORNO_ASAAS.includes(r.json.status), pago: ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(r.json.status), valor: Number(r.json.value), idPagamento: String(r.json.id), statusProvedor: String(r.json.status), pagoEm: r.json.paymentDate ? new Date(r.json.paymentDate) : null });
   } else {
     const r = await chamar(`https://api.mercadopago.com/v1/payments/${idPagamento}`, { headers: { Authorization: `Bearer ${cred.segredos.accessToken}` } });
     if (!r.ok) res = { resultado: 'FALHA_CONSULTA' };
     else if (!r.json?.external_reference) res = { resultado: 'SEM_REFERENCIA' };
     else if (String(r.json.external_reference).startsWith('pdvpix:')) res = { resultado: `PIX_PDV_${await aplicarAvisoPixPdv(empresaId, String(r.json.external_reference), { pago: r.json.status === 'approved', valor: Number(r.json.transaction_amount), status: String(r.json.status ?? ''), pagoEm: r.json.date_approved ? new Date(r.json.date_approved) : null, referencia: String(r.json.external_reference) })}` };
-    else res = await aplicarPagamento(empresaId, String(r.json.external_reference), { provedor: 'MERCADO_PAGO', pago: r.json.status === 'approved', valor: Number(r.json.transaction_amount), idPagamento: String(r.json.id), statusProvedor: String(r.json.status), pagoEm: r.json.date_approved ? new Date(r.json.date_approved) : null });
+    else res = await aplicarPagamento(empresaId, String(r.json.external_reference), { provedor: 'MERCADO_PAGO', estornado: ['refunded', 'charged_back'].includes(r.json.status), pago: r.json.status === 'approved', valor: Number(r.json.transaction_amount), idPagamento: String(r.json.id), statusProvedor: String(r.json.status), pagoEm: r.json.date_approved ? new Date(r.json.date_approved) : null });
   }
-  await registrarEvento({ empresaId, provedor, operacao: 'SINCRONIZAR', ok: ['BAIXADO', 'JA_BAIXADO', 'NAO_PAGO', 'PIX_PDV_PAGO', 'PIX_PDV_PENDENTE', 'PIX_PDV_EXPIRADO'].includes(res.resultado), codigoErro: ['BAIXADO', 'JA_BAIXADO', 'NAO_PAGO', 'PIX_PDV_PAGO', 'PIX_PDV_PENDENTE', 'PIX_PDV_EXPIRADO'].includes(res.resultado) ? null : res.resultado.slice(0, 40), mensagem: `Pagamento conferido no provedor: ${res.resultado}.`, duracaoMs: Date.now() - inicio, usuarioId });
+  await registrarEvento({ empresaId, provedor, operacao: 'SINCRONIZAR', ok: ['BAIXADO', 'JA_BAIXADO', 'NAO_PAGO', 'ESTORNADO', 'JA_ESTORNADO', 'PIX_PDV_PAGO', 'PIX_PDV_PENDENTE', 'PIX_PDV_EXPIRADO'].includes(res.resultado), codigoErro: ['BAIXADO', 'JA_BAIXADO', 'NAO_PAGO', 'ESTORNADO', 'JA_ESTORNADO', 'PIX_PDV_PAGO', 'PIX_PDV_PENDENTE', 'PIX_PDV_EXPIRADO'].includes(res.resultado) ? null : res.resultado.slice(0, 40), mensagem: `Pagamento conferido no provedor: ${res.resultado}.`, duracaoMs: Date.now() - inicio, usuarioId });
   return res;
 }
 

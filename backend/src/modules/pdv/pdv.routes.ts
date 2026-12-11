@@ -14,6 +14,7 @@ import { autorizacaoSupervisorRoutes, lerAutorizacaoSupervisor, supervisorAindaP
 
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
+import { parametroBooleano } from '../parametros/parametros.service.js';
 import { NaoEncontrado, ErroDeNegocio } from '../../lib/erros.js';
 import { adquirirIdempotencia, concluirIdempotencia } from '../../lib/idempotencia.js';
 import { filialDoUsuario, exigirFilialPermitida, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
@@ -312,7 +313,13 @@ export async function pdvRoutes(app: FastifyInstance) {
       prisma.venda.findMany({ where: { empresaId: req.user.empresaId, caixaId: caixa.id }, select: { formaPagamento: true, total: true, status: true, pagamentos: { select: { forma: true, valor: true } } } }),
       prisma.movimentacaoCaixa.findMany({ where: { caixaId: caixa.id }, orderBy: { createdAt: 'desc' } }),
     ]);
-    return resumoDoCaixa(caixa, vendas, movimentacoes);
+    const resumo = resumoDoCaixa(caixa, vendas, movimentacoes);
+    // Fase 3 · caixa rápido: fechamento cego (Configurações › PDV). O operador conta a gaveta sem
+    // ver o esperado; o supervisor continua vendo. Desligado = resposta igual à de antes.
+    if (await parametroBooleano(req.user.empresaId, 'pdv.fechamentoCego', caixa.filialId) && !(await ehSupervisorDeCaixa(req.user.id))) {
+      return { ...resumo, dinheiroEsperado: null, saldoRegistrado: null, dinheiroVendas: null, fechamentoCego: true };
+    }
+    return resumo;
   });
 
   /**

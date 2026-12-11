@@ -1,0 +1,51 @@
+# Roda os testes de tela (frontend/tests/e2e-ci) CONTRA a homologação publicada.
+# Cada teste cria a própria loja de teste (Mercado, Roupas, Alimentação), então nada de
+# produção é tocado. Execução manual: Actions -> Validar homologação -> Run workflow.
+# Variáveis do repositório (Settings > Secrets and variables > Actions > Variables):
+#   HOMOLOGACAO_APP_URL  ex.: https://homologacao.nexusos.app.br
+#   HOMOLOGACAO_API_URL  ex.: https://nexus-os-homologacao.onrender.com
+name: Validar homologação
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: Testes de tela na homologação
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      E2E_FRONTEND_URL: ${{ vars.HOMOLOGACAO_APP_URL }}
+      E2E_API_URL: ${{ vars.HOMOLOGACAO_API_URL }}
+      CI: "true"
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Endereços configurados e fora de produção
+        run: |
+          if [ -z "$E2E_FRONTEND_URL" ] || [ -z "$E2E_API_URL" ]; then echo "::error::Defina HOMOLOGACAO_APP_URL e HOMOLOGACAO_API_URL."; exit 1; fi
+          case "$E2E_FRONTEND_URL" in *app.nexusos.app.br*|*www.nexusos.app.br*) echo "::error::Esse é o endereço de produção."; exit 1;; esac
+          curl -fsS "$E2E_API_URL/health" | grep -q '"ambiente":"homologacao"' || { echo "::error::A API não respondeu como homologação (NEXUS_AMBIENTE=homologacao)."; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      # A nota fiscal (04) precisa da Focus de homologação local; na homologação publicada
+      # ela é testada à mão pelo roteiro de docs/HOMOLOGACAO.md.
+      - run: npx playwright test -c playwright.ci.config.ts --grep-invert "nota:"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validacao-homologacao
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7

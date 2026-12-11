@@ -130,7 +130,7 @@ export function modulosDoPlano(plano: string | null | undefined, ramo?: string |
  * marketplaces, WooCommerce, WhatsApp e Google Maps (entrega por km do Clube).
  */
 const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
-  [/^\/(comandas|cozinha|cardapio)(\/|$)/, 'mesas'],
+  [/^\/(comandas|cozinha|cardapio|garcom|delivery|ifood|restaurante)(\/|$)/, 'mesas'],
   [/^\/produtos\/[^/]+\/opcoes-preparo(\/|$)/, 'mesas'],
   [/^\/(ia|api\/v1\/nexus-ai)(\/|$)/, 'ia'],
   [/^\/metas(\/|$)/, 'metas'],
@@ -147,6 +147,9 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   [/^\/estoque\/(lotes|validade)(\/|$)/, 'varejo'],
   [/^\/compras\/sugestao(\/|$)/, 'varejo'],
   [/^\/produtos\/etiquetas-alteradas(\/|$)/, 'varejo'],
+  // Fase 3 (11/12): promoções do mercado, cotação de rede e painel de perdas = varejo.
+  [/^\/mercado\/(promocoes|etiquetas-oferta|rebaixa-validade|perdas|metas-perda)(\/|$)/, 'varejo'],
+  [/^\/compras\/cotacoes(\/|$)/, 'varejo'],
   [/^\/produtos\/carga-balanca(\/|$)/, 'gondola'],
   [/^\/empresa\/balanca(\/|$)/, 'gondola', ['PUT', 'POST', 'PATCH', 'DELETE']],
   // Moda: grade de tamanho e cor, troca com vale-troca e comissão por vendedor (10/12: só Moda).
@@ -156,6 +159,9 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   [/^\/vales-troca(\/|$)/, 'moda'],
   [/^\/pdv\/vendedores(\/|$)/, 'moda'],
   [/^\/relatorios\/comissao(\/|$)/, 'moda'],
+  // Fase 4 (11/12): crediário próprio e venda condicional = Moda.
+  [/^\/(crediario|condicionais)(\/|$)/, 'moda'],
+  [/^\/(moda|vendedores)(\/|$)/, 'moda'], // Fase 6: grade nos canais, grade no dia a dia, metas/ranking/comissão
   // NEXUS CLUB (painel da loja): Completo, Rede ou adicional no Essencial.
   [/^\/clientes\/clube(\/|$)/, 'clube'],
 ];

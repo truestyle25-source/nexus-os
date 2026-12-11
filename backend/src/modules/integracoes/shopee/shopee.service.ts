@@ -201,6 +201,20 @@ export async function consultarProdutosShopee(input: { empresaId: string; connec
   });
 }
 
+/** Fase 6: modelos (tamanho/cor) de um item da Shopee, para ligar cada um à variação do NEXUS. */
+export async function modelosDoItemShopee(empresaId: string, connectionId: string, itemId: string) {
+  requireProviderCapability('shopee', 'product-read');
+  const conexao = await renovarTokenSeNecessario(empresaId, connectionId);
+  if (!conexao.accessToken) throw new ErroDeNegocio('A loja precisa ser autorizada novamente.', 401);
+  const r: any = await new ShopeeApiClient(configObrigatoria()).shopGet('/api/v2/product/get_model_list', idShopee(conexao.shopId), decryptSecret(conexao.accessToken), { item_id: String(itemId) });
+  const resp = r?.response ?? r ?? {};
+  const tiers: Array<{ name?: string; option_list?: Array<{ option?: string }> }> = resp.tier_variation ?? [];
+  return ((resp.model ?? []) as any[]).map((m) => {
+    const opcoes = (m.tier_index ?? []).map((i: number, k: number) => ({ nome: String(tiers[k]?.name ?? ''), valor: String(tiers[k]?.option_list?.[i]?.option ?? '') }));
+    return { id: String(m.model_id), sku: m.model_sku ? String(m.model_sku) : null, opcoes };
+  });
+}
+
 export async function sincronizarStatusPedidosShopee(connectionId: string, empresaId: string) {
   requireProviderCapability('shopee', 'automatic-order-status-sync');
   const conexao = await renovarTokenSeNecessario(empresaId, connectionId);

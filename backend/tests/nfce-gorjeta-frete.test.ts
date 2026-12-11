@@ -21,7 +21,9 @@ async function montar(regime: string) {
   const filial = await prisma.filial.create({ data: { empresaId: empresa.id, nome: 'Loja', cnpj, cidade: 'Curitiba', estado: 'PR' } as any });
   const produto = async (nome: string, preco: number, extra: Record<string, unknown> = {}, fiscal = true) => {
     const p = await prisma.produto.create({ data: { empresaId: empresa.id, nome, unidade: 'UN', custo: 1, precoVenda: preco, ncm: '21069090', controlaEstoque: false, ...extra } as any });
-    if (fiscal) await prisma.produtoFiscal.create({ data: { empresaId: empresa.id, produtoId: p.id, cfopSaida: '5102', csosn: '102', cstIcms: '00', cstPis: '01', cstCofins: '01', origemMercadoria: 0 } as any });
+    if (fiscal) await prisma.produtoFiscal.create({ data: { empresaId: empresa.id, produtoId: p.id, cfopSaida: '5102', csosn: '102', cstIcms: '00', cstPis: '01', cstCofins: '01', origemMercadoria: 0,
+      // Fase 2: regime normal com CST 00/01 precisa das alíquotas (sem elas a nota fica em "faltam dados" em vez de ser rejeitada).
+      aliquotaIcms: 18, aliquotaPis: 0.65, aliquotaCofins: 3 } as any });
     return p;
   };
   const prato = await produto('Prato feito', 30);

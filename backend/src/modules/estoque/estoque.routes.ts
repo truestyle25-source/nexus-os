@@ -7,6 +7,7 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { filialDoUsuario, exigirFilialPermitida, filtroDeFilial, GESTAO_ESTOQUE } from '../../lib/escopo-filial.js';
+import { emitirAposTransferencia } from '../fiscal/notas-avulsas.service.js';
 import { aplicarMovimento, transferirEstoque, receberTransferencia, cancelarTransferencia } from './estoque.service.js';
 import { calcularGiroPorProduto, gerarSnapshotDoDia } from './estoque-indicadores.service.js';
 import { produtosDoFiltro, intervaloDeDatas } from './filtro-produto.js';
@@ -299,6 +300,7 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
         contexto: `Transferência enviada ${data.quantidade} un. ${data.filialOrigemId} -> ${data.filialDestinoId} (${result.documento}); entra no destino quando for recebida`,
       });
 
+      await emitirAposTransferencia(req.user.empresaId, result.transferencia.id, req.user.id);
       return result;
     },
   );

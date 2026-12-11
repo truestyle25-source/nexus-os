@@ -8,6 +8,9 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { emitirNfceAposVenda, cancelarDocumento } from '../fiscal/nfce.service.js';
+import { cancelarCrediarioDaVenda, criarCrediarioDaVenda } from '../roupas/crediario.service.js';
+import { calcularPromocoesMercado } from '../mercado/promocoes-mercado.js';
+import { carregarRegrasPromocionais } from '../mercado/promocoes-mercado.service.js';
 import { carregarPromocoesClube, dividirLinhaPeloClube, valorBeneficioClube, distribuirBeneficio } from '../clube/preco-clube-pdv.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { aplicarMovimento, baixarVendaEmLote, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
@@ -357,6 +360,10 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       // Plano 5a — quanto o cliente deixou de economizar porque o caixa cobrou o preço normal.
       let diferencaClubeNaoAplicada = 0;
       let beneficioClubeAplicado = 0;
+      let diferencaPromocaoMercado = 0;
+      let descontoPromocaoMercado = 0;
+      let descontoHorarioEspecial = 0;
+      let diferencaHorarioEspecial = 0;
       let pedidoClube: { id: string; numero: number } | null = null;
 
       // D3 — produto de serviço da taxa (criado fora da transação, uma vez por empresa).
@@ -526,6 +533,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           promocaoId: string | null;
           /** Fase 4 · 5b — esta linha entra no desconto geral do membro. */
           elegivelBeneficio?: boolean;
+          /** Fase 3 — regra de promoção do mercado aplicada nesta linha. */
+          regraPromocionalId?: string | null;
         }> = [];
         // Plano 5a — a mesma linha sem o preço do Clube, para o caso em que o caixa cobrou
         // o preço normal (venda offline ou tela sem os preços do Clube): ver abaixo.
@@ -545,7 +554,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // segundos no banco remoto.
         const idsItens = [...new Set(data.itens.map((i) => i.produtoId))];
         const [produtosLote, configsLote, estoquesLote] = await Promise.all([
-          tx.produto.findMany({ where: { id: { in: idsItens }, empresaId: user.empresaId, status: 'ATIVO' }, select: { id: true, nome: true, unidade: true, custo: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true, controlaEstoque: true, permiteEstoqueNegativo: true, tipoProdutoId: true, vendaFracionada: true, clubeSomaPromocao: true } }),
+          tx.produto.findMany({ where: { id: { in: idsItens }, empresaId: user.empresaId, status: 'ATIVO' }, select: { id: true, nome: true, unidade: true, custo: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true, controlaEstoque: true, permiteEstoqueNegativo: true, tipoProdutoId: true, vendaFracionada: true, clubeSomaPromocao: true, categoriaId: true, marca: true } }),
           tx.produtoFilial.findMany({ where: { produtoId: { in: idsItens }, filialId: data.filialId } }),
           tx.estoque.findMany({ where: { produtoId: { in: idsItens }, filialId: data.filialId } }),
         ]);
@@ -677,6 +686,41 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             subtotalBruto = subtotalBrutoSemClube;
           }
         }
+        // Fase 3 · 3.1 — promoções do mercado (leve X pague Y, atacado, grupo/marca, oferta) com
+        // agenda por filial. Entram como desconto da linha, uma regra por linha, sem somar com o
+        // preço do Clube ou a oferta do cadastro (a não ser que a regra acumule). Não contam na alçada
+        // do operador (são regra da loja). Se o caixa cobrou sem elas (offline), mantém o valor recebido.
+        diferencaPromocaoMercado = 0;
+        descontoPromocaoMercado = 0;
+        {
+          // Pedido do Clube e conta de mesa já chegam com preço fechado (o cliente aceitou/viu esse valor).
+          const regras = data.pedidoClubeId || data.comandaId ? [] : await carregarRegrasPromocionais(tx, user.empresaId, agoraUtc);
+          if (regras.length) {
+            const linhasPromo = itensCalculados.map((l, idx) => {
+              const pr = l.produto as typeof l.produto & { categoriaId?: string | null; marca?: string | null; precoPromocional?: unknown; promocaoInicio?: Date | null; promocaoFim?: Date | null };
+              const ofertaCadastro = pr.precoPromocional != null && (!pr.promocaoInicio || pr.promocaoInicio <= agoraUtc) && (!pr.promocaoFim || pr.promocaoFim >= agoraUtc);
+              return { idx, produtoId: l.produto.id, categoriaId: pr.categoriaId ?? null, marca: pr.marca ?? null, quantidade: l.quantidade, precoUnitario: l.preco, total: l.total, jaTemPromocao: l.promocaoId != null || ofertaCadastro };
+            });
+            const descontos = calcularPromocoesMercado(linhasPromo, regras, { filialId: data.filialId, agora: agoraUtc });
+            const totalDesc = arred2(descontos.reduce((t, d) => t + d.desconto, 0));
+            if (totalDesc > 0) {
+              const pago = data.pagamentos ? arred2(data.pagamentos.reduce((t, p) => t + p.valor, 0)) : null;
+              const semPromo = arred2(subtotal - data.desconto);
+              if (pago != null && !difere(pago, semPromo) && difere(pago, arred2(semPromo - totalDesc))) {
+                diferencaPromocaoMercado = totalDesc;
+              } else {
+                for (const d of descontos) {
+                  const l = itensCalculados[d.idx];
+                  l.desconto = arred2(l.desconto + d.desconto);
+                  l.total = arred2(l.total - d.desconto);
+                  l.regraPromocionalId = d.regraId;
+                }
+                subtotal = arred2(subtotal - totalDesc);
+                descontoPromocaoMercado = totalDesc;
+              }
+            }
+          }
+        }
         // Fase 4 · plano 4 — pedido do NEXUS CLUB: o cliente já aceitou o preço do dia do pedido
         // (com preço e desconto de membro). A venda cobra exatamente o que está gravado nele, mais a
         // taxa de entrega, e não reaplica regra de clube nem alçada (os descontos são do clube).
@@ -740,12 +784,46 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           if (!iguais) throw new ErroDeNegocio(`Os itens da venda não conferem com a conta ${comanda.identificacao}. Reabra a conta na tela de Mesas para mudar os pedidos.`, 422);
           const contas = totaisDaConta(alvo, Number(comanda.taxaServicoPct), null);
           const taxa = data.cobrarTaxaServico ? contas.taxaServico : 0;
+          // Fase 7: acréscimos lançados pelo sistema (couvert, consumação mínima, taxa de entrega)
+          // entram como linhas de serviço com o valor da conta (o carrinho do caixa não os envia).
+          for (const a of alvo.filter((i) => i.acrescimo)) {
+            const prodA = await tx.produto.findFirst({ where: { id: a.produtoId, empresaId: user.empresaId }, select: { id: true, nome: true, unidade: true, custo: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true } });
+            if (!prodA) throw new ErroDeNegocio('Produto do acréscimo da conta não encontrado.', 422);
+            const valorA = arred2(Number(a.quantidade) * Number(a.precoUnit));
+            if (pedidoPorProduto.has(prodA.id)) throw new ErroDeNegocio(`${a.nome} é calculado pelo sistema; não lance como item.`, 422);
+            itensCalculados.push({ produto: prodA, quantidade: Number(a.quantidade), preco: Number(a.precoUnit), desconto: 0, total: valorA, promocaoId: null });
+            subtotal = arred2(subtotal + valorA);
+            subtotalBruto = arred2(subtotalBruto + valorA);
+          }
           if (taxa > 0 && produtoTaxaServicoId) {
             const prodTaxa = await tx.produto.findFirst({ where: { id: produtoTaxaServicoId, empresaId: user.empresaId }, select: { id: true, nome: true, unidade: true, custo: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true } });
             if (!prodTaxa) throw new ErroDeNegocio('Produto da taxa de serviço não encontrado.', 422);
             itensCalculados.push({ produto: prodTaxa, quantidade: 1, preco: taxa, desconto: 0, total: taxa, promocaoId: null });
             subtotal = arred2(subtotal + taxa);
             subtotalBruto = arred2(subtotalBruto + taxa);
+          }
+          // Fase 7: horário especial (happy hour) gravado no lançamento: desconto da linha (regra da
+          // loja, fora da alçada do operador). Se o caixa cobrou sem ele, mantém o valor recebido.
+          const descHorario = new Map<string, number>();
+          for (const i of alvo) if (!i.acrescimo && Number(i.descontoUnit) > 0) descHorario.set(i.produtoId, arred2((descHorario.get(i.produtoId) ?? 0) + Number(i.quantidade) * Number(i.descontoUnit)));
+          const totalHorario = arred2([...descHorario.values()].reduce((a, b) => a + b, 0));
+          if (totalHorario > 0) {
+            const pago = data.pagamentos ? arred2(data.pagamentos.reduce((t, p) => t + p.valor, 0)) : null;
+            const semHorario = arred2(subtotal - data.desconto); // subtotal já tem a taxa de serviço
+            if (pago != null && !difere(pago, semHorario) && difere(pago, arred2(semHorario - totalHorario))) {
+              diferencaHorarioEspecial = totalHorario;
+            } else {
+              for (const [pid, d] of descHorario) {
+                let resta = d;
+                for (const l of itensCalculados.filter((x) => x.produto.id === pid)) {
+                  const parte = Math.min(resta, l.total);
+                  l.desconto = arred2(l.desconto + parte); l.total = arred2(l.total - parte); resta = arred2(resta - parte);
+                  if (resta <= 0) break;
+                }
+              }
+              subtotal = arred2(subtotal - totalHorario);
+              descontoHorarioEspecial = totalHorario;
+            }
           }
           comandaDaVenda = { id: comanda.id, identificacao: comanda.identificacao, taxa, pct: Number(comanda.taxaServicoPct), itemIds: alvo.map((i) => i.id), parcial };
         }
@@ -797,7 +875,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             status: 'FINALIZADA',
             createdAt: agoraUtc,
             dataOperacional,
-            itens: { create: itensCalculados.map((i, indice) => ({ id: idsDosItens[indice], produtoId: i.produto.id, quantidade: i.quantidade, preco: i.preco, custoUnitario: Number(i.produto.custo), desconto: i.desconto, total: i.total, promocaoId: i.promocaoId })) },
+            itens: { create: itensCalculados.map((i, indice) => ({ id: idsDosItens[indice], produtoId: i.produto.id, quantidade: i.quantidade, preco: i.preco, custoUnitario: Number(i.produto.custo), desconto: i.desconto, total: i.total, promocaoId: i.promocaoId, regraPromocionalId: i.regraPromocionalId ?? null })) },
           },
           include: { itens: true },
         });
@@ -823,6 +901,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // espelha a forma principal (compatibilidade), as demais só entram
         // quando o PDV envia `pagamentos`. `total` grava o valor recebido.
         const linhasPagamento: Array<{ forma: FormaPagamento; valor: number; ordem: number; referencia: string | null }> = [];
+        let valorCrediario = 0;
         if (data.pagamentos) {
           data.pagamentos.forEach((p, i) => linhasPagamento.push({ forma: p.forma, valor: arred2(p.valor), ordem: i + 1, referencia: p.referencia ?? null }));
         }
@@ -842,6 +921,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           });
           // Etapa E: vale-troca (forma OUTRO com referência VT-…) é conferido e baixado aqui, na mesma transação.
           await usarValesNaVenda(tx, user.empresaId, linhasPagamento);
+          // Fase 4: crediário (forma OUTRO com referência CRED-n): contrato, parcelas e contas a receber.
+          valorCrediario = await criarCrediarioDaVenda(tx, { empresaId: user.empresaId, filialId: data.filialId, vendaId: venda.id, clienteId: data.clienteId, usuarioId: user.id, pagamentos: linhasPagamento });
           // Plano 1: a cobrança PIX do caixa fica ligada a esta venda (não paga outra).
           if (cartaoDaVenda.length > 0) {
             const ligadosCartao = await tx.cartaoCobranca.updateMany({ where: { empresaId: user.empresaId, id: { in: cartaoDaVenda.map((p) => p.referencia!.trim()) }, status: 'APROVADO', vendaId: null }, data: { vendaId: venda.id } });
@@ -1028,7 +1109,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           await tx.meta.update({ where: { id: meta.id }, data: { realizado: novo, percentual: Number(meta.metaValor) ? (novo / Number(meta.metaValor)) * 100 : 0, diferenca: novo - Number(meta.metaValor) } });
         }
 
-        await tx.financeiro.create({
+        // A parte no crediário já virou contas a receber (uma por parcela); aqui entra só o recebido.
+        if (arred2(total - valorCrediario) > 0) await tx.financeiro.create({
           data: {
             empresaId: user.empresaId,
             filialId: data.filialId,
@@ -1036,7 +1118,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             categoria: 'vendas',
             centroCusto: data.setorId,
             descricao: `Venda ${venda.id} - ${data.formaPagamento}`,
-            valor: total,
+            valor: arred2(total - valorCrediario),
             status: 'PAGO',
             vendaId: venda.id,
             origem: data.origem,
@@ -1093,6 +1175,10 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         ...(descontoAutorizadoPor ? [`Desconto autorizado no balcão pelo supervisor ${autorizacaoDesconto?.supervisorNome} (${descontoAutorizadoPor}).`] : []),
         ...(pedidoVendido ? [`NEXUS CLUB: venda do pedido ${pedidoVendido.numero} da loja do clube (preço do dia do pedido).`] : []),
         ...(beneficioClubeAplicado > 0 ? [`NEXUS CLUB: desconto de membro de R$ ${beneficioClubeAplicado.toFixed(2)} aplicado.`] : []),
+        ...(diferencaPromocaoMercado > 0 ? [`Promoção do mercado não aplicada no caixa (venda cobrada sem ela, ex.: caixa offline). O cliente deixou de economizar R$ ${diferencaPromocaoMercado.toFixed(2)}.`] : []),
+        ...(descontoPromocaoMercado > 0 ? [`Promoções do mercado: R$ ${descontoPromocaoMercado.toFixed(2)} de desconto.`] : []),
+        ...(descontoHorarioEspecial > 0 ? [`Horário especial (happy hour): R$ ${descontoHorarioEspecial.toFixed(2)} de desconto.`] : []),
+        ...(diferencaHorarioEspecial > 0 ? [`Horário especial não aplicado no caixa (venda cobrada sem ele). O cliente deixou de economizar R$ ${diferencaHorarioEspecial.toFixed(2)}.`] : []),
         ...(diferencaClubeNaoAplicada > 0 ? [`NEXUS CLUB: preço do Clube não aplicado no caixa (cobrado o preço normal). Diferença a favor do cliente: R$ ${diferencaClubeNaoAplicada.toFixed(2)}.`] : []),
       ];
       await registrarAuditoria({ usuarioId: user.id, empresaId: user.empresaId, acao: 'CRIAR', entidade: 'Venda', entidadeId: result.venda.id, valorNovo: result.venda, origem: result.venda.origem, ip: req.ip, ...(contextosAuditoria.length ? { contexto: contextosAuditoria.join(' ') } : {}) });
@@ -1305,6 +1391,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         if (body.estornarFinanceiro) await tx.financeiro.updateMany({ where: { vendaId: id, empresaId: user.empresaId }, data: { status: 'CANCELADO' } });
         // D5 (SIM-C) — o que foi pago com vale-troca volta para o vale (e o vale volta a valer).
         if (body.estornarFinanceiro) await devolverValesDaVenda(tx, user.empresaId, venda.pagamentos);
+        // Fase 4: crediário da venda é cancelado junto (recusa se já houve parcela recebida).
+        await cancelarCrediarioDaVenda(tx, user.empresaId, id);
 
         const filialVenda = await tx.filial.findFirst({
           where: { id: venda.filialId, empresaId: venda.empresaId },

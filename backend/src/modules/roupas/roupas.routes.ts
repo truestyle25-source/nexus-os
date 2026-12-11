@@ -8,7 +8,10 @@ import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { consumirAutorizacao, ehSupervisorDeCaixa, lerAutorizacaoSupervisor, supervisorAindaPode } from '../pdv/autorizacao-supervisor.js';
 import { devolverPixDaVenda } from '../payments/pix-devolucao.js';
-import { comissaoDoPeriodo, consultarVale, devolverItens, gerarGrade, itensDevolviveis, matrizDaGrade, simularDevolucao, type PedidoDevolucao } from './roupas.service.js';
+import { emitirAposDevolucao } from '../fiscal/notas-avulsas.service.js';
+import { consultarVale, devolverItens, gerarGrade, itensDevolviveis, matrizDaGrade, simularDevolucao, type PedidoDevolucao } from './roupas.service.js';
+import { comissaoDoPeriodo, intervaloDoMes } from './vendedores.service.js';
+import { filtroDeFilial, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
 
 export async function roupasRoutes(app: FastifyInstance) {
   const id = z.object({ id: z.string().min(1) });
@@ -77,6 +80,7 @@ export async function roupasRoutes(app: FastifyInstance) {
     }
     const comoRecebeu = r.vale ? `vale ${r.vale.codigo}` : r.destino === 'PIX' ? 'PIX devolvido pelo provedor' : 'dinheiro da gaveta';
     await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: 'DevolucaoVenda', entidadeId: r.devolucaoId, valorNovo: { vendaId, valor: r.valor, destino: r.destino, vale: r.vale?.codigo ?? null }, origem: 'MANUAL', ip: req.ip, contexto: `${d.motivo} (${comoRecebeu}${autorizacao ? `; autorizado por ${autorizacao.supervisorNome}` : ''})` });
+    await emitirAposDevolucao(empresaId, r.devolucaoId, req.user.id);
     return reply.status(201).send(r);
   });
 
@@ -90,11 +94,11 @@ export async function roupasRoutes(app: FastifyInstance) {
     prisma.usuario.findMany({ where: { empresaId: req.user.empresaId, status: 'ATIVO' }, select: { id: true, nome: true }, orderBy: { nome: 'asc' }, take: 200 }));
 
   app.get('/relatorios/comissao', { preHandler: [(app as any).authenticate, await permissaoMiddleware('vendas', 'visualizar')] }, async (req: any) => {
-    const q = z.object({ mes: z.string().regex(/^\d{4}-\d{2}$/).optional(), padrao: z.coerce.number().min(0).max(50).default(0) }).parse(req.query);
+    const q = z.object({ mes: z.string().regex(/^\d{4}-\d{2}$/).optional(), padrao: z.coerce.number().min(0).max(50).default(0), filialId: z.string().optional() }).parse(req.query);
     const mes = q.mes ?? new Date().toISOString().slice(0, 7);
-    const [a, m] = mes.split('-').map(Number);
-    const de = new Date(Date.UTC(a, m - 1, 1, 3)); // 00h de Brasília
-    const ate = new Date(Date.UTC(a, m, 1, 3));
-    return { mes, padraoPct: q.padrao, vendedores: await comissaoDoPeriodo(req.user.empresaId, de, ate, q.padrao) };
+    const { de, ate } = intervaloDoMes(mes);
+    // Fase 6: quem está limitado a uma filial vê só a sua (antes via a empresa toda).
+    const filialId = filtroDeFilial(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_RELATORIOS), q.filialId) ?? null;
+    return { mes, padraoPct: q.padrao, vendedores: await comissaoDoPeriodo(req.user.empresaId, de, ate, q.padrao, filialId) };
   });
 }

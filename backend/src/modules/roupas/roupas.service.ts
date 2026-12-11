@@ -350,27 +350,4 @@ export async function devolverValesDaVenda(tx: Tx, empresaId: string, pagamentos
 // Comissão
 // ---------------------------------------------------------------------------
 
-export async function comissaoDoPeriodo(empresaId: string, de: Date, ate: Date, padraoPct: number) {
-  const linhas = await prisma.$queryRaw<Array<{ vendedorId: string; vendas: number; total: number; comissao: number }>>(Prisma.sql`
-    SELECT COALESCE(v."vendedorId", v."funcionarioId") AS "vendedorId", COUNT(DISTINCT v."id")::int AS vendas,
-      SUM(vi."total")::float8 AS total,
-      SUM(vi."total" * COALESCE(p."comissaoPercentual", ${padraoPct}) / 100)::float8 AS comissao
-    FROM "Venda" v JOIN "VendaItem" vi ON vi."vendaId" = v."id" JOIN "Produto" p ON p."id" = vi."produtoId"
-    WHERE v."empresaId" = ${empresaId} AND v."status" = 'FINALIZADA' AND v."createdAt" >= ${de} AND v."createdAt" < ${ate}
-      AND COALESCE(v."vendedorId", v."funcionarioId") IS NOT NULL
-    GROUP BY 1 ORDER BY total DESC`);
-  const devolvido = await prisma.$queryRaw<Array<{ vendedorId: string; valor: number }>>(Prisma.sql`
-    SELECT COALESCE(v."vendedorId", v."funcionarioId") AS "vendedorId", SUM(d."valor")::float8 AS valor
-    FROM "DevolucaoVenda" d JOIN "Venda" v ON v."id" = d."vendaId"
-    WHERE d."empresaId" = ${empresaId} AND d."createdAt" >= ${de} AND d."createdAt" < ${ate} GROUP BY 1`);
-  const dev = new Map(devolvido.map((d) => [d.vendedorId, Number(d.valor)]));
-  const nomes = new Map((await prisma.usuario.findMany({ where: { empresaId, id: { in: linhas.map((l) => l.vendedorId) } }, select: { id: true, nome: true } })).map((u) => [u.id, u.nome]));
-  return linhas.map((l) => {
-    const devolucoes = dev.get(l.vendedorId) ?? 0;
-    const pctMedio = l.total > 0 ? l.comissao / l.total : 0;
-    return {
-      vendedorId: l.vendedorId, nome: nomes.get(l.vendedorId) ?? '—', vendas: l.vendas, totalVendido: arred2(l.total), devolucoes: arred2(devolucoes),
-      comissao: arred2(Math.max(0, l.comissao - devolucoes * pctMedio)), ticketMedio: l.vendas ? arred2(l.total / l.vendas) : 0,
-    };
-  });
-}
+// Comissão: ver vendedores.service.ts (Fase 6: regras por faixa/categoria e ranking).

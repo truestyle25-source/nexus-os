@@ -5,7 +5,8 @@
       "Backend (TypeScript, Prisma, build, testes)",
       "Frontend (TypeScript, testes, build)",
       "Imagem Docker do backend (build igual ao Render)",
-      "Varredura de segredos (gitleaks)"
+      "Varredura de segredos (gitleaks)",
+      "Testes de tela (venda, mesa, troca, nota e todas as telas)"
     ]
   },
   "enforce_admins": true,

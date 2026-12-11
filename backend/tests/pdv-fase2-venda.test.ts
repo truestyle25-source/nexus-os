@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma.js';
-import { vendasRoutes } from '../src/modules/vendas/vendas.routes.js';
+import { vendasRoutes, ALCADAS_DESCONTO } from '../src/modules/vendas/vendas.routes.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { dataNoFuso } from '../src/lib/fuso.js';
 
@@ -21,6 +21,8 @@ test('PDV PRO FASE 2: idempotência, pagamento misto e alçada de desconto no Po
   const usuarios = await prisma.usuario.findMany({
     where: { status: 'ATIVO' },
     select: { id: true, empresaId: true, email: true },
+    // Ordem fixa: sem ela o usuário escolhido mudava de uma execução para outra.
+    orderBy: { id: 'asc' },
   });
   let usuario: (typeof usuarios)[number] | undefined;
   for (const candidato of usuarios) {
@@ -112,16 +114,18 @@ test('PDV PRO FASE 2: idempotência, pagamento misto e alçada de desconto no Po
     // 3) ALÇADA DE DESCONTO no backend (40% exige supervisor/gerente).
     //    Torna o teste determinístico: desabilita temporariamente TODAS as
     //    permissões que poderiam autorizar o desconto e as restaura no finally.
+    // Todas as permissões de supervisor e gerente vêm da própria tabela de
+    // alçadas (antes a lista era escrita à mão e não tinha desconto_supervisor
+    // nem desconto_gerente: com um usuário que tinha uma delas o teste falhava).
+    const permissoesAcimaDoOperador = [
+      ...ALCADAS_DESCONTO.slice(1).flatMap((f) => f.permissoes),
+      { modulo: 'pdv', acao: 'editar' },
+    ];
     const permsAlcada = await prisma.permissao.findMany({
       where: {
         usuarioId: usuario.id,
         permitido: true,
-        OR: [
-          { modulo: 'vendas', acao: 'desconto' },
-          { modulo: 'vendas', acao: 'editar' },
-          { modulo: 'vendas', acao: 'gerente' },
-          { modulo: 'pdv', acao: 'editar' },
-        ],
+        OR: permissoesAcimaDoOperador,
       },
       select: { id: true },
     });

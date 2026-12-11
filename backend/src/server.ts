@@ -1,7 +1,10 @@
+import { financeiroAvancadoRoutes } from './modules/financeiro/financeiro-avancado.routes.js';
+import { iniciarAgendadorDeRecorrencias, pararAgendadorDeRecorrencias } from './modules/financeiro/financeiro-avancado.service.js';
 import Fastify from 'fastify';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { opcoesCors } from './lib/cors.js';
+import { ehHomologacao } from './lib/ambiente.js';
 import jwt from '@fastify/jwt';
 import cookie from '@fastify/cookie';
 import dotenv from 'dotenv';
@@ -49,6 +52,16 @@ import { importacaoRoutes } from './modules/importacao/importacao.routes.js';
 import { assinaturaRoutes } from './modules/assinatura/assinatura.routes.js';
 import { plataformaRoutes } from './modules/assinatura/plataforma.routes.js';
 import { mercadoRoutes } from './modules/mercado/mercado.routes.js';
+import { mercadoFase3Routes } from './modules/mercado/mercado-fase3.routes.js';
+import { crediarioCondicionalRoutes } from './modules/roupas/crediario-condicional.routes.js';
+import { alimentacaoRoutes } from './modules/comandas/alimentacao.routes.js';
+import { gradeVendedoresRoutes } from './modules/roupas/grade-vendedores.routes.js';
+import { deliveryRoutes } from './modules/comandas/delivery.routes.js';
+import { iniciarPollingIfood, pararPollingIfood } from './modules/comandas/ifood.service.js';
+import { fase8Routes } from './modules/gestao/fase8.routes.js';
+import { iniciarEnviosPainel, pararEnviosPainel } from './modules/gestao/painel-dono.service.js';
+import { iniciarAvisosCrediario, pararAvisosCrediario } from './modules/roupas/crediario.service.js';
+import { iniciarAgendadorDeRebaixa, pararAgendadorDeRebaixa } from './modules/mercado/promocoes-mercado.service.js';
 import { comandasRoutes } from './modules/comandas/comandas.routes.js';
 import { roupasRoutes } from './modules/roupas/roupas.routes.js';
 import { suporteRoutes } from './modules/suporte/suporte.routes.js';
@@ -207,7 +220,8 @@ app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: Fastif
 });
 
 // Disponibilidade (liveness): o processo responde. Usado pelo health check do Render.
-app.get('/health', async () => ({ status: 'ok', service: 'NEXUS OS' }));
+// `ambiente` só aparece na homologação, para o monitor e as pessoas saberem onde estão.
+app.get('/health', async () => ({ status: 'ok', service: 'NEXUS OS', ...(ehHomologacao() ? { ambiente: 'homologacao' } : {}) }));
 
 // Prontidão (readiness): o processo consegue falar com o banco. 503 quando não.
 // Não expõe host, versão nem mensagem de erro do banco — só o estado e a latência.
@@ -281,6 +295,12 @@ await app.register(importacaoRoutes);
 await app.register(assinaturaRoutes);
 await app.register(plataformaRoutes);
 await app.register(mercadoRoutes);
+await app.register(mercadoFase3Routes);
+await app.register(crediarioCondicionalRoutes);
+await app.register(alimentacaoRoutes);
+await app.register(gradeVendedoresRoutes);
+await app.register(deliveryRoutes);
+await app.register(fase8Routes); // Fase 8: painel do dono, RH (escala/banco/folha), modelo por ramo
 await app.register(comandasRoutes);
 await app.register(roupasRoutes);
 await app.register(suporteRoutes);
@@ -318,6 +338,8 @@ await app.register(lojaClubeRoutes);
 // NEXUS CLUB (Fase 7): promoções do clube (loja) e vitrine (cliente).
 await app.register(promocoesClubeRoutes);
 await app.register(fiscalRoutes);
+// Fase 2 · 2.4: histórico de baixas, recorrências, cartão × extrato, divergências.
+await app.register(financeiroAvancadoRoutes);
 // Radar Organizacional: uma única chamada (/radar/resumo) alimenta a tela.
 await app.register(radarRoutes, { prefix: "/radar" });
 
@@ -349,6 +371,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   void comoSistema('agendador:nexus-ai-monitor', () => iniciarMonitorNexusAI());
   // Regras SE/ENTÃO da aba Alertas a cada AUTOMACOES_INTERVALO_MIN (15). AUTOMACOES_AGENDADAS=false desliga.
   void comoSistema('agendador:automacoes', () => iniciarAgendadorDeAutomacoes());
+  // Contas recorrentes (aluguel, internet...) a cada 6 h. RECORRENCIAS_AGENDADAS=false desliga.
+  void comoSistema('agendador:recorrencias', () => iniciarAgendadorDeRecorrencias());
+  // Rebaixa automática de lotes perto de vencer (só em quem ligou o parâmetro). REBAIXA_VALIDADE_AGENDADA=false desliga.
+  void comoSistema('agendador:rebaixa-validade', () => iniciarAgendadorDeRebaixa(app.log));
+  // Lembretes de parcela do crediário pelo WhatsApp: só com CREDIARIO_AVISOS=1 (mensagem ao cliente final).
+  void comoSistema('agendador:avisos-crediario', () => iniciarAvisosCrediario(app.log));
+  iniciarPollingIfood(app.log); // Fase 7: só com IFOOD_POLLING=1
+  iniciarEnviosPainel(app.log); // Fase 8: só com PAINEL_ENVIO=1
 
   async function encerrarComCuidado(sinal: string) {
     app.log.info(`${sinal} recebido, encerrando NEXUS OS...`);
@@ -358,6 +388,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await pararAgendadorIntegracoes();
     pararMonitorNexusAI();
     pararAgendadorDeAutomacoes();
+    pararAgendadorDeRecorrencias();
+    pararAgendadorDeRebaixa();
+    pararAvisosCrediario();
+    pararPollingIfood();
+    pararEnviosPainel();
     await app.close();
     await prisma.$disconnect();
   }

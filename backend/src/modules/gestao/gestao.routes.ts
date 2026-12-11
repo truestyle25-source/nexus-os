@@ -5,6 +5,7 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { filtroMetas } from '../../lib/escopo-proprio.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
+import { registrarMovimento } from '../financeiro/financeiro-avancado.service.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { filialDoUsuario, GESTAO_FINANCEIRO } from '../../lib/escopo-filial.js';
 import { ehSoData, instanteDoDiaLocal } from '../../lib/periodo-relatorio.js';
@@ -263,6 +264,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const pagoEm = body.dataPagamento ? new Date(instanteDoDiaLocal(dia, fuso).getTime() + 12 * 3600_000) : new Date();
     const r = await prisma.financeiro.updateMany({ where: { id, empresaId, status: 'PENDENTE' }, data: { status: 'PAGO', pagoEm } });
     if (r.count === 0) throw new ErroDeNegocio('O lançamento mudou enquanto a baixa era feita. Atualize a tela.', 409);
+    await registrarMovimento(prisma, { empresaId, financeiroId: id, tipo: 'BAIXA', valor: Number(f.valor), origem: 'MANUAL', chave: `MANUAL:${id}:BAIXA:${Date.now()}`, usuarioId: req.user.id });
     const depois = await prisma.financeiro.findUnique({ where: { id } });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'EDITAR', entidade: 'Financeiro', entidadeId: id, valorAnterior: { status: f.status }, valorNovo: { status: 'PAGO', pagoEm: pagoEm.toISOString(), acao: 'BAIXA' }, origem: 'MANUAL', ip: req.ip, contexto: 'Baixa manual de título (P7)' });
     return resposta(depois);
@@ -280,6 +282,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     if (conciliado) throw new ErroDeNegocio('Lançamento conciliado com o extrato: desfaça a conciliação no Fluxo de Caixa antes.', 409);
     const r = await prisma.financeiro.updateMany({ where: { id, empresaId, status: 'PAGO' }, data: { status: 'PENDENTE', pagoEm: null } });
     if (r.count === 0) throw new ErroDeNegocio('O lançamento mudou enquanto o estorno era feito. Atualize a tela.', 409);
+    await registrarMovimento(prisma, { empresaId, financeiroId: id, tipo: 'ESTORNO', valor: Number(f.valor), origem: 'MANUAL', chave: `MANUAL:${id}:ESTORNO:${Date.now()}`, motivo: body.motivo, usuarioId: req.user.id });
     const depois = await prisma.financeiro.findUnique({ where: { id } });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'EDITAR', entidade: 'Financeiro', entidadeId: id, valorAnterior: { status: 'PAGO', pagoEm: f.pagoEm ? f.pagoEm.toISOString() : null }, valorNovo: { status: 'PENDENTE', acao: 'ESTORNO_BAIXA', motivo: body.motivo }, origem: 'MANUAL', ip: req.ip, contexto: 'Estorno de baixa (P7)' });
     return resposta(depois);

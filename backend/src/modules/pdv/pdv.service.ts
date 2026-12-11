@@ -48,12 +48,14 @@ export function resumoDoCaixa(caixa: { id: string; fundoTroco: unknown; saldo: u
   const estornosC = movimentacoes.filter(ehEstorno).reduce((s, m) => s + centavos(m.valor), 0);
   const sangriasC = movimentacoes.filter((m) => m.tipo === 'SANGRIA' && !ehEstorno(m)).reduce((s, m) => s + centavos(m.valor), 0);
   const suprimentosC = movimentacoes.filter((m) => m.tipo === 'SUPRIMENTO').reduce((s, m) => s + centavos(m.valor), 0);
+  // Fase 4: parcela do crediário recebida em dinheiro neste caixa (entra na gaveta).
+  const recebimentosC = movimentacoes.filter((m) => m.tipo === 'RECEBIMENTO').reduce((s, m) => s + centavos(m.valor), 0);
   const fundoTrocoC = centavos(caixa.fundoTroco);
-  const dinheiroEsperadoC = fundoTrocoC + suprimentosC + dinheiroVendasC - sangriasC - estornosC;
+  const dinheiroEsperadoC = fundoTrocoC + suprimentosC + recebimentosC + dinheiroVendasC - sangriasC - estornosC;
   const porForma = Object.fromEntries(Object.entries(porFormaC).map(([f, c]) => [f, reais(c)]));
   return {
     totalVendas: reais(totalVendasC), qtdVendas, porForma, dinheiroVendas: reais(dinheiroVendasC), fundoTroco: reais(fundoTrocoC),
-    sangrias: reais(sangriasC), suprimentos: reais(suprimentosC), estornos: reais(estornosC), dinheiroEsperado: reais(dinheiroEsperadoC),
+    sangrias: reais(sangriasC), suprimentos: reais(suprimentosC), recebimentosCrediario: reais(recebimentosC), estornos: reais(estornosC), dinheiroEsperado: reais(dinheiroEsperadoC),
     saldoRegistrado: Number(caixa.saldo), abertoEm: caixa.abertoEm,
   };
 }

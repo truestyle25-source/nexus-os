@@ -1,3 +1,4 @@
+import { ehHomologacao, pedeAmbienteDeProducao } from '../../../lib/ambiente.js';
 /**
  * Central de Integrações — persistência, estados e histórico.
  *
@@ -190,6 +191,9 @@ export async function salvar(empresaId: string, usuarioId: string, id: string, c
   const reg = await registro(empresaId, def.tipo);
   const { config, segredos, faltando } = montarEntrada(def, corpo, estadoSalvo(reg));
   if (faltando.length) throw new ErroDeNegocio(`Preencha: ${faltando.join(', ')}.`, 400);
+  if (ehHomologacao() && pedeAmbienteDeProducao(config)) {
+    throw new ErroDeNegocio('Este é o ambiente de homologação: conecte a integração em homologação/sandbox. Produção só no NEXUS oficial.', 422);
+  }
   const { resultado, duracaoMs } = await executarTeste(def, config, segredos);
   const trocouSegredo = def.campos.some((c) => c.secreto && typeof corpo[c.chave] === 'string' && (corpo[c.chave] as string).trim());
   const estado = estadoAposTeste(resultado, reg?.conectadoEm, { status: reg?.status, mesmaCredencial: Boolean(reg?.credenciais) && !trocouSegredo });

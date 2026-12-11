@@ -144,6 +144,88 @@ jobs:
           npm audit --omit=dev --json > audit.json || true
           node scripts/verificar-auditoria.cjs audit.json
 
+  e2e:
+    name: Testes de tela (venda, mesa, troca, nota e todas as telas)
+    # Plano nota 10, etapa 0.1: os fluxos de verdade rodam a cada PR, com o
+    # backend e o frontend juntos, num banco vazio. Falhou = PR não passa.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nexus_os_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexus_os_test
+      NODE_ENV: test
+      PORT: "3333"
+      FRONTEND_URLS: http://localhost:3000
+      SNAPSHOT_AUTO_ENABLED: "false"
+      ML_SYNC_AUTO: "false"
+      SHOPEE_SYNC_AUTO: "false"
+      # "Homologação da Focus" local (tests/e2e-ci/focus-homologacao-local.mjs). Só vale fora de produção.
+      FOCUS_NFE_URL_HOMOLOGACAO: http://localhost:3555
+      NEXT_PUBLIC_API_URL: http://localhost:3333
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Segredos de teste efêmeros
+        run: |
+          JWT=$(openssl rand -hex 32); echo "::add-mask::$JWT"; echo "JWT_SECRET=$JWT" >> "$GITHUB_ENV"
+          KEY=$(openssl rand -hex 32); echo "::add-mask::$KEY"; echo "CREDENTIALS_ENCRYPTION_KEY=$KEY" >> "$GITHUB_ENV"
+      - name: Backend (instalar, migrar, compilar e subir)
+        working-directory: backend
+        run: |
+          npm ci --no-audit --no-fund
+          npx prisma generate
+          npx prisma migrate deploy
+          npm run build
+          nohup node dist/server.js > ../backend.log 2>&1 &
+      - name: Frontend (instalar e compilar)
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Subir frontend e a homologação local da Focus
+        working-directory: frontend
+        run: |
+          nohup node tests/e2e-ci/focus-homologacao-local.mjs 3555 > ../focus.log 2>&1 &
+          nohup npx next start -p 3000 > ../frontend.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3333/health >/dev/null && curl -fsS -o /dev/null http://localhost:3000/login; then exit 0; fi
+            sleep 2
+          done
+          echo "backend ou frontend não subiu"; tail -50 ../backend.log; tail -50 ../frontend.log; exit 1
+      - name: Testes de tela
+        working-directory: frontend
+        run: npx playwright test -c playwright.ci.config.ts
+      - name: Guardar relatório e logs (quando falha)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testes-de-tela
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            backend.log
+            frontend.log
+            focus.log
+          retention-days: 7
+
   docker:
     name: Imagem Docker do backend (build igual ao Render)
     runs-on: ubuntu-latest

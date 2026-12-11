@@ -98,3 +98,24 @@ Varredura do **histórico completo** do Git (todas as refs), comparando o valor 
 
 Apagar o código atual **não** apaga a exposição do histórico. Para um repositório público, o que resolve é a
 **rotação**. Reescrever o histórico (`git filter-repo`) é destrutivo e não remove cópias já baixadas.
+
+## Sessão em cookie HttpOnly (11/12/2026, plano nota 10 etapa 1.3)
+
+Código pronto, **desligado** (`SESSAO_COOKIE=0`). Implementação em `backend/src/lib/sessao-cookie.ts`.
+
+- **Como funciona ligado:** o login (`/auth/login`, `/auth/login/dois-fatores`, `/auth/register-company`)
+  grava o JWT no cookie `nexus_sessao` com `HttpOnly`, `Secure` (produção), `SameSite=Lax`, `Path=/` e a mesma
+  validade do token (8 h ou o tempo de sessão configurado). O corpo da resposta passa a levar só o JWT **sem
+  assinatura** (serve para o PDV offline saber empresa e usuário; não vale como sessão).
+- **Revogação:** o logout grava o `jti` em `TokenRevogado`, encerra a sessão em Configurações › Segurança e
+  apaga o cookie. Sessão encerrada pelo gestor ou troca de senha continuam valendo como antes.
+- **Renovação:** não há renovação silenciosa; expirou, faz login de novo (mesmo comportamento de hoje).
+- **CSRF:** `SameSite=Lax` + CORS só para `FRONTEND_URLS` + toda requisição que muda dados com sessão pelo cookie
+  precisa do cabeçalho `x-nexus-app: 1` (o app sempre manda; um formulário de outro site não consegue).
+- **Compatibilidade:** quem manda `Authorization: Bearer <JWT completo>` (integrações, testes, app antigo em cache)
+  continua funcionando. A NEXUS CLUB usa token próprio e não muda.
+- **Por que desligado:** o app está em `app.nexusos.app.br` e a API em `onrender.com` (sites diferentes); o Safari/iPhone
+  recusa cookie de outro site. **Para ligar (dono):** domínio `api.nexusos.app.br` no Render (Settings › Custom Domain +
+  CNAME no Registro.br), `NEXT_PUBLIC_API_URL` na Vercel apontando para ele, e no Render `SESSAO_COOKIE=1` e
+  `SESSAO_COOKIE_DOMINIO=.nexusos.app.br`.
+- Testes: `backend/tests/sessao-cookie.test.ts` (cookie HttpOnly, marcador não entra, cookie entra, CSRF, logout revoga).

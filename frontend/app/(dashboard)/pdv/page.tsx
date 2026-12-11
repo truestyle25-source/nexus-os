@@ -273,19 +273,27 @@ export default function PDV() {
 
   // Etapa D — conta de mesa/comanda enviada pelo salão: os itens entram no carrinho.
   // D3 (SIM-C) — a taxa de serviço da conta é cobrada no caixa (o cliente pode recusar).
-  const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string; taxaServico: number; taxaPct: number; itemIds?: string[] } | null>(null);
+  const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string; taxaServico: number; taxaPct: number; itemIds?: string[]; acrescimos?: number; descontoHorario?: number; linhasAcrescimo?: Array<{ nome: string; valor: number }> } | null>(null);
   const [cobrarTaxaServico, setCobrarTaxaServico] = useState(true);
   useEffect(() => {
     if (!contextoPdv || !filialId) return;
-    let dados: { comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }>; totais?: { taxaServico?: number }; taxaServicoPct?: number; parcial?: boolean; itemIds?: string[] } | null = null;
+    let dados: { comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }>; totais?: { taxaServico?: number; acrescimos?: number; descontoHorario?: number }; acrescimos?: Array<{ nome: string; valor: number }>; taxaServicoPct?: number; parcial?: boolean; itemIds?: string[] } | null = null;
     try { dados = JSON.parse(sessionStorage.getItem('nexus_comanda_caixa') || 'null'); } catch { dados = null; }
     if (!dados?.comandaId || dados.filialId !== filialId) return;
     sessionStorage.removeItem('nexus_comanda_caixa');
     (async () => {
       let itens = carrinho;
       const faltando: string[] = [];
+      const doCatalogo = (produtoId: string) => db().catalogoProdutos.where('[empresaId+filialId]').equals([contextoPdv.empresaId, filialId]).filter((x) => x.id === produtoId).first();
+      // Caixa recém-aberto (ou aparelho novo): o catálogo local pode ainda não ter
+      // terminado de baixar quando a conta chega do salão. Sem isto os itens da mesa
+      // "não entravam" no carrinho (achado pelo teste de tela da mesa, 11/12/2026).
+      const algumFalta = (await Promise.all(dados.itens.map((l) => doCatalogo(l.produtoId)))).some((p) => !p);
+      if (algumFalta && estaOnline()) {
+        try { await atualizarCatalogoLocal(contextoPdv, filialId); } catch { /* segue com o que houver no catálogo local */ }
+      }
       for (const linha of dados!.itens) {
-        const p = await db().catalogoProdutos.where('[empresaId+filialId]').equals([contextoPdv.empresaId, filialId]).filter((x) => x.id === linha.produtoId).first();
+        const p = await doCatalogo(linha.produtoId);
         if (!p) { faltando.push(linha.produtoId); continue; }
         const base = itens.some((i) => i.produtoId === p.id) ? { itens, erro: null } : adicionarProduto(itens, p as any);
         if (base.erro) { faltando.push(p.nome); continue; }
@@ -293,9 +301,15 @@ export default function PDV() {
         if (!r.erro) itens = r.itens; else faltando.push(p.nome);
       }
       setCarrinho(itens);
-      setComandaNoCaixa({ comandaId: dados!.comandaId, identificacao: dados!.identificacao, taxaServico: Number(dados!.totais?.taxaServico ?? 0), taxaPct: Number(dados!.taxaServicoPct ?? 0), ...(dados!.parcial && dados!.itemIds?.length ? { itemIds: dados!.itemIds } : {}) });
+      setComandaNoCaixa({ comandaId: dados!.comandaId, identificacao: dados!.identificacao, taxaServico: Number(dados!.totais?.taxaServico ?? 0), taxaPct: Number(dados!.taxaServicoPct ?? 0), ...(dados!.parcial && dados!.itemIds?.length ? { itemIds: dados!.itemIds } : {}),
+        // Fase 7: couvert/consumação/entrega e happy hour vêm calculados pelo servidor.
+        acrescimos: Number(dados!.totais?.acrescimos ?? 0), descontoHorario: Number(dados!.totais?.descontoHorario ?? 0), linhasAcrescimo: dados!.acrescimos ?? [] });
       setCobrarTaxaServico(true);
-      setNotice(`${dados!.parcial ? 'Parte da conta' : 'Conta'} ${dados!.identificacao} no caixa.${faltando.length ? ` Atenção: ${faltando.length} item(ns) não entraram; confira.` : ''}`);
+      const extras = [
+        ...(dados!.acrescimos ?? []).map((a) => `${a.nome} R$ ${Number(a.valor).toFixed(2).replace('.', ',')}`),
+        ...(Number(dados!.totais?.descontoHorario ?? 0) > 0 ? [`happy hour -R$ ${Number(dados!.totais!.descontoHorario).toFixed(2).replace('.', ',')}`] : []),
+      ];
+      setNotice(`${dados!.parcial ? 'Parte da conta' : 'Conta'} ${dados!.identificacao} no caixa.${extras.length ? ` Inclui: ${extras.join('; ')}.` : ''}${faltando.length ? ` Atenção: ${faltando.length} item(ns) não entraram; confira.` : ''}`);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contextoPdv, filialId]);
@@ -304,7 +318,7 @@ export default function PDV() {
   const beneficioMembro = useMemo(() => beneficioDoMembro(carrinhoTela, regraMembro), [carrinhoTela, regraMembro]);
   const { descontoAplicado: descontoNum, total: totalItens, descontoInvalido } = totalComDesconto(carrinhoTela, Number(descontoGeral) || 0, beneficioMembro);
   const taxaServicoCobrada = comandaNoCaixa && cobrarTaxaServico ? comandaNoCaixa.taxaServico : 0;
-  const total = Math.round((totalItens + taxaServicoCobrada) * 100) / 100;
+  const total = Math.round((totalItens + taxaServicoCobrada + (comandaNoCaixa?.acrescimos ?? 0) - (comandaNoCaixa?.descontoHorario ?? 0)) * 100) / 100;
   // Carrinho esvaziado: a conta da mesa deixa de valer para a próxima venda.
   useEffect(() => { if (comandaNoCaixa && carrinho.length === 0) setComandaNoCaixa(null); }, [carrinho.length, comandaNoCaixa]);
   const subtotal = useMemo(() => subtotalDoCarrinho(carrinhoTela) - beneficioMembro, [carrinhoTela, beneficioMembro]);
@@ -1141,6 +1155,8 @@ export default function PDV() {
       }
       const itensCupom = carrinhoTela.map((i) => ({ nome: i.nome, quantidade: i.quantidade, total: brutoDaLinha(i) - i.desconto }));
       if (taxaServicoCobrada > 0) itensCupom.push({ nome: 'Taxa de serviço', quantidade: 1, total: taxaServicoCobrada });
+      for (const a of comandaNoCaixa?.linhasAcrescimo ?? []) itensCupom.push({ nome: a.nome, quantidade: 1, total: Number(a.valor) });
+      if ((comandaNoCaixa?.descontoHorario ?? 0) > 0) itensCupom.push({ nome: 'Desconto happy hour', quantidade: 1, total: -Number(comandaNoCaixa!.descontoHorario) });
       setCupom({
         id: data.venda.id, criadoEm: data.venda.createdAt ?? new Date().toISOString(),
         filialNome: filiais.find((f) => f.id === filialId)?.nome ?? '',
@@ -1792,11 +1808,11 @@ export default function PDV() {
               {Number(resumo.estornos) > 0 && (
                 <span title="Gerado automaticamente ao cancelar vendas pagas em dinheiro — não foi retirada manual.">Estornos: <strong>{brl(resumo.estornos)}</strong></span>
               )}
-              <span style={{ gridColumn: '1 / -1' }}>Vendas em dinheiro: <strong>{brl(resumo.dinheiroVendas)}</strong>{Number(resumo.qtdVendas) > 0 ? ` · ${resumo.qtdVendas} venda${resumo.qtdVendas !== 1 ? 's' : ''} finalizada${resumo.qtdVendas !== 1 ? 's' : ''}` : ''}</span>
+              <span style={{ gridColumn: '1 / -1' }}>Vendas em dinheiro: <strong>{resumo.fechamentoCego ? 'oculto (fechamento cego)' : brl(resumo.dinheiroVendas)}</strong>{Number(resumo.qtdVendas) > 0 ? ` · ${resumo.qtdVendas} venda${resumo.qtdVendas !== 1 ? 's' : ''} finalizada${resumo.qtdVendas !== 1 ? 's' : ''}` : ''}</span>
               <span style={{ gridColumn: '1 / -1' }}>Ticket médio: <strong>{brl(Number(resumo.qtdVendas) > 0 ? Number(resumo.totalVendas) / Number(resumo.qtdVendas) : 0)}</strong></span>
               <span style={{ gridColumn: '1 / -1' }}>
-                Esperado em gaveta: <strong>{brl(resumo.dinheiroEsperado)}</strong>
-                {Number(resumo.saldoRegistrado) !== Number(resumo.dinheiroEsperado) && <span style={{ opacity: 0.7 }}> · registrado: {brl(resumo.saldoRegistrado)}</span>}
+                Esperado em gaveta: <strong>{resumo.fechamentoCego ? 'oculto (fechamento cego)' : brl(resumo.dinheiroEsperado)}</strong>
+                {!resumo.fechamentoCego && Number(resumo.saldoRegistrado) !== Number(resumo.dinheiroEsperado) && <span style={{ opacity: 0.7 }}> · registrado: {brl(resumo.saldoRegistrado)}</span>}
               </span>
             </div>
           ) : <p className="empty-state">Sem resumo do turno.</p>}
@@ -1839,7 +1855,7 @@ export default function PDV() {
           <label style={estiloLabel}>Valor (R$)
             <input type="number" min="0.01" step="0.01" value={valorMov} onChange={(e) => setValorMov(e.target.value)} autoFocus />
           </label>
-          {resumo && tipoMov === 'SANGRIA' && <p style={{ fontSize: 12.5, opacity: 0.8, margin: '0 0 10px' }}>Dinheiro em gaveta: <strong>{brl(Number(resumo.saldoRegistrado ?? resumo.dinheiroEsperado))}</strong></p>}
+          {resumo && !resumo.fechamentoCego && tipoMov === 'SANGRIA' && <p style={{ fontSize: 12.5, opacity: 0.8, margin: '0 0 10px' }}>Dinheiro em gaveta: <strong>{brl(Number(resumo.saldoRegistrado ?? resumo.dinheiroEsperado))}</strong></p>}
           {tipoMov === 'SANGRIA' && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
               {['Excesso de dinheiro', 'Depósito bancário', 'Pagamento a fornecedor', 'Outro'].map((m) => (
@@ -1856,7 +1872,7 @@ export default function PDV() {
       )}
       {mostrarFechar && (
         <Modal titulo="Fechar caixa" onFechar={() => setMostrarFechar(false)}>
-          {resumo && <p style={{ fontSize: 12.5, opacity: 0.8, marginBottom: 12 }}>Dinheiro esperado em gaveta: <strong>{brl(resumo.dinheiroEsperado)}</strong></p>}
+          {resumo && !resumo.fechamentoCego && <p style={{ fontSize: 12.5, opacity: 0.8, marginBottom: 12 }}>Dinheiro esperado em gaveta: <strong>{brl(resumo.dinheiroEsperado)}</strong></p>}
           <label style={estiloLabel}>Valor contado na gaveta (R$) — obrigatório
             <input type="number" min="0" step="0.01" required value={valorContado} onChange={(e) => setValorContado(e.target.value)} autoFocus />
           </label>

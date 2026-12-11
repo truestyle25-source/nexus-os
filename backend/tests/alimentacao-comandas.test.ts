@@ -27,7 +27,7 @@ test('escolhas do preparo: obrigatória, máximo e preço do adicional', () => {
   assert.throws(() => validarEscolhas(grupos, [{ grupo: 'Ponto', nome: 'Cru' }], precos), /não existe/);
   const r = validarEscolhas(grupos, [{ grupo: 'Ponto', nome: 'Ao ponto' }, { grupo: 'Adicionais', nome: 'Bacon' }], precos);
   assert.deepEqual(r.map((e) => [e.nome, e.preco]), [['Ao ponto', 0], ['Bacon', 4]]);
-  assert.deepEqual(totaisDaConta([{ quantidade: 2, precoUnit: 30, canceladoEm: null }, { quantidade: 1, precoUnit: 10, canceladoEm: new Date() }], 10, 2), { subtotal: 60, taxaServico: 6, total: 66, porPessoa: 33, pago: 0, subtotalRestante: 60, taxaRestante: 6, restante: 66 });
+  assert.deepEqual(totaisDaConta([{ quantidade: 2, precoUnit: 30, canceladoEm: null }, { quantidade: 1, precoUnit: 10, canceladoEm: new Date() }], 10, 2), { subtotal: 60, taxaServico: 6, total: 66, porPessoa: 33, pago: 0, subtotalRestante: 60, taxaRestante: 6, restante: 66, acrescimos: 0, descontoHorario: 0 });
 });
 
 test('comanda: lançar, cozinha, transferir, fechar para o caixa e concluir', async () => {
@@ -83,7 +83,7 @@ test('comanda: lançar, cozinha, transferir, fechar para o caixa e concluir', as
     assert.equal((await inj('POST', `/comandas/${m5.b.id}/transferir`, { paraId: m7.b.id, itemIds: [r1.b.id] })).b.transferidos, 1);
 
     const conta = await inj('GET', `/comandas/${m5.b.id}`);
-    assert.deepEqual(conta.b.totais, { subtotal: 58, taxaServico: 5.8, total: 63.8, porPessoa: 31.9, pago: 0, subtotalRestante: 58, taxaRestante: 5.8, restante: 63.8 });
+    assert.deepEqual(conta.b.totais, { subtotal: 58, taxaServico: 5.8, total: 63.8, porPessoa: 31.9, pago: 0, subtotalRestante: 58, taxaRestante: 5.8, restante: 63.8, acrescimos: 0, descontoHorario: 0 });
 
     // Fechar: o caixa recebe 2 lanches + 2 bacons como linhas.
     const fechar = await inj('POST', `/comandas/${m5.b.id}/fechar`);

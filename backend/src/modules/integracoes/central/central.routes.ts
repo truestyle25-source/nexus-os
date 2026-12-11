@@ -277,7 +277,7 @@ export async function cobrancasWebhookRoutes(app: FastifyInstance): Promise<void
     }
     const evento = String(req.body?.event ?? '');
     const idPagamento = String(req.body?.payment?.id ?? '');
-    if (['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED_IN_CASH'].includes(evento) && idPagamento) {
+    if (['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED_IN_CASH', 'PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE', 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL'].includes(evento) && idPagamento) {
       await conferirPagamento(cred.empresaId, 'asaas', idPagamento);
     }
     return reply.code(200).send({ ok: true });

@@ -1,4 +1,5 @@
 ﻿import fp from 'fastify-plugin'
+import { CABECALHO_APP, COOKIE_SESSAO, aplicarSessaoNaResposta, opcoesDoCookie, pareceCsrf, sessaoCookieLigada, tokenDaRequisicao } from '../lib/sessao-cookie.js'
 import { prisma } from '../lib/prisma.js'
 import { abrirContextoRequisicao, comoSistema, definirTenantDaRequisicao, guardarPermissoesDaRequisicao, permissoesDaRequisicao } from '../lib/tenant-context.js'
 import { acessoDaEmpresa, bloqueioLigado, planoDaEmpresa } from '../modules/assinatura/acesso.service.js'
@@ -113,7 +114,28 @@ export const registerAuthentication = fp(async (app: any) => {
     abrirContextoRequisicao(done)
   })
 
+  // Sessão em cookie HttpOnly (lib/sessao-cookie.ts): só com SESSAO_COOKIE=1.
+  if (sessaoCookieLigada()) {
+    app.addHook('onSend', async (request: any, reply: any, payload: unknown) => {
+      if (typeof payload !== 'string') return payload
+      return aplicarSessaoNaResposta(request.url, reply.statusCode, payload, (valor, maxAge) => {
+        reply.setCookie(COOKIE_SESSAO, valor, opcoesDoCookie(maxAge))
+      })
+    })
+  }
+
   app.decorate('authenticate', async function (request: any, reply: any) {
+    // Com a sessão no cookie, o navegador manda o cookie e o cabeçalho leva só o
+    // marcador sem assinatura: o token de verdade vem do cookie.
+    const escolhido = sessaoCookieLigada()
+      ? tokenDaRequisicao(request.headers.authorization, request.cookies?.[COOKIE_SESSAO])
+      : null
+    if (escolhido?.origem === 'cookie') {
+      if (pareceCsrf(request.method, 'cookie', request.headers[CABECALHO_APP])) {
+        return reply.status(403).send({ message: 'Requisição recusada: abra o NEXUS pelo endereço oficial.' })
+      }
+      request.headers.authorization = `Bearer ${escolhido.token}`
+    }
     try {
       await request.jwtVerify()
     } catch (err) {

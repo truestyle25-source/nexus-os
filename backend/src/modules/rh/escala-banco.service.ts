@@ -1,0 +1,286 @@
+/**
+ * Fase 8 (RH) — jornadas, escala, banco de horas e exportação para a folha do contador.
+ *
+ * Tudo sai do Ponto que já existe (as batidas não mudam aqui) e da escala do dia:
+ *  - escala: gerada da jornada (semanal ou 12x36) e ajustável à mão (a manual não é sobrescrita);
+ *  - banco de horas: por dia, trabalhado − previsto, com a tolerância da jornada (CLT art. 58 §1º);
+ *    apurar de novo o mesmo mês refaz só a apuração; com a folha do mês FECHADA não apura;
+ *  - exportação: CSV por pessoa com dias, faltas, atrasos, extras 50%/100%, noturnas e saldo do banco.
+ * Números, nunca julgamento (mesma regra da Gestão de Tempo).
+ */
+import { prisma } from '../../lib/prisma.js';
+import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
+import { registrarAuditoria } from '../auditoria/auditoria.service.js';
+import { minutosNoFuso, minutosTrabalhados } from '../radar/radar.regras.js';
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DIA_MS = 86_400_000;
+const min = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+export const hhmm = (m: number) => `${m < 0 ? '-' : ''}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}:${String(Math.abs(m) % 60).padStart(2, '0')}`;
+
+export interface DiaJornada { dia: number; entrada: string; saida: string; intervaloMin: number }
+export interface JornadaEntrada { nome: string; tipo: 'SEMANAL' | 'DOZE_TRINTA_SEIS'; dias: DiaJornada[]; entrada?: string | null; saida?: string | null; intervaloMin?: number; toleranciaMin?: number; ativo?: boolean }
+export interface Previsto { entrada: string | null; saida: string | null; intervaloMin: number; folga: boolean }
+
+/** Minutos previstos de um dia (aceita virar a meia-noite, ex.: 19:00–07:00). */
+export function minutosPrevistos(p: Previsto): number {
+  if (p.folga || !p.entrada || !p.saida) return 0;
+  let d = min(p.saida) - min(p.entrada);
+  if (d <= 0) d += 24 * 60;
+  return Math.max(0, d - p.intervaloMin);
+}
+
+export function validarJornada(j: JornadaEntrada) {
+  if (j.tipo === 'SEMANAL') {
+    if (!j.dias.length) throw new ErroDeNegocio('Informe ao menos um dia de trabalho.', 422);
+    const vistos = new Set<number>();
+    let semana = 0;
+    for (const d of j.dias) {
+      if (!Number.isInteger(d.dia) || d.dia < 0 || d.dia > 6 || vistos.has(d.dia)) throw new ErroDeNegocio('Dias da semana de 0 (domingo) a 6, sem repetir.', 422);
+      if (!HHMM.test(d.entrada) || !HHMM.test(d.saida) || d.entrada === d.saida) throw new ErroDeNegocio('Horários em HH:MM.', 422);
+      vistos.add(d.dia);
+      const m = minutosPrevistos({ entrada: d.entrada, saida: d.saida, intervaloMin: d.intervaloMin, folga: false });
+      if (m > 10 * 60) throw new ErroDeNegocio('Jornada acima de 10 horas por dia (CLT art. 59).', 422);
+      if (m > 6 * 60 && d.intervaloMin < 60) throw new ErroDeNegocio('Mais de 6 horas no dia exige intervalo de ao menos 1 hora (CLT art. 71).', 422);
+      semana += m;
+    }
+    if (semana > 44 * 60) throw new ErroDeNegocio('Jornada acima de 44 horas por semana (Constituição, art. 7º, XIII).', 422);
+  } else {
+    if (!j.entrada || !j.saida || !HHMM.test(j.entrada) || !HHMM.test(j.saida)) throw new ErroDeNegocio('Informe entrada e saída do plantão (HH:MM).', 422);
+    const m = minutosPrevistos({ entrada: j.entrada, saida: j.saida, intervaloMin: j.intervaloMin ?? 60, folga: false });
+    if (m > 12 * 60) throw new ErroDeNegocio('Plantão 12x36 com mais de 12 horas.', 422);
+  }
+  if ((j.toleranciaMin ?? 10) < 0 || (j.toleranciaMin ?? 10) > 10) throw new ErroDeNegocio('Tolerância de 0 a 10 minutos por dia (CLT art. 58 §1º).', 422);
+}
+
+/** Previsto de uma data pela jornada. 12x36: dia sim, dia não a partir de `inicio12x36`. */
+export function previstoDaJornada(j: { tipo: string; dias: DiaJornada[]; entrada: string | null; saida: string | null; intervaloMin: number }, data: string, inicio12x36?: string): Previsto {
+  if (j.tipo === 'DOZE_TRINTA_SEIS') {
+    const base = Date.parse(`${inicio12x36 ?? data}T12:00:00Z`);
+    const n = Math.round((Date.parse(`${data}T12:00:00Z`) - base) / DIA_MS);
+    return n % 2 === 0 ? { entrada: j.entrada, saida: j.saida, intervaloMin: j.intervaloMin, folga: false } : { entrada: null, saida: null, intervaloMin: 0, folga: true };
+  }
+  const dia = new Date(`${data}T12:00:00Z`).getUTCDay();
+  const d = j.dias.find((x) => x.dia === dia);
+  return d ? { entrada: d.entrada, saida: d.saida, intervaloMin: d.intervaloMin, folga: false } : { entrada: null, saida: null, intervaloMin: 0, folga: true };
+}
+
+export function diasEntre(de: string, ate: string): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(`${de}T12:00:00Z`); t <= Date.parse(`${ate}T12:00:00Z`); t += DIA_MS) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+export async function salvarJornada(empresaId: string, usuarioId: string, j: JornadaEntrada, id?: string) {
+  validarJornada(j);
+  const dados = { nome: j.nome.trim().slice(0, 60), tipo: j.tipo, dias: (j.tipo === 'SEMANAL' ? j.dias : []) as any, entrada: j.entrada ?? null, saida: j.saida ?? null, intervaloMin: j.intervaloMin ?? 60, toleranciaMin: j.toleranciaMin ?? 10, ativo: j.ativo ?? true };
+  let r;
+  if (id) {
+    if (!(await prisma.jornadaTrabalho.count({ where: { id, empresaId } }))) throw NaoEncontrado('Jornada não encontrada.');
+    r = await prisma.jornadaTrabalho.update({ where: { id }, data: dados });
+  } else r = await prisma.jornadaTrabalho.create({ data: { empresaId, ...dados } });
+  await registrarAuditoria({ usuarioId, empresaId, acao: id ? 'EDITAR' : 'CRIAR', entidade: 'JornadaTrabalho', entidadeId: r.id, valorNovo: dados, origem: 'MANUAL' });
+  return r;
+}
+
+export const listarJornadas = (empresaId: string) => prisma.jornadaTrabalho.findMany({ where: { empresaId }, orderBy: [{ ativo: 'desc' }, { nome: 'asc' }] });
+
+export async function atribuirJornada(empresaId: string, usuarioId: string, jornadaId: string | null, funcionarioIds: string[]) {
+  if (jornadaId && !(await prisma.jornadaTrabalho.count({ where: { id: jornadaId, empresaId } }))) throw NaoEncontrado('Jornada não encontrada.');
+  const r = await prisma.funcionario.updateMany({ where: { empresaId, id: { in: funcionarioIds } }, data: { jornadaTrabalhoId: jornadaId } });
+  if (r.count !== new Set(funcionarioIds).size) throw NaoEncontrado('Funcionário não encontrado.');
+  await registrarAuditoria({ usuarioId, empresaId, acao: 'EDITAR', entidade: 'Funcionario', entidadeId: jornadaId ?? 'sem-jornada', valorNovo: { jornadaId, funcionarios: funcionarioIds.length }, origem: 'MANUAL', contexto: 'Jornada de trabalho' });
+  return { atualizados: r.count };
+}
+
+/** Gera a escala do período pela jornada de cada pessoa; dias ajustados à mão ficam como estão. */
+export async function gerarEscala(p: { empresaId: string; usuarioId: string; de: string; ate: string; funcionarioIds?: string[]; inicio12x36?: string }) {
+  const dias = diasEntre(p.de, p.ate);
+  if (!dias.length || dias.length > 62) throw new ErroDeNegocio('Período de 1 a 62 dias.', 422);
+  const fs = await prisma.funcionario.findMany({ where: { empresaId: p.empresaId, status: 'ATIVO', jornadaTrabalhoId: { not: null }, ...(p.funcionarioIds?.length ? { id: { in: p.funcionarioIds } } : {}) }, select: { id: true, jornadaTrabalhoId: true } });
+  const jornadas = new Map((await prisma.jornadaTrabalho.findMany({ where: { empresaId: p.empresaId, id: { in: fs.map((f) => f.jornadaTrabalhoId!) } } })).map((j) => [j.id, j]));
+  let gravados = 0; let mantidos = 0;
+  for (const f of fs) {
+    const j = jornadas.get(f.jornadaTrabalhoId!)!;
+    const manuais = new Set((await prisma.escalaDia.findMany({ where: { empresaId: p.empresaId, funcionarioId: f.id, data: { gte: p.de, lte: p.ate }, origem: 'MANUAL' }, select: { data: true } })).map((x) => x.data));
+    for (const data of dias) {
+      if (manuais.has(data)) { mantidos++; continue; }
+      const pr = previstoDaJornada({ tipo: j.tipo, dias: j.dias as any, entrada: j.entrada, saida: j.saida, intervaloMin: j.intervaloMin }, data, p.inicio12x36);
+      await prisma.escalaDia.upsert({ where: { funcionarioId_data: { funcionarioId: f.id, data } }, create: { empresaId: p.empresaId, funcionarioId: f.id, data, ...pr, origem: 'GERADA' }, update: { ...pr, origem: 'GERADA' } });
+      gravados++;
+    }
+  }
+  await registrarAuditoria({ usuarioId: p.usuarioId, empresaId: p.empresaId, acao: 'CRIAR', entidade: 'EscalaDia', entidadeId: `${p.de}..${p.ate}`, valorNovo: { pessoas: fs.length, gravados, mantidos }, origem: 'MANUAL' });
+  return { pessoas: fs.length, dias: gravados, ajustesMantidos: mantidos };
+}
+
+export async function ajustarDia(p: { empresaId: string; usuarioId: string; funcionarioId: string; data: string } & Previsto) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.data)) throw new ErroDeNegocio('Data em AAAA-MM-DD.', 422);
+  if (!p.folga && (!p.entrada || !p.saida || !HHMM.test(p.entrada) || !HHMM.test(p.saida))) throw new ErroDeNegocio('Horários em HH:MM.', 422);
+  if (!(await prisma.funcionario.count({ where: { id: p.funcionarioId, empresaId: p.empresaId } }))) throw NaoEncontrado('Funcionário não encontrado.');
+  const dados = { entrada: p.folga ? null : p.entrada, saida: p.folga ? null : p.saida, intervaloMin: p.folga ? 0 : p.intervaloMin, folga: p.folga, origem: 'MANUAL' };
+  const r = await prisma.escalaDia.upsert({ where: { funcionarioId_data: { funcionarioId: p.funcionarioId, data: p.data } }, create: { empresaId: p.empresaId, funcionarioId: p.funcionarioId, data: p.data, ...dados }, update: dados });
+  await registrarAuditoria({ usuarioId: p.usuarioId, empresaId: p.empresaId, acao: 'EDITAR', entidade: 'EscalaDia', entidadeId: r.id, valorNovo: dados, origem: 'MANUAL' });
+  return r;
+}
+
+export const escalaDoPeriodo = (empresaId: string, de: string, ate: string, funcionarioId?: string) =>
+  prisma.escalaDia.findMany({ where: { empresaId, data: { gte: de, lte: ate }, ...(funcionarioId ? { funcionarioId } : {}) }, orderBy: [{ funcionarioId: 'asc' }, { data: 'asc' }] });
+
+// ---------------------------------------------------------------------------
+// Banco de horas
+// ---------------------------------------------------------------------------
+
+/** Saldo do dia: dentro da tolerância conta zero; falta conta o previsto inteiro. */
+export function saldoDoDia(trabalhado: number, previsto: number, toleranciaMin: number, falta: boolean): number {
+  if (falta) return -previsto;
+  const d = trabalhado - previsto;
+  return Math.abs(d) <= toleranciaMin ? 0 : d;
+}
+
+function mesDe(periodo: string) {
+  if (!/^\d{4}-\d{2}$/.test(periodo)) throw new ErroDeNegocio('Competência em AAAA-MM.', 422);
+  const [a, m] = periodo.split('-').map(Number);
+  const fim = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return { de: `${periodo}-01`, ate: `${periodo}-${String(fim).padStart(2, '0')}` };
+}
+
+/** Apura o mês (idempotente: refaz só a APURACAO do mês). Hoje e depois não entram. */
+export async function apurarBancoHoras(p: { empresaId: string; usuarioId: string; periodo: string; funcionarioIds?: string[]; hoje?: Date }) {
+  const { de, ate } = mesDe(p.periodo);
+  const folha = await prisma.folha.findFirst({ where: { empresaId: p.empresaId, competencia: p.periodo, status: 'FECHADA' }, select: { id: true } });
+  if (folha) throw Conflito('A folha deste mês já está fechada: o banco de horas do mês não muda mais.');
+  const limite = (p.hoje ?? new Date()).toISOString().slice(0, 10);
+  const fs = await prisma.funcionario.findMany({ where: { empresaId: p.empresaId, ...(p.funcionarioIds?.length ? { id: { in: p.funcionarioIds } } : {}) }, select: { id: true, jornadaTrabalhoId: true } });
+  const tol = new Map((await prisma.jornadaTrabalho.findMany({ where: { empresaId: p.empresaId }, select: { id: true, toleranciaMin: true } })).map((j) => [j.id, j.toleranciaMin]));
+  const ids = fs.map((f) => f.id);
+  const [escalas, pontos] = await Promise.all([
+    prisma.escalaDia.findMany({ where: { empresaId: p.empresaId, funcionarioId: { in: ids }, data: { gte: de, lte: ate } } }),
+    prisma.ponto.findMany({ where: { empresaId: p.empresaId, funcionarioId: { in: ids }, data: { gte: new Date(`${de}T00:00:00Z`), lte: new Date(`${ate}T00:00:00Z`) } } }),
+  ]);
+  const esc = new Map(escalas.map((e) => [`${e.funcionarioId}|${e.data}`, e]));
+  const pts = new Map(pontos.map((x) => [`${x.funcionarioId}|${x.data.toISOString().slice(0, 10)}`, x]));
+  const lancs: Array<{ empresaId: string; funcionarioId: string; data: string; minutos: number; tipo: string; periodo: string; usuarioId: string }> = [];
+  const resumo = new Map<string, number>();
+  for (const f of fs) {
+    const t = f.jornadaTrabalhoId ? tol.get(f.jornadaTrabalhoId) ?? 10 : 10;
+    for (const data of diasEntre(de, ate)) {
+      if (data >= limite) break;
+      const e = esc.get(`${f.id}|${data}`); const pt = pts.get(`${f.id}|${data}`);
+      if (!e && !pt) continue;
+      const previsto = e ? minutosPrevistos({ entrada: e.entrada, saida: e.saida, intervaloMin: e.intervaloMin, folga: e.folga }) : 0;
+      const trabalhado = pt ? minutosTrabalhados(pt.entrada, pt.saida, pt.saidaIntervalo, pt.retornoIntervalo) : 0;
+      const falta = Boolean(pt?.falta) || (!pt && previsto > 0);
+      const s = saldoDoDia(trabalhado, previsto, t, falta);
+      if (!s) continue;
+      lancs.push({ empresaId: p.empresaId, funcionarioId: f.id, data, minutos: s, tipo: 'APURACAO', periodo: p.periodo, usuarioId: p.usuarioId });
+      resumo.set(f.id, (resumo.get(f.id) ?? 0) + s);
+    }
+  }
+  await prisma.$transaction([
+    prisma.bancoHorasLancamento.deleteMany({ where: { empresaId: p.empresaId, periodo: p.periodo, tipo: 'APURACAO', funcionarioId: { in: ids } } }),
+    prisma.bancoHorasLancamento.createMany({ data: lancs }),
+  ]);
+  await registrarAuditoria({ usuarioId: p.usuarioId, empresaId: p.empresaId, acao: 'EDITAR', entidade: 'BancoHorasLancamento', entidadeId: p.periodo, valorNovo: { pessoas: fs.length, dias: lancs.length }, origem: 'MANUAL', contexto: 'Apuração do banco de horas' });
+  return { periodo: p.periodo, dias: lancs.length, porPessoa: [...resumo.entries()].map(([funcionarioId, minutos]) => ({ funcionarioId, minutos, horas: hhmm(minutos) })) };
+}
+
+export async function lancarBanco(p: { empresaId: string; usuarioId: string; funcionarioId: string; data: string; minutos: number; tipo: 'COMPENSACAO' | 'PAGAMENTO' | 'AJUSTE'; observacao: string }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.data)) throw new ErroDeNegocio('Data em AAAA-MM-DD.', 422);
+  if (!p.minutos || Math.abs(p.minutos) > 24 * 60 * 31) throw new ErroDeNegocio('Minutos inválidos.', 422);
+  if ((p.tipo === 'COMPENSACAO' || p.tipo === 'PAGAMENTO') && p.minutos > 0) throw new ErroDeNegocio('Compensação e pagamento tiram horas do banco (minutos negativos).', 422);
+  if (!(await prisma.funcionario.count({ where: { id: p.funcionarioId, empresaId: p.empresaId } }))) throw NaoEncontrado('Funcionário não encontrado.');
+  const r = await prisma.bancoHorasLancamento.create({ data: { empresaId: p.empresaId, funcionarioId: p.funcionarioId, data: p.data, minutos: p.minutos, tipo: p.tipo, periodo: p.data.slice(0, 7), observacao: p.observacao.slice(0, 200), usuarioId: p.usuarioId } });
+  await registrarAuditoria({ usuarioId: p.usuarioId, empresaId: p.empresaId, acao: 'CRIAR', entidade: 'BancoHorasLancamento', entidadeId: r.id, valorNovo: { tipo: p.tipo, minutos: p.minutos, funcionarioId: p.funcionarioId }, origem: 'MANUAL', contexto: p.observacao });
+  return r;
+}
+
+/**
+ * Saldo por pessoa. "A vencer": horas positivas apuradas há `validadeMeses` − 1 meses ou mais que o
+ * saldo ainda cobre (acordo individual: compensar em até 6 meses, CLT art. 59 §5º; depois, pagar como extra).
+ */
+export async function saldosBanco(empresaId: string, validadeMeses = 6, hoje = new Date()) {
+  const ls = await prisma.bancoHorasLancamento.findMany({ where: { empresaId }, select: { funcionarioId: true, minutos: true, tipo: true, periodo: true } });
+  const nomes = new Map((await prisma.funcionario.findMany({ where: { empresaId, id: { in: [...new Set(ls.map((l) => l.funcionarioId))] } }, select: { id: true, nome: true } })).map((f) => [f.id, f.nome]));
+  const corte = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - (validadeMeses - 1), 1)).toISOString().slice(0, 7);
+  const por = new Map<string, { saldo: number; antigos: number }>();
+  for (const l of ls) {
+    const a = por.get(l.funcionarioId) ?? { saldo: 0, antigos: 0 };
+    a.saldo += l.minutos;
+    if (l.tipo === 'APURACAO' && l.minutos > 0 && (l.periodo ?? '9999') <= corte) a.antigos += l.minutos;
+    por.set(l.funcionarioId, a);
+  }
+  return [...por.entries()].map(([id, a]) => ({ funcionarioId: id, nome: nomes.get(id) ?? '—', saldoMin: a.saldo, saldo: hhmm(a.saldo), aVencerMin: Math.max(0, Math.min(a.saldo, a.antigos)) }))
+    .sort((x, y) => y.saldoMin - x.saldoMin);
+}
+
+// ---------------------------------------------------------------------------
+// Exportação para a folha
+// ---------------------------------------------------------------------------
+
+/** Minutos noturnos (22:00–05:00) entre duas batidas, no fuso da empresa (minuto a minuto, sem hora reduzida). */
+export function minutosNoturnos(entrada: Date | null, saida: Date | null, fuso: string): number {
+  if (!entrada || !saida || saida <= entrada) return 0;
+  let n = 0;
+  for (let t = entrada.getTime(); t < saida.getTime(); t += 60_000) {
+    const m = minutosNoFuso(new Date(t), fuso);
+    if (m >= 22 * 60 || m < 5 * 60) n++;
+  }
+  return n;
+}
+
+export interface LinhaFolha { funcionarioId: string; nome: string; cpf: string | null; matricula: string | null; diasTrabalhados: number; faltas: number; atrasoMin: number; extra50Min: number; extra100Min: number; noturnoMin: number; bancoSaldoMin: number }
+
+export async function exportacaoFolha(empresaId: string, periodo: string, hoje = new Date()): Promise<LinhaFolha[]> {
+  const { de, ate } = mesDe(periodo);
+  const emp = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { fusoHorario: true } });
+  const fuso = emp?.fusoHorario ?? 'America/Sao_Paulo';
+  const fs = await prisma.funcionario.findMany({ where: { empresaId }, select: { id: true, nome: true, cpf: true, matricula: true, jornadaTrabalhoId: true, status: true }, orderBy: { nome: 'asc' } });
+  const tol = new Map((await prisma.jornadaTrabalho.findMany({ where: { empresaId }, select: { id: true, toleranciaMin: true } })).map((j) => [j.id, j.toleranciaMin]));
+  const [escalas, pontos, saldos] = await Promise.all([
+    prisma.escalaDia.findMany({ where: { empresaId, data: { gte: de, lte: ate } } }),
+    prisma.ponto.findMany({ where: { empresaId, data: { gte: new Date(`${de}T00:00:00Z`), lte: new Date(`${ate}T00:00:00Z`) } } }),
+    saldosBanco(empresaId, 6, hoje),
+  ]);
+  const esc = new Map(escalas.map((e) => [`${e.funcionarioId}|${e.data}`, e]));
+  const saldo = new Map(saldos.map((s) => [s.funcionarioId, s.saldoMin]));
+  const out: LinhaFolha[] = [];
+  for (const f of fs) {
+    const meus = pontos.filter((p) => p.funcionarioId === f.id);
+    if (!meus.length && f.status !== 'ATIVO') continue;
+    const t = f.jornadaTrabalhoId ? tol.get(f.jornadaTrabalhoId) ?? 10 : 10;
+    const l: LinhaFolha = { funcionarioId: f.id, nome: f.nome, cpf: f.cpf, matricula: f.matricula, diasTrabalhados: 0, faltas: 0, atrasoMin: 0, extra50Min: 0, extra100Min: 0, noturnoMin: 0, bancoSaldoMin: saldo.get(f.id) ?? 0 };
+    for (const p of meus) {
+      const data = p.data.toISOString().slice(0, 10);
+      if (p.falta) { l.faltas++; continue; }
+      const trab = minutosTrabalhados(p.entrada, p.saida, p.saidaIntervalo, p.retornoIntervalo);
+      if (!trab) continue;
+      l.diasTrabalhados++;
+      const e = esc.get(`${f.id}|${data}`);
+      const domingoOuFolga = new Date(`${data}T12:00:00Z`).getUTCDay() === 0 || Boolean(e?.folga);
+      const previsto = e ? minutosPrevistos({ entrada: e.entrada, saida: e.saida, intervaloMin: e.intervaloMin, folga: e.folga }) : null;
+      if (domingoOuFolga && (!e || e.folga)) l.extra100Min += trab; // trabalho em dia de descanso
+      else if (previsto != null) {
+        const d = saldoDoDia(trab, previsto, t, false);
+        if (d > 0) l.extra50Min += d; else if (d < 0) l.atrasoMin += -d;
+      } else l.atrasoMin += p.atrasoMinutos;
+      l.noturnoMin += minutosNoturnos(p.entrada, p.saida, fuso);
+    }
+    for (const data of diasEntre(de, ate)) {
+      if (data >= hoje.toISOString().slice(0, 10)) break;
+      const e = esc.get(`${f.id}|${data}`);
+      if (e && !e.folga && !meus.some((p) => p.data.toISOString().slice(0, 10) === data)) l.faltas++;
+    }
+    out.push(l);
+  }
+  return out;
+}
+
+export function csvFolha(periodo: string, linhas: LinhaFolha[]): string {
+  const cab = ['competencia', 'matricula', 'cpf', 'nome', 'dias_trabalhados', 'faltas', 'atrasos_hhmm', 'extras_50_hhmm', 'extras_100_hhmm', 'noturnas_hhmm', 'banco_horas_saldo_hhmm'];
+  const esc = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  // Texto digitado pelo cliente não pode virar fórmula ao abrir no Excel (CSV injection).
+  const txt = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+  const corpo = linhas.map((l) => [periodo, txt(l.matricula ?? ''), txt(l.cpf ?? ''), txt(l.nome), String(l.diasTrabalhados), String(l.faltas), hhmm(l.atrasoMin), hhmm(l.extra50Min), hhmm(l.extra100Min), hhmm(l.noturnoMin), hhmm(l.bancoSaldoMin)].map(esc).join(';'));
+  return `﻿${cab.join(';')}\n${corpo.join('\n')}\n`;
+}

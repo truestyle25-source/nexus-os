@@ -1,3 +1,4 @@
+import { COOKIE_SESSAO, opcoesDoCookie, sessaoCookieLigada } from '../../lib/sessao-cookie.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
@@ -248,7 +249,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
   await doisFatoresRoutes(app, { concluirLogin });
 
-  app.post('/auth/logout', { preHandler: [app.authenticate] }, async (req: FastifyRequest) => {
+  app.post('/auth/logout', { preHandler: [app.authenticate] }, async (req: FastifyRequest, reply: FastifyReply) => {
     const { id, empresaId, jti, exp } = req.user;
     if (jti && exp) {
       await prisma.tokenRevogado.upsert({
@@ -259,6 +260,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     }
     if (jti) await prisma.sessaoLogin.updateMany({ where: { jti, encerradaEm: null }, data: { encerradaEm: new Date() } }).catch(() => undefined);
     await registrarAuditoria({ usuarioId: id, empresaId, acao: 'LOGOUT', entidade: 'Usuario', entidadeId: id, origem: 'MANUAL', ip: req.ip });
+    if (sessaoCookieLigada()) reply.clearCookie(COOKIE_SESSAO, { ...opcoesDoCookie(0), maxAge: undefined })
     return { ok: true };
   });
 
