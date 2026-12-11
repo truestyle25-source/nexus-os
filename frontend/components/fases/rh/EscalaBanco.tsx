@@ -1,0 +1,255 @@
+'use client';
+
+/**
+ * Fase 8 — RH: jornadas (com os limites da CLT), escala do período, banco de horas e a
+ * exportação do mês para a folha (contador / sistema de folha).
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import api from '@/lib/api';
+import { Badge, EmptyState, Panel, SectionTitle, TabsPill } from '@/components/ui';
+import { Aviso, Carregando, botao, botao2, campo, hhmm, hoje, msgErro, th, tr } from '../base';
+
+type Func = { id: string; nome: string; status: string; jornadaTrabalhoId?: string | null };
+type DiaJ = { dia: number; entrada: string; saida: string; intervaloMin: number };
+type Jornada = { id: string; nome: string; tipo: 'SEMANAL' | 'DOZE_TRINTA_SEIS'; dias: DiaJ[]; entrada: string | null; saida: string | null; intervaloMin: number; toleranciaMin: number; ativo: boolean };
+type Escala = { id: string; funcionarioId: string; data: string; entrada: string | null; saida: string | null; intervaloMin: number; folga: boolean; origem: string };
+const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const mesAtual = () => hoje().slice(0, 7);
+const mesAnterior = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+
+function useFuncionarios() {
+  const [l, setL] = useState<Func[]>([]);
+  const carregar = useCallback(() => { api.get<Func[]>('/funcionarios').then(({ data }) => setL((data ?? []).filter((f) => f.status !== 'DESLIGADO'))).catch(() => setL([])); }, []);
+  useEffect(carregar, [carregar]);
+  return { funcionarios: l, recarregar: carregar };
+}
+
+export default function EscalaBanco() {
+  const [aba, setAba] = useState<'jornadas' | 'escala' | 'banco' | 'folha'>('jornadas');
+  return (
+    <div className="space-y-4">
+      <TabsPill items={[{ key: 'jornadas', label: 'Jornadas' }, { key: 'escala', label: 'Escala' }, { key: 'banco', label: 'Banco de horas' }, { key: 'folha', label: 'Exportar para a folha' }]} value={aba} onChange={setAba} />
+      {aba === 'jornadas' && <Jornadas />}
+      {aba === 'escala' && <EscalaPeriodo />}
+      {aba === 'banco' && <Banco />}
+      {aba === 'folha' && <ExportarFolha />}
+    </div>
+  );
+}
+
+const J_VAZIA = { id: '', nome: '', tipo: 'SEMANAL' as 'SEMANAL' | 'DOZE_TRINTA_SEIS', dias: [1, 2, 3, 4, 5].map((d) => ({ dia: d, entrada: '08:00', saida: '17:00', intervaloMin: 60 })) as DiaJ[], entrada: '07:00', saida: '19:00', intervaloMin: 60, toleranciaMin: 10, ativo: true };
+
+function Jornadas() {
+  const { funcionarios, recarregar } = useFuncionarios();
+  const [lista, setLista] = useState<Jornada[] | null>(null);
+  const [f, setF] = useState(J_VAZIA);
+  const [atribuir, setAtribuir] = useState<{ jornadaId: string; ids: string[] }>({ jornadaId: '', ids: [] });
+  const [erro, setErro] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const carregar = useCallback(() => { api.get<Jornada[]>('/rh/jornadas').then(({ data }) => setLista(data)).catch((e) => setErro(msgErro(e, 'Não foi possível carregar.'))); }, []);
+  useEffect(carregar, [carregar]);
+  const semanais = useMemo(() => f.dias.reduce((t, d) => { const [a, b] = d.entrada.split(':').map(Number); const [c, e] = d.saida.split(':').map(Number); return t + (c * 60 + e - (a * 60 + b)) - d.intervaloMin; }, 0), [f.dias]);
+  const salvar = async () => {
+    setErro(null); setOk(null);
+    const corpo = { nome: f.nome, tipo: f.tipo, dias: f.tipo === 'SEMANAL' ? f.dias : [], entrada: f.tipo === 'DOZE_TRINTA_SEIS' ? f.entrada : null, saida: f.tipo === 'DOZE_TRINTA_SEIS' ? f.saida : null, intervaloMin: f.intervaloMin, toleranciaMin: f.toleranciaMin, ativo: f.ativo };
+    try { if (f.id) await api.put(`/rh/jornadas/${f.id}`, corpo); else await api.post('/rh/jornadas', corpo); setOk('Jornada salva.'); setF(J_VAZIA); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível salvar.')); }
+  };
+  const salvarAtribuicao = async () => {
+    setErro(null); setOk(null);
+    try { await api.post('/rh/jornadas/atribuir', { jornadaId: atribuir.jornadaId || null, funcionarioIds: atribuir.ids }); setOk('Jornada aplicada às pessoas escolhidas.'); setAtribuir({ jornadaId: '', ids: [] }); recarregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível aplicar.')); }
+  };
+  const setDia = (d: number, campoDia: keyof DiaJ, v: string) => setF({ ...f, dias: f.dias.map((x) => (x.dia === d ? { ...x, [campoDia]: campoDia === 'intervaloMin' ? Number(v) || 0 : v } : x)) });
+  return (
+    <>
+      <Panel>
+        <SectionTitle kicker="Jornadas">{f.id ? 'Editar jornada' : 'Nova jornada'}</SectionTitle>
+        <div className="flex flex-wrap items-center gap-2">
+          <input className={campo} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Nome (ex.: Comercial 44h)" aria-label="Nome da jornada" />
+          <select className={campo} value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value as 'SEMANAL' | 'DOZE_TRINTA_SEIS' })} aria-label="Tipo"><option value="SEMANAL">Semanal</option><option value="DOZE_TRINTA_SEIS">12x36</option></select>
+          <label className="flex items-center gap-1 text-[12px] text-white/60">Tolerância (min)<input className={`${campo} w-14`} value={f.toleranciaMin} onChange={(e) => setF({ ...f, toleranciaMin: Number(e.target.value.replace(/\D/g, '')) || 0 })} aria-label="Tolerância" /></label>
+          {f.tipo === 'DOZE_TRINTA_SEIS' && <><input type="time" className={campo} value={f.entrada} onChange={(e) => setF({ ...f, entrada: e.target.value })} aria-label="Entrada" /><input type="time" className={campo} value={f.saida} onChange={(e) => setF({ ...f, saida: e.target.value })} aria-label="Saída" /><label className="flex items-center gap-1 text-[12px] text-white/60">Intervalo<input className={`${campo} w-14`} value={f.intervaloMin} onChange={(e) => setF({ ...f, intervaloMin: Number(e.target.value.replace(/\D/g, '')) || 0 })} aria-label="Intervalo" /></label></>}
+          <button className={botao} onClick={salvar}>{f.id ? 'Salvar' : 'Criar'}</button>
+          {f.id && <button className={botao2} onClick={() => setF(J_VAZIA)}>Nova</button>}
+        </div>
+        {f.tipo === 'SEMANAL' && (
+          <div className="mt-3 space-y-1">
+            {DIAS.map((nome, d) => { const x = f.dias.find((y) => y.dia === d); return (
+              <div key={d} className="flex flex-wrap items-center gap-2 text-[12.5px] text-white/70">
+                <label className="flex w-16 items-center gap-1"><input type="checkbox" checked={!!x} onChange={(e) => setF({ ...f, dias: e.target.checked ? [...f.dias, { dia: d, entrada: '08:00', saida: d === 6 ? '12:00' : '17:00', intervaloMin: d === 6 ? 0 : 60 }].sort((a, b) => a.dia - b.dia) : f.dias.filter((y) => y.dia !== d) })} /> {nome}</label>
+                {x ? <><input type="time" className={campo} value={x.entrada} onChange={(e) => setDia(d, 'entrada', e.target.value)} aria-label={`Entrada ${nome}`} /><input type="time" className={campo} value={x.saida} onChange={(e) => setDia(d, 'saida', e.target.value)} aria-label={`Saída ${nome}`} /><label className="flex items-center gap-1">Intervalo<input className={`${campo} w-14`} value={x.intervaloMin} onChange={(e) => setDia(d, 'intervaloMin', e.target.value.replace(/\D/g, ''))} aria-label={`Intervalo ${nome}`} /> min</label></> : <span className="text-white/35">Folga</span>}
+              </div>
+            ); })}
+            <p className={`text-[12px] ${semanais > 44 * 60 ? 'text-red-300' : 'text-white/45'}`}>Total semanal: {hhmm(semanais)} {semanais > 44 * 60 ? '(passa de 44h: o servidor recusa)' : '(limite CLT 44h)'}</p>
+          </div>
+        )}
+        <div className="mt-2"><Aviso erro={erro} ok={ok} /></div>
+        {lista === null ? <Carregando /> : lista.length === 0 ? <EmptyState title="Nenhuma jornada" description="Crie as jornadas (ou aplique o modelo do ramo em Configurações) e escolha quem segue cada uma." /> : (
+          <table className="w-full text-[12.5px] text-white/75 mt-3">
+            <thead className="text-left text-white/40"><tr><th className={th}>Jornada</th><th className={th}>Tipo</th><th className={th}>Horários</th><th className={th}>Pessoas</th><th className={th}>Situação</th><th /></tr></thead>
+            <tbody>{lista.map((j) => (
+              <tr key={j.id} className={tr}>
+                <td className="py-2 pr-3">{j.nome}</td><td className="pr-3">{j.tipo === 'SEMANAL' ? 'Semanal' : '12x36'}</td>
+                <td className="pr-3">{j.tipo === 'SEMANAL' ? (j.dias ?? []).map((d) => `${DIAS[d.dia]} ${d.entrada}–${d.saida}`).join(' · ') : `${j.entrada}–${j.saida}`}</td>
+                <td className="pr-3">{funcionarios.filter((x) => x.jornadaTrabalhoId === j.id).length}</td>
+                <td className="pr-3"><Badge tone={j.ativo ? 'emerald' : 'neutral'}>{j.ativo ? 'Ativa' : 'Inativa'}</Badge></td>
+                <td><button className="text-[#A78BFA] hover:underline" onClick={() => setF({ id: j.id, nome: j.nome, tipo: j.tipo, dias: j.dias ?? [], entrada: j.entrada ?? '07:00', saida: j.saida ?? '19:00', intervaloMin: j.intervaloMin, toleranciaMin: j.toleranciaMin, ativo: j.ativo })}>Editar</button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </Panel>
+      {lista && lista.length > 0 && (
+        <Panel>
+          <SectionTitle kicker="Quem segue cada jornada">Aplicar jornada</SectionTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <select className={campo} value={atribuir.jornadaId} onChange={(e) => setAtribuir({ ...atribuir, jornadaId: e.target.value })} aria-label="Jornada"><option value="">Sem jornada</option>{lista.filter((j) => j.ativo).map((j) => <option key={j.id} value={j.id}>{j.nome}</option>)}</select>
+            <button className={botao} onClick={salvarAtribuicao} disabled={!atribuir.ids.length}>Aplicar a {atribuir.ids.length} pessoa(s)</button>
+          </div>
+          <div className="mt-3 grid gap-1 md:grid-cols-3">
+            {funcionarios.map((p) => (
+              <label key={p.id} className="flex items-center gap-2 text-[12.5px] text-white/75">
+                <input type="checkbox" checked={atribuir.ids.includes(p.id)} onChange={(e) => setAtribuir({ ...atribuir, ids: e.target.checked ? [...atribuir.ids, p.id] : atribuir.ids.filter((x) => x !== p.id) })} />
+                {p.nome} <span className="text-white/35">· {lista.find((j) => j.id === p.jornadaTrabalhoId)?.nome ?? 'sem jornada'}</span>
+              </label>
+            ))}
+          </div>
+        </Panel>
+      )}
+    </>
+  );
+}
+
+function EscalaPeriodo() {
+  const { funcionarios } = useFuncionarios();
+  const inicioSemana = () => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return new Intl.DateTimeFormat('en-CA').format(d); };
+  const [de, setDe] = useState(inicioSemana());
+  const dias = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(`${de}T12:00:00`); d.setDate(d.getDate() + i); return new Intl.DateTimeFormat('en-CA').format(d); }), [de]);
+  const [escala, setEscala] = useState<Escala[] | null>(null);
+  const [editando, setEditando] = useState<{ funcionarioId: string; data: string; entrada: string; saida: string; intervaloMin: number; folga: boolean } | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const carregar = useCallback(() => { api.get<Escala[]>('/rh/escala', { params: { de: dias[0], ate: dias[6] } }).then(({ data }) => setEscala(data)).catch((e) => setErro(msgErro(e, 'Não foi possível carregar a escala.'))); }, [dias]);
+  useEffect(carregar, [carregar]);
+  const gerar = async () => {
+    setErro(null); setOk(null);
+    const fim = new Date(`${de}T12:00:00`); fim.setDate(fim.getDate() + 27);
+    try { const { data } = await api.post('/rh/escala/gerar', { de, ate: new Intl.DateTimeFormat('en-CA').format(fim) }); setOk(`Escala de 4 semanas gerada: ${data.pessoas} pessoa(s), ${data.dias} dia(s)${data.ajustesMantidos ? `, ${data.ajustesMantidos} ajuste(s) manual(is) mantido(s)` : ''}.`); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível gerar.')); }
+  };
+  const salvarDia = async () => {
+    if (!editando) return;
+    try { await api.put('/rh/escala/dia', { ...editando, entrada: editando.folga ? null : editando.entrada, saida: editando.folga ? null : editando.saida }); setEditando(null); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível ajustar o dia.')); }
+  };
+  const semana = (n: number) => { const d = new Date(`${de}T12:00:00`); d.setDate(d.getDate() + n * 7); setDe(new Intl.DateTimeFormat('en-CA').format(d)); };
+  const pessoas = funcionarios.filter((p) => escala?.some((e) => e.funcionarioId === p.id) || p.jornadaTrabalhoId);
+  return (
+    <Panel>
+      <SectionTitle kicker="Escala" right={<div className="flex gap-2"><button className={botao2} onClick={() => semana(-1)}>‹ Semana</button><button className={botao2} onClick={() => semana(1)}>Semana ›</button><button className={botao} onClick={gerar}>Gerar 4 semanas</button></div>}>Semana de {new Date(`${dias[0]}T12:00:00`).toLocaleDateString('pt-BR')}</SectionTitle>
+      <Aviso erro={erro} ok={ok} />
+      {escala === null ? <Carregando /> : pessoas.length === 0 ? <EmptyState title="Ninguém com jornada" description="Aplique uma jornada às pessoas na aba Jornadas e gere a escala." /> : (
+        <div className="overflow-x-auto mt-2"><table className="w-full text-[12px] text-white/75">
+          <thead className="text-left text-white/40"><tr><th className={th}>Pessoa</th>{dias.map((d) => <th key={d} className={th}>{DIAS[new Date(`${d}T12:00:00`).getDay()]} {d.slice(8)}</th>)}</tr></thead>
+          <tbody>{pessoas.map((p) => (
+            <tr key={p.id} className={tr}>
+              <td className="py-2 pr-3 whitespace-nowrap">{p.nome}</td>
+              {dias.map((d) => { const e = escala.find((x) => x.funcionarioId === p.id && x.data === d); return (
+                <td key={d} className="pr-2">
+                  <button className={`w-full rounded-[8px] px-2 py-1 text-left ${e?.folga ? 'bg-white/[0.03] text-white/40' : e ? 'bg-[#7C3AED]/15 text-white' : 'text-white/25'} ${e?.origem === 'MANUAL' ? 'ring-1 ring-amber-400/50' : ''}`}
+                    onClick={() => setEditando({ funcionarioId: p.id, data: d, entrada: e?.entrada ?? '08:00', saida: e?.saida ?? '17:00', intervaloMin: e?.intervaloMin ?? 60, folga: e?.folga ?? false })}>
+                    {e ? (e.folga ? 'Folga' : `${e.entrada}–${e.saida}`) : '—'}
+                  </button>
+                </td>
+              ); })}
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      {editando && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[12px] border border-white/[0.08] p-3 text-[12.5px] text-white/75">
+          <b className="text-white">{funcionarios.find((x) => x.id === editando.funcionarioId)?.nome} · {new Date(`${editando.data}T12:00:00`).toLocaleDateString('pt-BR')}</b>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={editando.folga} onChange={(e) => setEditando({ ...editando, folga: e.target.checked })} /> Folga</label>
+          {!editando.folga && <><input type="time" className={campo} value={editando.entrada} onChange={(e) => setEditando({ ...editando, entrada: e.target.value })} aria-label="Entrada" /><input type="time" className={campo} value={editando.saida} onChange={(e) => setEditando({ ...editando, saida: e.target.value })} aria-label="Saída" /><label className="flex items-center gap-1">Intervalo<input className={`${campo} w-14`} value={editando.intervaloMin} onChange={(e) => setEditando({ ...editando, intervaloMin: Number(e.target.value.replace(/\D/g, '')) || 0 })} aria-label="Intervalo" /></label></>}
+          <button className={botao} onClick={salvarDia}>Salvar dia</button><button className={botao2} onClick={() => setEditando(null)}>Cancelar</button>
+          <span className="text-[11px] text-white/40">Ajuste manual fica marcado e não é trocado ao gerar de novo.</span>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function Banco() {
+  const { funcionarios } = useFuncionarios();
+  const [periodo, setPeriodo] = useState(mesAnterior());
+  const [saldos, setSaldos] = useState<Array<{ funcionarioId: string; nome: string; saldoMin: number; saldo: string; aVencerMin: number }> | null>(null);
+  const [l, setL] = useState({ funcionarioId: '', data: hoje(), horas: '', tipo: 'COMPENSACAO', observacao: '' });
+  const [erro, setErro] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const carregar = useCallback(() => { api.get('/rh/banco-horas/saldos').then(({ data }) => setSaldos(data)).catch((e) => setErro(msgErro(e, 'Não foi possível carregar.'))); }, []);
+  useEffect(carregar, [carregar]);
+  const apurar = async () => {
+    setErro(null); setOk(null);
+    try { const { data } = await api.post('/rh/banco-horas/apurar', { periodo }); setOk(`Mês ${periodo} apurado: ${data.dias} dia(s) lançado(s) para ${data.porPessoa.length} pessoa(s).`); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível apurar.')); }
+  };
+  const lancar = async () => {
+    setErro(null); setOk(null);
+    const [h, m] = l.horas.includes(':') ? l.horas.split(':').map(Number) : [Number(l.horas.replace(',', '.')), 0];
+    const minutos = Math.round((h || 0) * 60 + (m || 0));
+    try { await api.post('/rh/banco-horas/lancamentos', { funcionarioId: l.funcionarioId, data: l.data, minutos, tipo: l.tipo, observacao: l.observacao }); setOk('Lançamento feito.'); setL({ ...l, horas: '', observacao: '' }); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível lançar.')); }
+  };
+  return (
+    <Panel>
+      <SectionTitle kicker="Banco de horas">Saldos e lançamentos</SectionTitle>
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="month" className={campo} value={periodo} onChange={(e) => setPeriodo(e.target.value)} aria-label="Mês a apurar" />
+        <button className={botao} onClick={apurar}>Apurar o mês pelo ponto</button>
+        <span className="text-[11.5px] text-white/40">Compara as batidas com a escala; dentro da tolerância conta zero.</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 mt-3">
+        <select className={campo} value={l.funcionarioId} onChange={(e) => setL({ ...l, funcionarioId: e.target.value })} aria-label="Pessoa"><option value="">Pessoa…</option>{funcionarios.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select>
+        <select className={campo} value={l.tipo} onChange={(e) => setL({ ...l, tipo: e.target.value })} aria-label="Tipo"><option value="COMPENSACAO">Folga compensada (tira do saldo)</option><option value="PAGAMENTO">Pago na folha (tira do saldo)</option><option value="AJUSTE">Ajuste (soma)</option></select>
+        <input type="date" className={campo} value={l.data} onChange={(e) => setL({ ...l, data: e.target.value })} aria-label="Data" />
+        <input className={`${campo} w-24`} value={l.horas} onChange={(e) => setL({ ...l, horas: e.target.value })} placeholder="hh:mm" aria-label="Horas" />
+        <input className={`${campo} w-64`} value={l.observacao} onChange={(e) => setL({ ...l, observacao: e.target.value })} placeholder="Motivo" aria-label="Motivo" />
+        <button className={botao2} onClick={lancar} disabled={!l.funcionarioId || !l.horas || l.observacao.trim().length < 3}>Lançar</button>
+      </div>
+      <div className="mt-2"><Aviso erro={erro} ok={ok} /></div>
+      {saldos === null ? <Carregando /> : saldos.length === 0 ? <EmptyState title="Sem banco de horas ainda" description="Apure um mês para começar." /> : (
+        <table className="w-full text-[12.5px] text-white/75 mt-3">
+          <thead className="text-left text-white/40"><tr><th className={th}>Pessoa</th><th className={th}>Saldo</th><th className={th}>Vence em breve</th></tr></thead>
+          <tbody>{saldos.map((s) => <tr key={s.funcionarioId} className={tr}><td className="py-2 pr-3">{s.nome}</td><td className={`pr-3 ${s.saldoMin < 0 ? 'text-red-300' : 'text-emerald-300'}`}>{s.saldo}</td><td className="pr-3">{s.aVencerMin ? <Badge tone="amber">{hhmm(s.aVencerMin)}</Badge> : '—'}</td></tr>)}</tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
+function ExportarFolha() {
+  const [periodo, setPeriodo] = useState(mesAnterior());
+  const [linhas, setLinhas] = useState<Array<{ funcionarioId: string; nome: string; cpf: string | null; matricula: string | null; diasTrabalhados: number; faltas: number; atrasoMin: number; extra50Min: number; extra100Min: number; noturnoMin: number; bancoSaldoMin: number }> | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => { setLinhas(null); api.get('/rh/folha-exportacao', { params: { periodo } }).then(({ data }) => setLinhas(data)).catch((e) => setErro(msgErro(e, 'Não foi possível montar a exportação.'))); }, [periodo]);
+  const baixar = async () => {
+    try {
+      const { blob, nome } = await api.download(`/rh/folha-exportacao?periodo=${periodo}&formato=csv`);
+      const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = nome || `folha-${periodo}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { setErro(msgErro(e, 'Não foi possível baixar.')); }
+  };
+  return (
+    <Panel>
+      <SectionTitle kicker="Exportar para a folha" right={<button className={botao} onClick={baixar} disabled={!linhas?.length}>Baixar CSV</button>}>Eventos do mês por pessoa</SectionTitle>
+      <div className="flex items-center gap-2"><input type="month" className={campo} value={periodo} onChange={(e) => setPeriodo(e.target.value)} aria-label="Mês" /><span className="text-[11.5px] text-white/40">Mês {mesAtual() === periodo ? 'em andamento' : 'fechado'} · CSV com ; para Excel e sistemas de folha.</span></div>
+      <div className="mt-2"><Aviso erro={erro} /></div>
+      {linhas === null ? <Carregando /> : linhas.length === 0 ? <EmptyState title="Nada no mês" description="Sem batidas de ponto no período." /> : (
+        <div className="overflow-x-auto"><table className="w-full text-[12.5px] text-white/75 mt-3">
+          <thead className="text-left text-white/40"><tr><th className={th}>Pessoa</th><th className={th}>Matrícula</th><th className={th}>Dias</th><th className={th}>Faltas</th><th className={th}>Atrasos</th><th className={th}>Extra 50%</th><th className={th}>Extra 100%</th><th className={th}>Noturno</th><th className={th}>Banco</th></tr></thead>
+          <tbody>{linhas.map((x) => <tr key={x.funcionarioId} className={tr}><td className="py-2 pr-3">{x.nome}</td><td className="pr-3">{x.matricula ?? '—'}</td><td className="pr-3">{x.diasTrabalhados}</td><td className="pr-3">{x.faltas}</td><td className="pr-3">{hhmm(x.atrasoMin)}</td><td className="pr-3">{hhmm(x.extra50Min)}</td><td className="pr-3">{hhmm(x.extra100Min)}</td><td className="pr-3">{hhmm(x.noturnoMin)}</td><td className="pr-3">{hhmm(x.bancoSaldoMin)}</td></tr>)}</tbody>
+        </table></div>
+      )}
+    </Panel>
+  );
+}

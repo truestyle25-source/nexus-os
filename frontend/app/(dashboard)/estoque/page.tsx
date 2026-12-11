@@ -1111,7 +1111,7 @@ export default function EstoquePage() {
           <Kpi title="Giro médio" value={giro || '—'} icon={<RefreshCw />} trend={giro ? '30 dias' : 'sem vendas em 30 dias'} />
         </div>
 
-        <div className="estoque-print-hide flex flex-wrap items-center gap-3 mb-5">
+        <div className="nx-abas-fixas estoque-print-hide flex flex-wrap items-center gap-3 mb-5">
           <div className="flex items-center gap-1 p-1.5 rounded-[18px] bg-[var(--nexus-panel)] border border-[var(--nexus-border)] w-fit max-w-full overflow-x-auto">
             {tabs.map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} className={`h-9 px-5 rounded-full text-[13px] whitespace-nowrap transition ${tab === key ? 'bg-[var(--nexus-accent)] text-white font-medium' : 'text-[var(--nexus-muted)] hover:text-[var(--nexus-text)] hover:bg-[var(--nexus-panel-2)]'}`}>{label}</button>)}
           </div>

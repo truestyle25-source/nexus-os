@@ -148,6 +148,19 @@ test('NF-e de devolução e de transferência (Focus simulada)', { skip: !BANCO_
     assert.equal(envios.length, antes);
     assert.equal(await prisma.fiscalDocumento.count({ where: { transferenciaId: t2.json().transferencia.id } }), 0);
 
+    // 6) Lista da tela Fiscal: devoluções e transferências com a situação da nota; só da própria empresa.
+    const av = await app.inject({ method: 'GET', url: '/fiscal/avulsas?dias=30', headers: h(X.gerente) });
+    assert.equal(av.statusCode, 200, av.body);
+    const devA = av.json().devolucoes.find((d: any) => d.id === dev.id);
+    assert.equal(devA.nota.status, 'AUTORIZADO'); assert.equal(devA.vendaTemNota, true);
+    const devB = av.json().devolucoes.find((d: any) => d.id === dev2.id);
+    assert.equal(devB.vendaTemNota, false);
+    const trA = av.json().transferencias.find((t: any) => t.id === tId);
+    assert.equal(trA.pedeNota, true); assert.equal(trA.nota.status, 'AUTORIZADO');
+    assert.equal(av.json().transferencias.find((t: any) => t.id === t2.json().transferencia.id).pedeNota, false);
+    const avY = (await app.inject({ method: 'GET', url: '/fiscal/avulsas', headers: h(Y.gerente) })).json();
+    assert.equal(avY.devolucoes.some((d: any) => d.id === dev.id), false, 'outra empresa não vê');
+
     // 6) Lista de documentos mostra a origem.
     const lista = await app.inject({ method: 'GET', url: '/fiscal/documentos', headers: h(X.gerente) });
     assert.equal(lista.statusCode, 200, lista.body);

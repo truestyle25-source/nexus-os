@@ -6,16 +6,20 @@ import ModuleHeader from '@/components/ModuleHeader';
 import { Panel, SectionTitle, EmptyState, Badge, TabsPill } from '@/components/ui';
 import { formatBRL, formatDate } from '@/lib/format';
 import { svgEan } from '@/lib/codigo-barras-svg';
+import Promocoes from '@/components/fases/mercado/Promocoes';
+import Perdas from '@/components/fases/mercado/Perdas';
 
 /**
  * Gôndola (etapa C, mercados): validade e lote, sugestão de compra com curva ABC,
  * etiquetas de preço do que mudou e a balança (formato da etiqueta e carga de produtos).
  */
-type Aba = 'validade' | 'sugestao' | 'etiquetas' | 'balanca';
+type Aba = 'validade' | 'sugestao' | 'etiquetas' | 'promocoes' | 'perdas' | 'balanca';
 const ABAS: Array<{ key: Aba; label: string }> = [
   { key: 'validade', label: 'Validade' },
   { key: 'sugestao', label: 'Sugestão de compra' },
   { key: 'etiquetas', label: 'Etiquetas de preço' },
+  { key: 'promocoes', label: 'Promoções' },
+  { key: 'perdas', label: 'Perdas e quebra de caixa' },
   { key: 'balanca', label: 'Balança' },
 ];
 
@@ -26,7 +30,7 @@ const botao = 'h-9 px-4 rounded-[10px] bg-[#7C3AED] hover:bg-[#6B4FE0] text-whit
 const botao2 = 'h-9 px-4 rounded-[10px] border border-white/10 text-white/70 hover:text-white text-[12.5px]';
 
 /** 10/12: validade, sugestão e etiquetas são do pacote Varejo; Alimentação vê só a balança (comida por quilo). */
-const ABAS_VAREJO: Aba[] = ['validade', 'sugestao', 'etiquetas'];
+const ABAS_VAREJO: Aba[] = ['validade', 'sugestao', 'etiquetas', 'promocoes', 'perdas'];
 
 export default function GondolaPage() {
   const [aba, setAba] = useState<Aba>('validade');
@@ -47,8 +51,8 @@ export default function GondolaPage() {
 
   return (
     <main className="p-6 md:p-8 space-y-5 max-w-[1400px] mx-auto">
-      <ModuleHeader kicker={soBalanca ? 'Balança' : 'Mercado'} title="Gôndola" subtitle={soBalanca ? 'Formato da etiqueta da balança e carga de produtos (comida por quilo).' : 'Validade, sugestão de compra, etiquetas de preço e balança.'} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <ModuleHeader kicker={soBalanca ? 'Balança' : 'Mercado'} title="Gôndola" subtitle={soBalanca ? 'Formato da etiqueta da balança e carga de produtos (comida por quilo).' : 'Validade, sugestão de compra, etiquetas, promoções, perdas e balança.'} />
+      <div className="nx-abas-fixas flex flex-wrap items-center justify-between gap-3">
         <TabsPill items={abas} value={aba} onChange={setAba} />
         {filiais.length > 1 && (
           <select value={filialId} onChange={(e) => setFilialId(e.target.value)} className={campo} aria-label="Loja">
@@ -60,6 +64,8 @@ export default function GondolaPage() {
       {aba === 'validade' && !soBalanca && <Validade filialId={filialId} filiais={filiais} />}
       {aba === 'sugestao' && !soBalanca && <Sugestao filialId={filialId} />}
       {aba === 'etiquetas' && !soBalanca && <Etiquetas filialId={filialId} />}
+      {aba === 'promocoes' && !soBalanca && <Promocoes filialId={filialId} />}
+      {aba === 'perdas' && !soBalanca && <Perdas filialId={filialId} />}
       {aba === 'balanca' && <Balanca filialId={filialId} />}
     </main>
   );

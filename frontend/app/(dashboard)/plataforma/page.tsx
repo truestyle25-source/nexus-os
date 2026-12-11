@@ -59,6 +59,7 @@ export default function PlataformaPage() {
     if (id) url.searchParams.set('cliente', id); else url.searchParams.delete('cliente');
     window.history.replaceState(null, '', url.toString());
     window.scrollTo({ top: 0 });
+    document.getElementById('nx-conteudo')?.scrollTo({ top: 0 });
   }, []);
   const aviso = useCallback((texto: string, ok = true) => {
     setMensagem({ texto, ok });

@@ -7,16 +7,26 @@ import { Panel, SectionTitle, EmptyState, Badge, TabsPill } from '@/components/u
 import { formatBRL, formatDate } from '@/lib/format';
 import { svgEan } from '@/lib/codigo-barras-svg';
 import DevolucaoItens, { type Devolvivel } from '@/components/vendas/DevolucaoItens';
+import Crediario from '@/components/fases/moda/Crediario';
+import Condicionais from '@/components/fases/moda/Condicionais';
+import GradeCanais from '@/components/fases/moda/GradeCanais';
+import Vendedores from '@/components/fases/moda/Vendedores';
+import Reposicao from '@/components/fases/moda/Reposicao';
 
 /**
  * Moda (etapa E, lojas de roupa e calçado): grade de tamanho e cor, troca com
  * vale-troca e comissão de vendedor.
  */
-type Aba = 'grade' | 'trocas' | 'comissao';
+type Aba = 'grade' | 'trocas' | 'comissao' | 'crediario' | 'condicionais' | 'canais' | 'vendedores' | 'reposicao';
 const ABAS: Array<{ key: Aba; label: string }> = [
   { key: 'grade', label: 'Grade' },
   { key: 'trocas', label: 'Trocas' },
   { key: 'comissao', label: 'Comissão' },
+  { key: 'crediario', label: 'Crediário' },
+  { key: 'condicionais', label: 'Condicionais' },
+  { key: 'canais', label: 'Grade nos canais' },
+  { key: 'vendedores', label: 'Vendedores' },
+  { key: 'reposicao', label: 'Reposição' },
 ];
 
 const campo = 'h-9 rounded-[10px] bg-[#121221] border border-white/10 px-3 text-[12.5px] text-white outline-none focus:border-[#7C3AED]';
@@ -30,11 +40,16 @@ export default function ModaPage() {
   const [aba, setAba] = useState<Aba>('grade');
   return (
     <main className="p-6 md:p-8 space-y-5 max-w-[1400px] mx-auto">
-      <ModuleHeader kicker="Loja de roupas" title="Moda" subtitle="Grade de tamanho e cor, trocas (vale-troca, dinheiro ou PIX) e comissão dos vendedores." />
-      <TabsPill items={ABAS} value={aba} onChange={setAba} />
+      <ModuleHeader kicker="Loja de roupas" title="Moda" subtitle="Grade de tamanho e cor, trocas, crediário, condicionais, marketplaces e vendedores." />
+      <TabsPill fixa items={ABAS} value={aba} onChange={setAba} />
       {aba === 'grade' && <Grade />}
       {aba === 'trocas' && <Trocas />}
       {aba === 'comissao' && <Comissao />}
+      {aba === 'crediario' && <Crediario />}
+      {aba === 'condicionais' && <Condicionais />}
+      {aba === 'canais' && <GradeCanais />}
+      {aba === 'vendedores' && <Vendedores />}
+      {aba === 'reposicao' && <Reposicao />}
     </main>
   );
 }

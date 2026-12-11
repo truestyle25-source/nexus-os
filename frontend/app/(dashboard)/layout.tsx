@@ -372,12 +372,12 @@ export default function DashboardLayout({
   };
 
   return (
-    <div className="min-h-screen bg-[var(--nx-canvas)] text-[var(--nx-ink)] flex">
+    <div className="nx-shell min-h-screen lg:h-screen lg:overflow-hidden bg-[var(--nx-canvas)] text-[var(--nx-ink)] flex">
       {/* Sidebar Desktop */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 bg-[var(--nx-surface)] border-r border-[var(--nx-border)] transform ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        } lg:translate-x-0 transition-transform duration-200 ease-in-out ${pathname?.startsWith("/pdv") ? "lg:sticky lg:top-0 lg:h-screen" : "lg:static lg:inset-auto"} flex flex-col ${sidebarCollapsed ? 'w-16' : 'w-64'}`}
+        } lg:translate-x-0 transition-transform duration-200 ease-in-out lg:static lg:inset-auto lg:h-screen flex flex-col ${sidebarCollapsed ? 'w-16' : 'w-64'}`}
       >
         {/* Brand com badge V2.1 + botão recolher (<) */}
         <div className="flex items-center justify-between gap-3 px-4 py-5 border-b border-[var(--nx-border)]">
@@ -493,9 +493,10 @@ export default function DashboardLayout({
       )}
 
       {/* Main */}
-      <div className="flex-1 flex flex-col min-w-0">
+      {/* Tela fixa (11/12): menu e topo parados; só o conteúdo (#nx-conteudo) rola no computador. */}
+      <div className="nx-shell-coluna flex-1 flex flex-col min-w-0 lg:h-screen">
         {/* Topbar desktop: busca global real, notificações reais e exportação real */}
-        <header className="hidden lg:flex items-center justify-between gap-4 px-6 py-4 bg-[var(--nx-canvas)] border-b border-[var(--nx-border)]">
+        <header className="relative z-30 hidden lg:flex items-center justify-between gap-4 px-6 py-4 bg-[var(--nx-canvas)] border-b border-[var(--nx-border)]">
           <div className="flex items-center gap-4 min-w-0">
             <div className="min-w-0">
               <h1 className="text-[15px] font-semibold text-[var(--nx-ink)] leading-snug truncate">
@@ -611,7 +612,7 @@ export default function DashboardLayout({
               </button>
               {/* Dropdown de notificações */}
               {notifOpen && (
-                <div className="absolute right-0 top-full mt-2 w-80 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-border)] shadow-[0_20px_60px_var(--nx-shadow-pop)] overflow-hidden">
+                <div className="absolute right-0 top-full mt-2 w-80 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-border)] shadow-[0_20px_60px_var(--nx-shadow-pop)] overflow-hidden z-50">
                   <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--nx-border)]">
                     <span className="text-[12px] font-medium text-[var(--nx-ink)]">{traduzir('notif_titulo', 'Notificações')}</span>
                     {unreadCount > 0 && (
@@ -649,7 +650,7 @@ export default function DashboardLayout({
         </header>
 
         {/* Topbar mobile (mantido) */}
-        <header className="lg:hidden flex items-center justify-between p-4 bg-[var(--nx-surface)] border-b border-[var(--nx-border)]">
+        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between p-4 bg-[var(--nx-surface)] border-b border-[var(--nx-border)]">
           <button
             onClick={() => setSidebarOpen(true)}
             className="text-[var(--nx-ink)]"
@@ -661,7 +662,7 @@ export default function DashboardLayout({
           <div className="w-6" />
         </header>
 
-        <main className="flex-1 overflow-auto bg-[var(--nx-canvas)]">
+        <main id="nx-conteudo" className="flex-1 overflow-auto bg-[var(--nx-canvas)]">
           {assin && assin.nivel !== 'LIVRE' && assin.motivo && (
             <div
               role="status"

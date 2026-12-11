@@ -4,6 +4,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import QRCode from 'qrcode';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { NaoEncontrado } from '../../lib/erros.js';
@@ -98,6 +99,15 @@ export async function alimentacaoRoutes(app: FastifyInstance) {
     const qr = await criarQr(req.user.empresaId, d);
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'CRIAR', entidade: 'CardapioQr', entidadeId: qr.id, valorNovo: { mesa: qr.mesa, permitePedido: qr.permitePedido }, origem: 'MANUAL', ip: req.ip });
     return reply.status(201).send(qr);
+  });
+  // Imagem do QR para imprimir na mesa: o link aponta para a página pública do cardápio no endereço do app.
+  app.get('/cardapio/qr/:id/imagem', ver, async (req: any) => {
+    const { id } = idParam.parse(req.params);
+    const { origem } = z.object({ origem: z.string().url().max(200).refine((u) => /^https?:\/\/[^/]+$/.test(u.replace(/\/$/, '')), 'Endereço inválido.') }).parse(req.query);
+    const qr = await prisma.cardapioQr.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { token: true, mesa: true } });
+    if (!qr) throw NaoEncontrado('QR não encontrado.');
+    const link = `${origem.replace(/\/$/, '')}/cardapio/${qr.token}`;
+    return { link, mesa: qr.mesa, imagem: await QRCode.toDataURL(link, { margin: 1, width: 480 }) };
   });
   app.post('/cardapio/qr/:id/desativar', configurar, async (req: any) => {
     const r = await prisma.cardapioQr.updateMany({ where: { id: idParam.parse(req.params).id, empresaId: req.user.empresaId }, data: { ativo: false } });

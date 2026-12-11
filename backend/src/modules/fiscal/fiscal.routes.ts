@@ -246,6 +246,39 @@ export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
     return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id }, select: camposPublicos });
   });
 
+  // Devoluções e transferências recentes com a situação da NF-e (para emitir à mão o que não saiu sozinho).
+  app.get('/fiscal/avulsas', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { dias } = z.object({ dias: z.coerce.number().int().min(1).max(180).default(60) }).parse(req.query);
+    const desde = new Date(Date.now() - dias * 86_400_000);
+    const limite = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
+    const devs = await prisma.devolucaoVenda.findMany({ where: { empresaId: user.empresaId, createdAt: { gte: desde } }, orderBy: { createdAt: 'desc' }, take: 200, select: { id: true, vendaId: true, valor: true, motivo: true, destino: true, createdAt: true } });
+    const vendas = await prisma.venda.findMany({ where: { empresaId: user.empresaId, id: { in: devs.map((d) => d.vendaId) } }, select: { id: true, total: true, filialId: true } });
+    const vendaDe = new Map(vendas.map((v) => [v.id, v]));
+    const comNota = new Set((await prisma.fiscalDocumento.findMany({ where: { empresaId: user.empresaId, vendaId: { in: devs.map((d) => d.vendaId) }, status: 'AUTORIZADO', origem: 'VENDA' }, select: { vendaId: true } })).map((d) => d.vendaId));
+    const trs = await prisma.transferenciaEstoque.findMany({ where: { empresaId: user.empresaId, enviadoEm: { gte: desde }, status: { not: 'CANCELADA' }, ...(limite ? { filialOrigemId: limite } : {}) }, orderBy: { enviadoEm: 'desc' }, take: 200, select: { id: true, documento: true, produtoId: true, filialOrigemId: true, filialDestinoId: true, quantidade: true, status: true, enviadoEm: true } });
+    const docs = await prisma.fiscalDocumento.findMany({ where: { empresaId: user.empresaId, OR: [{ devolucaoId: { in: devs.map((d) => d.id) } }, { transferenciaId: { in: trs.map((t) => t.id) } }] }, orderBy: { createdAt: 'desc' }, select: { ...camposPublicos, devolucaoId: true, transferenciaId: true } });
+    const docDe = (campo: 'devolucaoId' | 'transferenciaId', id: string) => docs.find((d: any) => d[campo] === id) ?? null;
+    const [prods, filiais] = await Promise.all([
+      prisma.produto.findMany({ where: { empresaId: user.empresaId, id: { in: [...new Set(trs.map((t) => t.produtoId))] } }, select: { id: true, nome: true } }),
+      prisma.filial.findMany({ where: { empresaId: user.empresaId }, select: { id: true, nome: true, cnpj: true } }),
+    ]);
+    const nomeFilial = (id: string) => filiais.find((f) => f.id === id)?.nome ?? '—';
+    const cnpj = (id: string) => String(filiais.find((f) => f.id === id)?.cnpj ?? '').replace(/\D/g, '');
+    return {
+      devolucoes: devs.filter((d) => !limite || vendaDe.get(d.vendaId)?.filialId === limite).map((d) => ({
+        id: d.id, vendaId: d.vendaId, vendaTotal: Number(vendaDe.get(d.vendaId)?.total ?? 0), valor: Number(d.valor), motivo: d.motivo, destino: d.destino, em: d.createdAt,
+        vendaTemNota: comNota.has(d.vendaId), nota: docDe('devolucaoId', d.id),
+      })),
+      transferencias: trs.map((t) => ({
+        id: t.id, documento: t.documento, produto: prods.find((p) => p.id === t.produtoId)?.nome ?? '—', quantidade: Number(t.quantidade), status: t.status, em: t.enviadoEm,
+        origem: nomeFilial(t.filialOrigemId), destino: nomeFilial(t.filialDestinoId),
+        pedeNota: cnpj(t.filialOrigemId).length === 14 && cnpj(t.filialDestinoId).length === 14 && cnpj(t.filialOrigemId) !== cnpj(t.filialDestinoId),
+        nota: docDe('transferenciaId', t.id),
+      })),
+    };
+  });
+
   app.post('/fiscal/transferencias/:id/nfe', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'criar')] }, async (req: FastifyRequest) => {
     const user = (req as any).user;
     const { id } = IdDoc.parse(req.params);
