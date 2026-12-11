@@ -87,6 +87,7 @@ export async function cancelarItem(p: { empresaId: string; usuarioId: string; it
   const item = await prisma.comandaItem.findFirst({ where: { id: p.itemId, empresaId: p.empresaId, canceladoEm: null }, include: { comanda: { select: { status: true } } } });
   if (!item) throw NaoEncontrado('Item não encontrado.');
   if (item.comanda.status !== 'ABERTA') throw Conflito('A conta já foi fechada.');
+  if (item.vendaId) throw Conflito('Este item já foi pago no caixa. Para desfazer, cancele a venda dele.');
   return prisma.comandaItem.update({ where: { id: item.id }, data: { canceladoEm: new Date(), canceladoPor: p.usuarioId, motivoCancel: p.motivo.slice(0, 140) } });
 }
 
@@ -95,15 +96,27 @@ export async function transferirItens(p: { empresaId: string; deId: string; para
   const [de, para] = await Promise.all([comandaDaEmpresa(p.empresaId, p.deId), comandaDaEmpresa(p.empresaId, p.paraId)]);
   if (de.status !== 'ABERTA' || para.status !== 'ABERTA') throw Conflito('As duas comandas precisam estar abertas.');
   if (de.filialId !== para.filialId) throw new ErroDeNegocio('As comandas são de lojas diferentes.', 422);
-  const r = await prisma.comandaItem.updateMany({ where: { empresaId: p.empresaId, comandaId: de.id, canceladoEm: null, ...(p.itemIds?.length ? { id: { in: p.itemIds } } : {}) }, data: { comandaId: para.id } });
+  const r = await prisma.comandaItem.updateMany({ where: { empresaId: p.empresaId, comandaId: de.id, canceladoEm: null, vendaId: null, ...(p.itemIds?.length ? { id: { in: p.itemIds } } : {}) }, data: { comandaId: para.id } });
   return { transferidos: r.count };
 }
 
-export function totaisDaConta(itens: Array<{ quantidade: unknown; precoUnit: unknown; canceladoEm: Date | null }>, taxaPct: number, pessoas?: number | null) {
-  const subtotal = arred2(itens.filter((i) => !i.canceladoEm).reduce((s, i) => s + Number(i.quantidade) * Number(i.precoUnit), 0));
+/**
+ * Totais da conta. 10/12 (divisão por item): `pago` é o que já foi recebido no caixa em partes
+ * (itens com venda) e `restante`, o que falta; a divisão por pessoa é feita sobre o restante.
+ */
+export function totaisDaConta(itens: Array<{ quantidade: unknown; precoUnit: unknown; canceladoEm: Date | null; vendaId?: string | null }>, taxaPct: number, pessoas?: number | null) {
+  const ativos = itens.filter((i) => !i.canceladoEm);
+  const soma = (l: typeof ativos) => arred2(l.reduce((s, i) => s + Number(i.quantidade) * Number(i.precoUnit), 0));
+  const subtotal = soma(ativos);
   const taxa = arred2(subtotal * (taxaPct / 100));
   const total = arred2(subtotal + taxa);
-  return { subtotal, taxaServico: taxa, total, porPessoa: pessoas && pessoas > 1 ? arred2(total / pessoas) : null };
+  const subtotalRestante = soma(ativos.filter((i) => !i.vendaId));
+  const taxaRestante = arred2(subtotalRestante * (taxaPct / 100));
+  const restante = arred2(subtotalRestante + taxaRestante);
+  return {
+    subtotal, taxaServico: taxa, total, porPessoa: pessoas && pessoas > 1 ? arred2(restante / pessoas) : null,
+    pago: arred2(subtotal - subtotalRestante), subtotalRestante, taxaRestante, restante,
+  };
 }
 
 export async function detalharComanda(empresaId: string, id: string) {
@@ -130,14 +143,56 @@ export function linhasDaComanda(itens: Array<{ produtoId: string; quantidade: un
   return linhas;
 }
 
-export async function fecharParaCaixa(empresaId: string, id: string) {
+/**
+ * Manda a conta (ou uma parte dela) para o caixa.
+ *  - Sem `itens`: a conta inteira que falta pagar; a mesa fica "no caixa" (FECHANDO).
+ *  - Com `itens` (10/12, divisão por item): só esses itens e quantidades. Quando a quantidade
+ *    é menor que a da linha, a linha é separada em duas (ex.: 1 de 3 cervejas). A mesa continua
+ *    aberta para novos pedidos e só fica paga quando o último item for pago.
+ */
+export async function fecharParaCaixa(empresaId: string, id: string, itens?: Array<{ itemId: string; quantidade?: number }>) {
   const c = await detalharComanda(empresaId, id);
   if (c.status !== 'ABERTA' && c.status !== 'FECHANDO') throw Conflito('Esta comanda já foi paga ou cancelada.');
-  const linhas = linhasDaComanda(c.itens);
-  if (!linhas.size) throw new ErroDeNegocio('A comanda está vazia.', 422);
-  await prisma.comanda.update({ where: { id: c.id }, data: { status: 'FECHANDO' } });
+  const naoPagos = c.itens.filter((i) => !i.canceladoEm && !i.vendaId);
+  let alvo = naoPagos;
+  if (itens?.length) {
+    const ids = new Set<string>();
+    alvo = [];
+    for (const pedido of itens) {
+      if (ids.has(pedido.itemId)) throw new ErroDeNegocio('Item repetido na divisão.', 422);
+      ids.add(pedido.itemId);
+      const item = naoPagos.find((i) => i.id === pedido.itemId);
+      if (!item) throw Conflito('Algum item já foi pago, cancelado ou mudou de mesa. Atualize a conta.');
+      const total = Number(item.quantidade);
+      const q = pedido.quantidade == null ? total : Math.round(pedido.quantidade * 1000) / 1000;
+      if (!(q > 0) || q > total + 1e-9) throw new ErroDeNegocio(`${item.nome}: escolha de 1 a ${total}.`, 422);
+      if (q < total - 1e-9) {
+        // Separa a linha: a parte escolhida vira uma linha nova, com o mesmo preço e as mesmas escolhas.
+        const nova = await prisma.$transaction(async (tx) => {
+          const sobrou = await tx.comandaItem.updateMany({ where: { id: item.id, empresaId, vendaId: null, canceladoEm: null, quantidade: item.quantidade }, data: { quantidade: Math.round((total - q) * 1000) / 1000 } });
+          if (!sobrou.count) throw Conflito('Este item mudou enquanto a conta era dividida. Atualize a conta.');
+          return tx.comandaItem.create({
+            data: {
+              empresaId, comandaId: c.id, produtoId: item.produtoId, nome: item.nome, quantidade: q, precoUnit: item.precoUnit, escolhas: item.escolhas ?? undefined,
+              observacao: item.observacao, statusCozinha: item.statusCozinha, lancadoPorId: item.lancadoPorId, lancadoEm: item.lancadoEm, prontoEm: item.prontoEm,
+            },
+          });
+        });
+        alvo.push(nova);
+      } else {
+        alvo.push(item);
+      }
+    }
+  }
+  const linhas = linhasDaComanda(alvo);
+  if (!linhas.size) throw new ErroDeNegocio(itens?.length ? 'Escolha ao menos um item.' : 'A comanda está vazia.', 422);
+  const parcial = Boolean(itens?.length);
+  if (!parcial) await prisma.comanda.update({ where: { id: c.id }, data: { status: 'FECHANDO' } });
+  const t = totaisDaConta(alvo, Number(c.taxaServicoPct), null);
   return {
-    comandaId: c.id, filialId: c.filialId, identificacao: c.identificacao, totais: c.totais, taxaServicoPct: Number(c.taxaServicoPct),
+    comandaId: c.id, filialId: c.filialId, identificacao: c.identificacao, taxaServicoPct: Number(c.taxaServicoPct), parcial,
+    itemIds: alvo.map((i) => i.id),
+    totais: { subtotal: t.subtotal, taxaServico: t.taxaServico, total: t.total },
     itens: [...linhas.entries()].map(([produtoId, quantidade]) => ({ produtoId, quantidade })),
   };
 }

@@ -273,11 +273,11 @@ export default function PDV() {
 
   // Etapa D — conta de mesa/comanda enviada pelo salão: os itens entram no carrinho.
   // D3 (SIM-C) — a taxa de serviço da conta é cobrada no caixa (o cliente pode recusar).
-  const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string; taxaServico: number; taxaPct: number } | null>(null);
+  const [comandaNoCaixa, setComandaNoCaixa] = useState<{ comandaId: string; identificacao: string; taxaServico: number; taxaPct: number; itemIds?: string[] } | null>(null);
   const [cobrarTaxaServico, setCobrarTaxaServico] = useState(true);
   useEffect(() => {
     if (!contextoPdv || !filialId) return;
-    let dados: { comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }>; totais?: { taxaServico?: number }; taxaServicoPct?: number } | null = null;
+    let dados: { comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }>; totais?: { taxaServico?: number }; taxaServicoPct?: number; parcial?: boolean; itemIds?: string[] } | null = null;
     try { dados = JSON.parse(sessionStorage.getItem('nexus_comanda_caixa') || 'null'); } catch { dados = null; }
     if (!dados?.comandaId || dados.filialId !== filialId) return;
     sessionStorage.removeItem('nexus_comanda_caixa');
@@ -293,9 +293,9 @@ export default function PDV() {
         if (!r.erro) itens = r.itens; else faltando.push(p.nome);
       }
       setCarrinho(itens);
-      setComandaNoCaixa({ comandaId: dados!.comandaId, identificacao: dados!.identificacao, taxaServico: Number(dados!.totais?.taxaServico ?? 0), taxaPct: Number(dados!.taxaServicoPct ?? 0) });
+      setComandaNoCaixa({ comandaId: dados!.comandaId, identificacao: dados!.identificacao, taxaServico: Number(dados!.totais?.taxaServico ?? 0), taxaPct: Number(dados!.taxaServicoPct ?? 0), ...(dados!.parcial && dados!.itemIds?.length ? { itemIds: dados!.itemIds } : {}) });
       setCobrarTaxaServico(true);
-      setNotice(`Conta ${dados!.identificacao} no caixa.${faltando.length ? ` Atenção: ${faltando.length} item(ns) não entraram; confira.` : ''}`);
+      setNotice(`${dados!.parcial ? 'Parte da conta' : 'Conta'} ${dados!.identificacao} no caixa.${faltando.length ? ` Atenção: ${faltando.length} item(ns) não entraram; confira.` : ''}`);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contextoPdv, filialId]);
@@ -1084,7 +1084,7 @@ export default function PDV() {
         caixaId: caixa.id,
         origem: 'PDV',
         // D2/D3 — venda da conta da mesa: o servidor confere os itens, cobra a taxa e dá a mesa como paga.
-        ...(comandaNoCaixa ? { comandaId: comandaNoCaixa.comandaId, cobrarTaxaServico } : {}),
+        ...(comandaNoCaixa ? { comandaId: comandaNoCaixa.comandaId, cobrarTaxaServico, ...(comandaNoCaixa.itemIds ? { comandaItemIds: comandaNoCaixa.itemIds } : {}) } : {}),
         ...(autorizacaoDesconto && autorizacaoDesconto.expiraEm > Date.now() ? { autorizacaoSupervisor: autorizacaoDesconto.token } : {}),
         itens: carrinho.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade, desconto: i.desconto })),
         pagamentos: pagamentosVenda.map((p) => ({
@@ -1209,10 +1209,13 @@ export default function PDV() {
       const aut = await obterAutorizacao('CANCELAMENTO');
       const { data } = await api.post(`/vendas/${venda.id}/cancelar`, { motivo }, { headers: cabecalhoAut(aut.token) });
       setVendaACancelar(null);
-      setNotice('Venda cancelada: estoque devolvido e gaveta ajustada.');
+      const pixDevolvido = Number(data?.estorno?.pix?.valor ?? 0);
+      setNotice(pixDevolvido > 0
+        ? `Venda cancelada: estoque devolvido e ${brl(pixDevolvido)} em PIX ${data?.estorno?.pix?.emProcessamento ? 'em devolução pelo provedor' : 'devolvidos ao cliente'}.`
+        : 'Venda cancelada: estoque devolvido e gaveta ajustada.');
       await Promise.all([carregarCaixa(), carregarProdutos(busca)]);
       await imprimirComprovante('Comprovante de cancelamento', renderCancelamentoVenda({
-        vendaId: venda.id, total: Number(venda.total), motivo: data?.motivo ?? motivo, dinheiroDevolvido: Number(data?.estorno?.dinheiro ?? 0),
+        vendaId: venda.id, total: Number(venda.total), motivo: data?.motivo ?? motivo, dinheiroDevolvido: Number(data?.estorno?.dinheiro ?? 0), pixDevolvido: pixDevolvido || undefined,
         operadorNome: caixa?.usuario?.nome ?? null, autorizadoPorNome: data?.autorizadoPor?.nome ?? aut.nome, quando: new Date().toISOString(),
       }, nomeLoja(), brl));
     } catch (err: any) { setErroCancelamento(err?.response?.data?.error || err?.message || 'Não foi possível cancelar a venda.'); }
@@ -1888,12 +1891,13 @@ export default function PDV() {
         const v = vendaACancelar;
         const pagamentos: Array<{ forma: string; valor: unknown }> = v.pagamentos?.length ? v.pagamentos : [{ forma: v.formaPagamento, valor: v.total }];
         const dinheiro = pagamentos.filter((p) => p.forma === 'DINHEIRO').reduce((s, p) => s + Number(p.valor), 0);
+        const pix = pagamentos.filter((p) => p.forma === 'PIX').reduce((s, p) => s + Number(p.valor), 0);
         const formas = [...new Set(pagamentos.map((p) => ROTULO_FORMA[p.forma] ?? p.forma))].join(' + ');
         const qtdItens = v.itens?.length ?? 0;
         const motivoFinal = (motivoTexto.trim() || motivoRapido).trim();
         return (
           <Modal titulo="Cancelar venda" onFechar={() => { if (!cancelando) setVendaACancelar(null); }}>
-            <p style={{ fontSize: 12, opacity: 0.7, margin: '-6px 0 12px' }}>Regras: só vendas do dia; o dinheiro é devolvido pela gaveta aberta agora; venda com PIX não é cancelada no PDV (devolução de PIX ainda não integrada).</p>
+            <p style={{ fontSize: 12, opacity: 0.7, margin: '-6px 0 12px' }}>Regras: só vendas do dia; o dinheiro é devolvido pela gaveta aberta agora e o PIX volta ao cliente pelo Asaas/Mercado Pago.</p>
             <div style={{ background: 'var(--nexus-panel-2)', border: '1px solid var(--nexus-border)', borderRadius: 12, padding: '10px 12px', marginBottom: 14, fontSize: 13 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Venda #{String(v.id).slice(-5)} · {new Date(v.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span><strong>{brl(Number(v.total))}</strong></div>
               <div style={{ display: 'flex', justifyContent: 'space-between', opacity: 0.8 }}><span>{qtdItens} {qtdItens === 1 ? 'item' : 'itens'} · {formas}</span>{caixa?.numero != null && <span>Caixa {String(caixa.numero).padStart(2, '0')}</span>}</div>
@@ -1915,10 +1919,8 @@ export default function PDV() {
               <li>os produtos voltam para o estoque;</li>
               <li>a venda sai do faturamento, do ticket médio e da meta do dia;</li>
               {dinheiro > 0 && <li>{brl(dinheiro)} em dinheiro são devolvidos ao cliente (saem da gaveta aberta).</li>}
+              {pix > 0 && <li>⚡ {brl(pix)} em PIX voltam para o cliente pelo Asaas/Mercado Pago (a devolução é pedida na hora).</li>}
             </ul>
-            {pagamentos.some((p) => p.forma === 'PIX') && (
-              <p role="alert" className="admin-message admin-error" style={{ margin: '0 0 10px' }}>⚡ Esta venda tem PIX: a devolução pelo provedor ainda não está integrada. Procure o gestor.</p>
-            )}
             {camposSupervisor('Cancelar venda paga exige autorização do supervisor')}
             <div role="note" style={{ background: 'rgba(239,68,68,.10)', border: '1px solid rgba(239,68,68,.35)', color: '#dc2626', borderRadius: 10, padding: '8px 10px', fontSize: 12.5, marginBottom: 12 }}>
               ⚠ Esta ação não pode ser desfeita e fica registrada com seu nome e o motivo.
@@ -1927,7 +1929,7 @@ export default function PDV() {
             <div style={{ display: 'flex', gap: 10 }}>
               <button type="button" className="admin-secondary" style={{ flex: 1, padding: 12 }} disabled={Boolean(cancelando)} onClick={() => setVendaACancelar(null)}>Voltar</button>
               <button type="button" style={{ flex: 1, padding: 12, borderRadius: 10, border: 0, background: '#dc2626', color: '#fff', fontWeight: 700, opacity: cancelando || motivoFinal.length < MOTIVO_MINIMO ? 0.5 : 1 }}
-                disabled={Boolean(cancelando) || motivoFinal.length < MOTIVO_MINIMO || pagamentos.some((p) => p.forma === 'PIX')} onClick={() => void confirmarCancelamento()}>
+                disabled={Boolean(cancelando) || motivoFinal.length < MOTIVO_MINIMO} onClick={() => void confirmarCancelamento()}>
                 {cancelando ? 'Cancelando…' : 'Confirmar cancelamento'}
               </button>
             </div>

@@ -6,6 +6,7 @@ import ModuleHeader from '@/components/ModuleHeader';
 import { Panel, SectionTitle, EmptyState, Badge, TabsPill } from '@/components/ui';
 import { formatBRL, formatDate } from '@/lib/format';
 import { svgEan } from '@/lib/codigo-barras-svg';
+import DevolucaoItens, { type Devolvivel } from '@/components/vendas/DevolucaoItens';
 
 /**
  * Moda (etapa E, lojas de roupa e calçado): grade de tamanho e cor, troca com
@@ -29,7 +30,7 @@ export default function ModaPage() {
   const [aba, setAba] = useState<Aba>('grade');
   return (
     <main className="p-6 md:p-8 space-y-5 max-w-[1400px] mx-auto">
-      <ModuleHeader kicker="Loja de roupas" title="Moda" subtitle="Grade de tamanho e cor, trocas com vale-troca e comissão dos vendedores." />
+      <ModuleHeader kicker="Loja de roupas" title="Moda" subtitle="Grade de tamanho e cor, trocas (vale-troca, dinheiro ou PIX) e comissão dos vendedores." />
       <TabsPill items={ABAS} value={aba} onChange={setAba} />
       {aba === 'grade' && <Grade />}
       {aba === 'trocas' && <Trocas />}
@@ -185,18 +186,11 @@ function Grade() {
 }
 
 // ---------------------------------------------------------------------------
-interface Devolvivel { id: string; status: string; data: string; total: number; cliente: string | null; itens: Array<{ produtoId: string; nome: string; vendida: number; precoMedio: number; jaDevolvida: number; podeDevolver: number }> }
-
 function Trocas() {
   const [busca, setBusca] = useState('');
   const [vendas, setVendas] = useState<any[] | null>(null);
   const [venda, setVenda] = useState<Devolvivel | null>(null);
-  const [qtds, setQtds] = useState<Record<string, string>>({});
-  const [motivo, setMotivo] = useState('Troca de tamanho');
-  const [validade, setValidade] = useState('90');
   const [erro, setErro] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
-  const [vale, setVale] = useState<any>(null);
   const [codigo, setCodigo] = useState('');
   const [consulta, setConsulta] = useState<any>(null);
 
@@ -210,28 +204,8 @@ function Trocas() {
   }, [busca]);
 
   async function abrir(id: string) {
-    setErro(null); setVale(null); setQtds({});
+    setErro(null);
     try { const { data } = await api.get<Devolvivel>(`/vendas/${id}/devolvivel`); setVenda(data); } catch (e: any) { setErro(msgErro(e, 'Venda não encontrada.')); }
-  }
-
-  const escolhidos = venda ? venda.itens.map((i) => ({ produtoId: i.produtoId, quantidade: Number((qtds[i.produtoId] ?? '').replace(',', '.')) || 0, preco: i.precoMedio })).filter((i) => i.quantidade > 0) : [];
-  const estimado = escolhidos.reduce((s, i) => s + i.quantidade * i.preco, 0);
-
-  async function devolver() {
-    if (!venda || !escolhidos.length) return;
-    setEnviando(true); setErro(null);
-    try {
-      const { data } = await api.post(`/vendas/${venda.id}/devolucao`, { itens: escolhidos.map(({ produtoId, quantidade }) => ({ produtoId, quantidade })), motivo, ...(Number(validade) > 0 ? { validadeDias: Number(validade) } : {}) });
-      setVale(data); setQtds({});
-      void abrir(venda.id).then(() => setVale(data));
-    } catch (e: any) { setErro(msgErro(e, 'Não foi possível registrar a troca.')); } finally { setEnviando(false); }
-  }
-
-  function imprimirVale(v: any) {
-    const w = window.open('', '_blank');
-    if (!w) return;
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Vale-troca</title><style>body{font-family:Arial,sans-serif;width:72mm;margin:4mm;text-align:center}h1{font-size:14pt;margin:0 0 2mm}.c{font-size:18pt;font-weight:bold;letter-spacing:1px;border:2px dashed #000;padding:2mm;margin:3mm 0}.v{font-size:16pt;font-weight:bold}p{font-size:9pt;margin:1mm 0}</style></head><body><h1>VALE-TROCA</h1><div class="c">${esc(v.vale.codigo)}</div><div class="v">${formatBRL(v.vale.saldo)}</div>${v.vale.validade ? `<p>Válido até ${esc(formatDate(v.vale.validade))}</p>` : '<p>Sem prazo de validade</p>'}<p>Apresente este código no caixa.</p><script>window.onload=()=>window.print()</script></body></html>`);
-    w.document.close();
   }
 
   async function consultar() {
@@ -268,41 +242,9 @@ function Trocas() {
       </div>
 
       <Panel>
-        {!venda ? <EmptyState title="Escolha a venda" description="Marque as peças que voltaram. Elas entram de novo no estoque e o cliente recebe um vale-troca com o valor pago (já com os descontos)." /> : (
-          <>
-            <SectionTitle kicker={`${formatDate(venda.data)} · ${venda.cliente ?? 'Consumidor final'}`}>Venda #{venda.id.slice(-5)} · {formatBRL(venda.total)}</SectionTitle>
-            {erro && <p role="alert" className="mt-3 text-[12px] text-red-300">{erro}</p>}
-            <table className="mt-4 w-full text-[12.5px]">
-              <thead><tr className="text-white/45 text-left"><th className="py-2 pr-3 font-medium">Peça</th><th className="py-2 pr-3 font-medium text-right">Comprou</th><th className="py-2 pr-3 font-medium text-right">Já voltou</th><th className="py-2 font-medium text-right">Devolver agora</th></tr></thead>
-              <tbody>
-                {venda.itens.map((i) => (
-                  <tr key={i.produtoId} className="border-t border-white/[0.06]">
-                    <td className="py-2 pr-3 text-white">{i.nome}<div className="text-[11px] text-white/40">{formatBRL(i.precoMedio)} cada</div></td>
-                    <td className="py-2 pr-3 text-right text-white/70">{i.vendida}</td>
-                    <td className="py-2 pr-3 text-right text-white/50">{i.jaDevolvida || '—'}</td>
-                    <td className="py-2 text-right">
-                      <input type="number" min="0" max={i.podeDevolver} step="1" disabled={i.podeDevolver <= 0} value={qtds[i.produtoId] ?? ''} placeholder="0"
-                        onChange={(e) => setQtds((q) => ({ ...q, [i.produtoId]: e.target.value }))} className={`${campo} w-20 text-right`} aria-label={`Devolver ${i.nome}`} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="mt-4 grid grid-cols-1 md:grid-cols-[1fr_160px] gap-3 text-[12px] text-white/60">
-              <label className="space-y-1">Motivo<input value={motivo} onChange={(e) => setMotivo(e.target.value)} className={`${campo} w-full`} /></label>
-              <label className="space-y-1">Vale válido por (dias)<input value={validade} onChange={(e) => setValidade(e.target.value)} inputMode="numeric" className={`${campo} w-full`} /></label>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <button type="button" className={botao} disabled={enviando || !escolhidos.length || motivo.trim().length < 3} onClick={() => void devolver()}>{enviando ? 'Registrando…' : 'Registrar troca e gerar vale'}</button>
-              {escolhidos.length > 0 && <span className="text-[12px] text-white/55">Vale de cerca de <strong className="text-white">{formatBRL(estimado)}</strong> (o valor exato desconta o desconto da venda)</span>}
-            </div>
-            {vale && (
-              <div className="mt-4 rounded-[12px] border border-emerald-400/30 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-[13px] text-emerald-100">Vale <strong className="text-white text-[15px]">{vale.vale.codigo}</strong> de <strong className="text-white">{formatBRL(vale.vale.saldo)}</strong>. As peças voltaram ao estoque.</div>
-                <button type="button" className={botao2} onClick={() => imprimirVale(vale)}>Imprimir vale</button>
-              </div>
-            )}
-          </>
+        {erro && <p role="alert" className="mb-3 text-[12px] text-red-300">{erro}</p>}
+        {!venda ? <EmptyState title="Escolha a venda" description="Marque as peças que voltaram. Elas entram de novo no estoque e o cliente recebe o valor pago (já com os descontos) em vale-troca, dinheiro ou PIX." /> : (
+          <DevolucaoItens venda={venda} aoAtualizar={() => void abrir(venda.id)} />
         )}
       </Panel>
     </div>

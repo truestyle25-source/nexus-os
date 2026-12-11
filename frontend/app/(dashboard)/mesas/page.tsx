@@ -15,10 +15,10 @@ import { formatBRL } from '@/lib/format';
 interface Comanda {
   id: string; tipo: string; identificacao: string; status: string; pessoas: number | null; clienteNome: string | null;
   taxaServicoPct: string | number; abertaEm: string; filialId: string;
-  totais: { subtotal: number; taxaServico: number; total: number; porPessoa: number | null };
+  totais: { subtotal: number; taxaServico: number; total: number; porPessoa: number | null; pago?: number; restante?: number };
   itens: number; prontosParaServir: number;
 }
-interface Item { id: string; nome: string; quantidade: string | number; precoUnit: string | number; escolhas: Array<{ nome: string }> | null; observacao: string | null; statusCozinha: string | null; canceladoEm: string | null }
+interface Item { id: string; nome: string; quantidade: string | number; precoUnit: string | number; escolhas: Array<{ nome: string }> | null; observacao: string | null; statusCozinha: string | null; canceladoEm: string | null; vendaId?: string | null }
 interface Grupo { grupo: string; obrigatorio: boolean; maximo: number; opcoes: Array<{ nome: string; produtoId?: string | null }> }
 interface Filial { id: string; nome: string }
 
@@ -59,9 +59,10 @@ function Salao() {
   }, [filialId]);
   useEffect(() => { carregar(); const t = setInterval(carregar, 15_000); return () => clearInterval(t); }, [carregar]);
 
-  async function mandarParaCaixa(c: Comanda) {
+  // 10/12 — `itens` = dividir a conta por item: só esses itens vão para o caixa.
+  async function mandarParaCaixa(c: Comanda, itens?: Array<{ itemId: string; quantidade: number }>) {
     try {
-      const { data } = await api.post<{ comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }> }>(`/comandas/${c.id}/fechar`, {});
+      const { data } = await api.post<{ comandaId: string; identificacao: string; filialId: string; itens: Array<{ produtoId: string; quantidade: number }> }>(`/comandas/${c.id}/fechar`, itens?.length ? { itens } : {});
       sessionStorage.setItem('nexus_comanda_caixa', JSON.stringify({ ...data, identificacao: `${NOME_TIPO[c.tipo]} ${c.identificacao}` }));
       router.push('/pdv');
     } catch (e: any) { setErro(e?.message || 'Não foi possível fechar a conta.'); }
@@ -85,6 +86,7 @@ function Salao() {
               <div className="text-[11px] uppercase text-white/40">{NOME_TIPO[c.tipo] ?? c.tipo}</div>
               <div className="text-[24px] font-bold text-white leading-tight">{c.identificacao}</div>
               <div className="mt-1 text-[13px] text-white/80">{formatBRL(c.totais.total)}</div>
+              {(c.totais.pago ?? 0) > 0 && <div className="text-[11.5px] text-amber-200">falta {formatBRL(c.totais.restante ?? 0)}</div>}
               <div className="mt-2 flex flex-wrap gap-1">
                 {c.status === 'FECHANDO' && <Badge tone="amber">No caixa</Badge>}
                 {c.prontosParaServir > 0 && <Badge tone="emerald">{c.prontosParaServir} pronto(s)</Badge>}
@@ -126,11 +128,13 @@ function NovaComanda({ filialId, aoFechar, aoCriar }: { filialId: string; aoFech
   );
 }
 
-function DetalheComanda({ id, outras, aoFechar, aoCaixa }: { id: string; outras: Comanda[]; aoFechar: () => void; aoCaixa: (c: Comanda) => void }) {
+function DetalheComanda({ id, outras, aoFechar, aoCaixa }: { id: string; outras: Comanda[]; aoFechar: () => void; aoCaixa: (c: Comanda, itens?: Array<{ itemId: string; quantidade: number }>) => void }) {
   const [c, setC] = useState<(Comanda & { itens: Item[] }) | null>(null);
   const [lancando, setLancando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [trocar, setTrocar] = useState(false);
+  // Divisão da conta por item: quantos de cada item esta pessoa paga (null = modo normal).
+  const [dividir, setDividir] = useState<Record<string, number> | null>(null);
   const carregar = useCallback(() => { api.get(`/comandas/${id}`).then(({ data }) => setC(data)).catch((e: any) => setErro(e?.message)); }, [id]);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -154,6 +158,12 @@ function DetalheComanda({ id, outras, aoFechar, aoCaixa }: { id: string; outras:
 
   if (!c) return <Janela titulo="…" aoFechar={aoFechar}><div className="h-24 animate-pulse" /></Janela>;
   const ativos = c.itens.filter((i) => !i.canceladoEm);
+  const aPagar = ativos.filter((i) => !i.vendaId);
+  const pctServico = Number(c.taxaServicoPct) || 0;
+  const escolhidos = dividir ? aPagar.filter((i) => (dividir[i.id] ?? 0) > 0).map((i) => ({ itemId: i.id, quantidade: dividir[i.id], valor: dividir[i.id] * Number(i.precoUnit) })) : [];
+  const consumoEscolhido = Math.round(escolhidos.reduce((s, e) => s + e.valor, 0) * 100) / 100;
+  const servicoEscolhido = Math.round(consumoEscolhido * pctServico) / 100;
+  const mudarParte = (item: Item, q: number) => setDividir((d) => ({ ...(d ?? {}), [item.id]: Math.max(0, Math.min(Number(item.quantidade), q)) }));
   return (
     <Janela titulo={`${NOME_TIPO[c.tipo] ?? c.tipo} ${c.identificacao}`} aoFechar={aoFechar} largo>
       {c.status === 'FECHANDO' && <div className="rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200">A conta está no caixa. Para lançar mais, reabra.</div>}
@@ -166,10 +176,23 @@ function DetalheComanda({ id, outras, aoFechar, aoCaixa }: { id: string; outras:
               {(i.escolhas?.length || i.observacao) && <div className="text-[11.5px] text-white/45">{[...(i.escolhas ?? []).map((e) => e.nome), i.observacao].filter(Boolean).join(' · ')}</div>}
             </div>
             <div className="text-right shrink-0">
-              <div className="text-[13px] text-white/80">{formatBRL(Number(i.quantidade) * Number(i.precoUnit))}</div>
-              {i.statusCozinha && <Badge tone={COZINHA[i.statusCozinha]?.t ?? 'neutral'}>{COZINHA[i.statusCozinha]?.r ?? i.statusCozinha}</Badge>}
+              <div className={`text-[13px] ${i.vendaId ? 'text-white/40 line-through' : 'text-white/80'}`}>{formatBRL(Number(i.quantidade) * Number(i.precoUnit))}</div>
+              {i.vendaId ? <Badge tone="emerald">pago</Badge> : i.statusCozinha && <Badge tone={COZINHA[i.statusCozinha]?.t ?? 'neutral'}>{COZINHA[i.statusCozinha]?.r ?? i.statusCozinha}</Badge>}
             </div>
-            {c.status === 'ABERTA' && (
+            {dividir && !i.vendaId && (
+              <div className="flex items-center gap-1 shrink-0" aria-label={`Quantos ${i.nome} esta pessoa paga`}>
+                {Number(i.quantidade) > 1 ? (
+                  <>
+                    <button type="button" className="h-8 w-8 rounded-[8px] border border-white/10 text-white/70" onClick={() => mudarParte(i, (dividir[i.id] ?? 0) - 1)}>−</button>
+                    <span className="w-6 text-center text-[14px] text-white font-bold">{dividir[i.id] ?? 0}</span>
+                    <button type="button" className="h-8 w-8 rounded-[8px] border border-white/10 text-white/70" onClick={() => mudarParte(i, (dividir[i.id] ?? 0) + 1)}>+</button>
+                  </>
+                ) : (
+                  <input type="checkbox" className="w-5 h-5 accent-[#7C3AED]" checked={(dividir[i.id] ?? 0) > 0} onChange={(e) => mudarParte(i, e.target.checked ? 1 : 0)} aria-label={`Pagar ${i.nome}`} />
+                )}
+              </div>
+            )}
+            {c.status === 'ABERTA' && !dividir && !i.vendaId && (
               <div className="flex flex-col gap-1 shrink-0">
                 {i.statusCozinha === 'PRONTO' && <button type="button" onClick={() => servir(i)} className="text-[11px] text-emerald-300">servir</button>}
                 <button type="button" onClick={() => cancelarItem(i)} className="text-[11px] text-white/35 hover:text-red-300">cancelar</button>
@@ -182,15 +205,35 @@ function DetalheComanda({ id, outras, aoFechar, aoCaixa }: { id: string; outras:
         <div className="flex justify-between text-white/60"><span>Consumo</span><span>{formatBRL(c.totais.subtotal)}</span></div>
         {c.totais.taxaServico > 0 && <div className="flex justify-between text-white/60"><span>Serviço ({Number(c.taxaServicoPct)}%)</span><span>{formatBRL(c.totais.taxaServico)}</span></div>}
         <div className="flex justify-between text-white font-bold text-[15px]"><span>Total</span><span>{formatBRL(c.totais.total)}</span></div>
-        {c.totais.porPessoa && <div className="flex justify-between text-white/45 text-[12px]"><span>Por pessoa ({c.pessoas})</span><span>{formatBRL(c.totais.porPessoa)}</span></div>}
+        {(c.totais.pago ?? 0) > 0 && (
+          <>
+            <div className="flex justify-between text-emerald-300/80 text-[12.5px]"><span>Já pago no caixa (consumo)</span><span>{formatBRL(c.totais.pago ?? 0)}</span></div>
+            <div className="flex justify-between text-amber-200 font-semibold"><span>Falta pagar</span><span>{formatBRL(c.totais.restante ?? 0)}</span></div>
+          </>
+        )}
+        {c.totais.porPessoa && <div className="flex justify-between text-white/45 text-[12px]"><span>{(c.totais.pago ?? 0) > 0 ? 'Falta por pessoa' : 'Por pessoa'} ({c.pessoas})</span><span>{formatBRL(c.totais.porPessoa)}</span></div>}
       </div>
+      {dividir && (
+        <div className="rounded-[12px] border border-[#7C3AED]/40 bg-[#7C3AED]/10 px-3 py-2 text-[13px] space-y-1">
+          <div className="text-[12px] text-white/60">Marque o que esta pessoa vai pagar. A mesa continua aberta para os outros.</div>
+          <div className="flex justify-between text-white/80"><span>Consumo escolhido</span><span>{formatBRL(consumoEscolhido)}</span></div>
+          {servicoEscolhido > 0 && <div className="flex justify-between text-white/60"><span>Serviço ({pctServico}%)</span><span>{formatBRL(servicoEscolhido)}</span></div>}
+          <div className="flex justify-between text-white font-bold"><span>Esta pessoa paga</span><span>{formatBRL(consumoEscolhido + servicoEscolhido)}</span></div>
+        </div>
+      )}
       {erro && <p role="alert" className="text-red-300 text-[12px]">{erro}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        {c.status === 'ABERTA' ? (
+        {dividir ? (
+          <>
+            <button type="button" className={botao2} onClick={() => setDividir(null)}>Voltar</button>
+            <button type="button" className={botao} disabled={!escolhidos.length} onClick={() => aoCaixa(c, escolhidos.map(({ itemId, quantidade }) => ({ itemId, quantidade })))}>Cobrar esta parte no caixa</button>
+          </>
+        ) : c.status === 'ABERTA' ? (
           <>
             {outras.length > 0 && <button type="button" className={botao2} onClick={() => setTrocar((v) => !v)}>Trocar de mesa</button>}
             <button type="button" className={botao2} onClick={() => setLancando(true)}>+ Pedido</button>
-            <button type="button" className={botao} disabled={!ativos.length} onClick={() => aoCaixa(c)}>Fechar conta no caixa</button>
+            {aPagar.length > 1 || aPagar.some((i) => Number(i.quantidade) > 1) ? <button type="button" className={botao2} onClick={() => setDividir({})}>Dividir por item</button> : null}
+            <button type="button" className={botao} disabled={!aPagar.length} onClick={() => aoCaixa(c)}>{(c.totais.pago ?? 0) > 0 ? 'Fechar o restante no caixa' : 'Fechar conta no caixa'}</button>
           </>
         ) : (
           <>

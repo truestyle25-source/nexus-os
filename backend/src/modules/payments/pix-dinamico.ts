@@ -43,8 +43,14 @@ export interface ProvedorPix {
   id: IdProvedorPix;
   criar(p: { empresaId: string; txid: string; valor: number; descricao: string; expiraEm: Date; emailPagador: string; urlAviso: string | null }): Promise<CobrancaCriada>;
   consultar(p: { empresaId: string; idProvedor: string }): Promise<SituacaoNoProvedor>;
+  /** 10/12 — devolve ao cliente `valor` do PIX `idProvedor` (total ou parcial). */
+  devolver?(p: { empresaId: string; idProvedor: string; valor: number; chave: string; descricao: string }): Promise<DevolucaoNoProvedor>;
 }
 
+/** CONCLUIDA = dinheiro devolvido; EM_PROCESSAMENTO = aceita, o provedor ainda vai concluir. */
+export interface DevolucaoNoProvedor { status: 'CONCLUIDA' | 'EM_PROCESSAMENTO'; idDevolucao: string | null; statusProvedor: string }
+
+export function haProvedorPixDeTeste(): boolean { return provedorDeTeste !== null; }
 let provedorDeTeste: ((empresaId: string) => ProvedorPix | null) | null = null;
 /** Só para testes automáticos: nenhum dinheiro de verdade passa por aqui. */
 export function definirProvedorPixDeTeste(fn: ((empresaId: string) => ProvedorPix | null) | null): void {
@@ -70,6 +76,13 @@ function erroDoProvedor(nome: string, r: { status: number; json: any }): ErroDeN
   if (r.status === 401 || r.status === 403) return new ErroDeNegocio(`${nome}: credencial recusada. Reconecte na Central de Integrações.`, 502);
   const detalhe = r.json?.errors?.[0]?.description ?? r.json?.message ?? `HTTP ${r.status}`;
   return new ErroDeNegocio(`${nome} recusou o PIX: ${String(detalhe).slice(0, 200)}`, 502);
+}
+
+function erroDaDevolucao(nome: string, r: { status: number; json: any }): ErroDeNegocio {
+  if (r.status === 0) return new ErroDeNegocio(`${nome}: sem comunicação (timeout ou rede). Nada foi devolvido; tente de novo.`, 502);
+  if (r.status === 401 || r.status === 403) return new ErroDeNegocio(`${nome}: credencial recusada. Reconecte na Central de Integrações.`, 502);
+  const detalhe = r.json?.errors?.[0]?.description ?? r.json?.message ?? `HTTP ${r.status}`;
+  return new ErroDeNegocio(`${nome} recusou a devolução do PIX: ${String(detalhe).slice(0, 200)}`, 502);
 }
 
 function provedorAsaas(cred: { config: Record<string, string>; segredos: Record<string, string> }): ProvedorPix {
@@ -106,6 +119,15 @@ function provedorAsaas(cred: { config: Record<string, string>; segredos: Record<
         pagoEm: r.json.paymentDate ? new Date(r.json.paymentDate) : null, referencia: r.json.externalReference ? String(r.json.externalReference) : null,
       };
     },
+    // docs.asaas.com/reference/estornar-cobranca: POST /v3/payments/{id}/refund {value, description};
+    // PIX aceita devolução total ou várias parciais até o valor da cobrança.
+    async devolver({ idProvedor, valor, descricao }) {
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(idProvedor)) throw new ErroDeNegocio('Cobrança inválida.', 422);
+      const r = await chamar(`${base}/payments/${idProvedor}/refund`, { method: 'POST', headers: h, body: { value: valor, description: descricao.slice(0, 200) } });
+      if (!r.ok) throw erroDaDevolucao('Asaas', r);
+      const st = String(r.json?.status ?? '');
+      return { status: st === 'REFUNDED' ? 'CONCLUIDA' : 'EM_PROCESSAMENTO', idDevolucao: r.json?.refunds?.[0]?.id ? String(r.json.refunds[0].id) : null, statusProvedor: st };
+    },
   };
 }
 
@@ -135,6 +157,16 @@ function provedorMercadoPago(cred: { segredos: Record<string, string> }): Proved
         pagoEm: r.json.date_approved ? new Date(r.json.date_approved) : null, referencia: r.json.external_reference ? String(r.json.external_reference) : null,
       };
     },
+    // developers/pt/reference/payments: POST /v1/payments/{id}/refunds {amount} com X-Idempotency-Key
+    // (repetir a mesma chave não devolve duas vezes).
+    async devolver({ idProvedor, valor, chave }) {
+      if (!/^[0-9]{1,30}$/.test(idProvedor)) throw new ErroDeNegocio('Cobrança inválida.', 422);
+      const r = await chamar(`https://api.mercadopago.com/v1/payments/${idProvedor}/refunds`, { method: 'POST', headers: { ...h, 'X-Idempotency-Key': chave.slice(0, 64) }, body: { amount: valor } });
+      if (!r.ok) throw erroDaDevolucao('Mercado Pago', r);
+      const st = String(r.json?.status ?? '');
+      if (st === 'rejected' || st === 'cancelled') throw new ErroDeNegocio(`Mercado Pago recusou a devolução do PIX (${st}).`, 502);
+      return { status: st === 'approved' ? 'CONCLUIDA' : 'EM_PROCESSAMENTO', idDevolucao: r.json?.id != null ? String(r.json.id) : null, statusProvedor: st };
+    },
   };
 }
 
@@ -157,7 +189,7 @@ export async function pixDisponivel(empresaId: string): Promise<boolean> {
   return (await provedorPixDaEmpresa(empresaId)) !== null;
 }
 
-const ID_GRAVADO_PARA: Record<string, IdProvedorPix> = { ASAAS: 'asaas', MERCADO_PAGO: 'mercadopago' };
+export const ID_GRAVADO_PARA: Record<string, IdProvedorPix> = { ASAAS: 'asaas', MERCADO_PAGO: 'mercadopago' };
 
 /** Gera o QR Code do caixa. Devolve exatamente o que o PixQrCodeModal já espera. */
 export async function gerarPixPdv(p: { empresaId: string; usuarioId: string | null; emailUsuario: string; filialId: string | null; valor: number; baseUrlPublica: string | null; descricao?: string; validadeMin?: number }) {

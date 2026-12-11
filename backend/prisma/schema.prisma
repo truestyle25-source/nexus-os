@@ -194,6 +194,7 @@ model Empresa {
   participanteTreinamentos ParticipanteTreinamento[]
   pesquisaBemEstars        PesquisaBemEstar[]
   pixCobrancas             PixCobranca[]
+  pixDevolucoes            PixDevolucao[]
   pixSettingsLista         PixSettings[]
   cartaoCobrancas          CartaoCobranca[]
   transferenciasEstoque    TransferenciaEstoque[]
@@ -2646,6 +2647,36 @@ model PixCobranca {
   @@index([vendaId])
 }
 
+/// 10/12 — devolução do PIX ao cliente (cancelamento da venda ou devolução de itens).
+/// AUTOMATICA = pedida ao Asaas/Mercado Pago da empresa; MANUAL = o gestor confirmou que
+/// devolveu pelo banco. A chave impede devolver duas vezes o mesmo valor numa nova tentativa.
+model PixDevolucao {
+  id                String   @id @default(cuid())
+  empresaId         String
+  empresa           Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  vendaId           String
+  pixCobrancaId     String?
+  devolucaoVendaId  String?
+  chave             String   @unique
+  valor             Decimal  @db.Decimal(12, 2)
+  // AUTOMATICA | MANUAL
+  modo              String   @default("AUTOMATICA")
+  // SOLICITADA | CONCLUIDA | EM_PROCESSAMENTO | FALHOU
+  status            String   @default("SOLICITADA")
+  provedor          String?
+  idDevolucao       String?
+  statusProvedor    String?
+  erro              String?
+  motivo            String?
+  usuarioId         String
+  autorizadoPorId   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([empresaId, vendaId])
+  @@index([pixCobrancaId])
+}
+
 model ChaveApi {
   id                 String    @id @default(cuid())
   empresaId          String
@@ -4913,9 +4944,13 @@ model ComandaItem {
   canceladoEm   DateTime?
   canceladoPor  String?
   motivoCancel  String?
+  // 10/12: divisão da conta por item. A venda que pagou este item (null = ainda não pago).
+  vendaId       String?
+  pagoEm        DateTime?
 
   @@index([empresaId, statusCozinha])
   @@index([comandaId])
+  @@index([vendaId])
 }
 
 // =============================================================================
@@ -4951,10 +4986,13 @@ model DevolucaoVenda {
   itens       Json
   valor       Decimal  @db.Decimal(12, 2)
   motivo      String
-  // VALE_TROCA | DINHEIRO (dinheiro sai do caixa como estorno — só com o caixa aberto)
+  // VALE_TROCA | DINHEIRO (sai da gaveta aberta como estorno) | PIX (devolvido pelo provedor)
   destino     String   @default("VALE_TROCA")
   valeTrocaId String?
   usuarioId   String
+  // 10/12: devolução em DINHEIRO (gaveta) ou PIX: caixa de onde saiu e quem autorizou.
+  caixaId         String?
+  autorizadoPorId String?
   createdAt   DateTime @default(now())
 
   @@index([empresaId, vendaId])

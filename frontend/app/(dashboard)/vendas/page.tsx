@@ -30,6 +30,7 @@ import KpiCard from '@/components/ui/KpiCard';
 import TabsPill from '@/components/ui/TabsPill';
 import { formatBRL, formatDate, formatDateTime, formatPct, formatTime, shortId } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
+import DevolucaoItens, { type Devolvivel } from '@/components/vendas/DevolucaoItens';
 
 /**
  * CSS local (mesmo padrão do PDV): o visual do layout de referência —
@@ -222,6 +223,7 @@ function VendaDrawer({
   onClose,
   onImprimir,
   onEstornar,
+  onDevolver,
   onVerNfe,
   onEmitirNfe,
 }: {
@@ -232,6 +234,8 @@ function VendaDrawer({
   onClose: () => void;
   onImprimir: () => void;
   onEstornar: (venda: any) => void;
+  /** 10/12: devolver só alguns itens (vale-troca, dinheiro ou PIX). */
+  onDevolver?: (venda: any) => void;
   /** Fase 4 · plano 3: presente quando a Focus NFe está conectada. */
   onVerNfe?: (venda: any) => void;
   /** Próxima fase · item 7: NF-e (modelo 55) para venda a empresa (cliente com CNPJ). */
@@ -384,6 +388,16 @@ function VendaDrawer({
                     <FileText className="h-3.5 w-3.5" /> NF-e empresa
                   </button>
                 )}
+                {onDevolver && venda.status === 'FINALIZADA' && (
+                  <button
+                    type="button"
+                    onClick={() => onDevolver(venda)}
+                    title="Devolver alguns itens: o cliente recebe em vale-troca, dinheiro ou PIX"
+                    className="h-10 px-4 rounded-full bg-white/[0.06] border border-white/[0.06] text-[12.5px] text-white/80 hover:text-white flex items-center gap-1.5 transition"
+                  >
+                    <Package className="h-3.5 w-3.5" /> Devolver itens
+                  </button>
+                )}
                 {podeEstornar && venda.status === 'FINALIZADA' && (
                   <button
                     type="button"
@@ -417,12 +431,20 @@ function EstornoModal({
   venda: any;
   enviando: boolean;
   onClose: () => void;
-  onConfirmar: (dados: { motivo: string; estornarEstoque: boolean; estornarFinanceiro: boolean }) => void;
+  onConfirmar: (dados: { motivo: string; estornarEstoque: boolean; estornarFinanceiro: boolean; pixDevolvidoManualmente?: boolean }) => void;
 }) {
   const [motivo, setMotivo] = useState('');
+  // 10/12 — PIX da venda: volta ao cliente pelo provedor; o que não passou por ele, o gestor confirma.
+  const [pix, setPix] = useState<{ recebido: number; devolvivel: number; semProvedor: number } | null>(null);
+  const [pixPorFora, setPixPorFora] = useState(false);
+  useEffect(() => {
+    if (!venda?.id) return;
+    api.get(`/vendas/${venda.id}/devolvivel`).then(({ data }) => setPix(data?.pix ?? null)).catch(() => setPix(null));
+  }, [venda?.id]);
   const [estornarEstoque, setEstornarEstoque] = useState(true);
   const [estornarFinanceiro, setEstornarFinanceiro] = useState(true);
-  const valido = motivo.trim().length >= 3 && !enviando;
+  const precisaPorFora = estornarFinanceiro && (pix?.semProvedor ?? 0) > 0;
+  const valido = motivo.trim().length >= 3 && !enviando && (!precisaPorFora || pixPorFora);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -485,6 +507,18 @@ function EstornoModal({
             </p>
           </div>
 
+          {estornarFinanceiro && pix && pix.recebido > 0 && (
+            <div className="rounded-[12px] bg-[#121221] border border-white/[0.05] p-3 space-y-2 text-[12px] text-white/75">
+              {pix.devolvivel > 0 && <p>⚡ {formatBRL(pix.devolvivel)} em PIX voltam para o cliente pelo Asaas/Mercado Pago, na hora.</p>}
+              {pix.semProvedor > 0 && (
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="checkbox" checked={pixPorFora} onChange={(e) => setPixPorFora(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[#7C3AED]" />
+                  <span>{formatBRL(pix.semProvedor)} deste PIX não passou pelo Asaas/Mercado Pago. <strong className="text-white">Já devolvi pelo app do banco</strong> (PIX devolvido por fora).</span>
+                </label>
+              )}
+            </div>
+          )}
+
           <div className="rounded-[10px] bg-amber-400/10 border border-amber-400/20 p-2.5 text-[11px] text-amber-200 leading-relaxed">
             Ação irreversível. A venda fica com status CANCELADA e não é possível reabri-la.
           </div>
@@ -494,7 +528,7 @@ function EstornoModal({
             <button
               type="button"
               disabled={!valido}
-              onClick={() => onConfirmar({ motivo: motivo.trim(), estornarEstoque, estornarFinanceiro })}
+              onClick={() => onConfirmar({ motivo: motivo.trim(), estornarEstoque, estornarFinanceiro, ...(precisaPorFora && pixPorFora ? { pixDevolvidoManualmente: true } : {}) })}
               className="flex-1 h-10 rounded-full bg-red-500 hover:bg-red-600 disabled:opacity-30 disabled:cursor-not-allowed text-white text-[13px] font-semibold transition"
             >
               {enviando ? 'Estornando…' : 'Confirmar estorno'}
@@ -775,20 +809,31 @@ export default function Vendas() {
   }
 
   // ---- Estorno (modal) ----
-  async function confirmarEstorno(dados: { motivo: string; estornarEstoque: boolean; estornarFinanceiro: boolean }) {
+  const [devolucao, setDevolucao] = useState<Devolvivel | null>(null);
+  async function recarregarDevolucao(id: string) {
+    try { const { data } = await api.get<Devolvivel>(`/vendas/${id}/devolvivel`); setDevolucao(data); } catch (err) { setError(msgErro(err, 'Venda não encontrada.')); }
+  }
+  async function abrirDevolucao(venda: any) {
+    setError(null); setNotice(null);
+    fecharDetalhe();
+    await recarregarDevolucao(venda.id);
+  }
+
+  async function confirmarEstorno(dados: { motivo: string; estornarEstoque: boolean; estornarFinanceiro: boolean; pixDevolvidoManualmente?: boolean }) {
     if (!estorno) return;
     setEstornando(true);
     setError(null);
     setNotice(null);
     try {
-      await api.post(`/vendas/${estorno.id}/cancelar`, dados);
+      const { data } = await api.post(`/vendas/${estorno.id}/cancelar`, dados);
+      const pixDevolvido = Number(data?.estorno?.pix?.valor ?? 0);
       const partes = [
         dados.estornarEstoque ? 'estoque' : null,
         dados.estornarFinanceiro ? 'financeiro, indicadores, metas, cliente e caixa' : null,
       ].filter(Boolean);
       setNotice(
         partes.length
-          ? `Venda #${shortId(estorno.id)} cancelada — estorno de ${partes.join(' e ')}.`
+          ? `Venda #${shortId(estorno.id)} cancelada — estorno de ${partes.join(' e ')}.${pixDevolvido > 0 ? ` PIX de ${formatBRL(pixDevolvido)} ${data?.estorno?.pix?.modo === 'MANUAL' ? 'registrado como devolvido pelo banco' : 'devolvido ao cliente'}.` : ''}`
           : `Venda #${shortId(estorno.id)} cancelada sem estorno de estoque/financeiro.`,
       );
       setEstorno(null);
@@ -1205,8 +1250,20 @@ export default function Vendas() {
           onClose={fecharDetalhe}
           onImprimir={() => window.print()}
           onEstornar={(v) => setEstorno(v)}
+          {...(podeEstornar ? { onDevolver: (v: any) => void abrirDevolucao(v) } : {})}
           {...(fiscalLigado ? { onVerNfe: (v: any) => void verNfe(v), onEmitirNfe: (v: any) => void emitirNfe(v) } : {})}
         />
+      )}
+
+      {/* 10/12 — devolução de itens (vale-troca, dinheiro ou PIX) */}
+      {devolucao && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setDevolucao(null)} />
+          <div role="dialog" aria-modal="true" aria-label="Devolver itens" className="vendas-modal relative w-full max-w-[620px] max-h-[92vh] overflow-auto rounded-[20px] bg-[#1A1A2E] border border-white/[0.08] p-6 shadow-2xl">
+            <button type="button" onClick={() => setDevolucao(null)} className="vendas-icon-btn absolute right-4 top-4" aria-label="Fechar devolução"><X className="h-3.5 w-3.5" /></button>
+            <DevolucaoItens venda={devolucao} motivoPadrao="Devolução do cliente" aoAtualizar={() => { void recarregarDevolucao(devolucao.id); void carregarLista(); }} />
+          </div>
+        </div>
       )}
 
       {/* Estorno da venda (modal) */}
