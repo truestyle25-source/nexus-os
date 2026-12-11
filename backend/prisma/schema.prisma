@@ -5818,6 +5818,9 @@ model JornadaTrabalho {
   entrada       String?
   saida         String?
   intervaloMin  Int      @default(60)
+  /// 12x36: saída para o intervalo e volta (HH:MM). Na semanal ficam em cada dia de `dias`.
+  saidaIntervalo String?
+  voltaIntervalo String?
   /// Tolerância diária em minutos (CLT art. 58 §1º: até 5 por marcação, 10 no dia).
   toleranciaMin Int      @default(10)
   ativo         Boolean  @default(true)
@@ -5838,6 +5841,9 @@ model EscalaDia {
   entrada       String?
   saida         String?
   intervaloMin  Int      @default(0)
+  /// Saída para o intervalo e volta (HH:MM); quando preenchidos, intervaloMin = volta − saída.
+  saidaIntervalo String?
+  voltaIntervalo String?
   folga         Boolean  @default(false)
   /// GERADA | MANUAL (a manual não é sobrescrita ao gerar de novo)
   origem        String   @default("GERADA")
