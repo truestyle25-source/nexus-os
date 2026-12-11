@@ -7,6 +7,10 @@ import { avaliarStatusFiscal } from './fiscal.status.js';
 import { cancelarDocumento, consultarDocumento, emitirNfceDaVenda, emitirNfeDaVenda, provedorFiscalDaEmpresa } from './nfce.service.js';
 import { filialDoUsuario, exigirFilialPermitida, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
+import { emitirNfeDevolucao, emitirNfeTransferencia } from './notas-avulsas.service.js';
+import { apuracaoDoMes, gerarSpedContribuicoes, gerarSpedFiscal } from './sped/sped.service.js';
+import { cadastrarNaFocus, situacaoCertificado } from './focus-revenda.service.js';
+import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { emitirCartaCorrecao, inutilizarNumeracao, lacunasNumeracao, listarPendencias, pacoteDoMes, reprocessarPendencias } from './fiscal-atencao.service.js';
 
 export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
@@ -53,6 +57,7 @@ export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
     id: true, vendaId: true, filialId: true, modelo: true, ambiente: true, status: true, numero: true, serie: true, chave: true,
     protocolo: true, mensagem: true, urlDanfe: true, urlXml: true, qrcodeUrl: true, urlConsulta: true, tentativas: true,
     autorizadaEm: true, canceladaEm: true, createdAt: true, updatedAt: true,
+    origem: true, devolucaoId: true, transferenciaId: true, valorTotal: true,
   } as const;
   /** Usuário limitado a uma filial só vê e mexe nas notas da filial dele (regra do P3). */
   const docDaEmpresa = async (req: FastifyRequest, id: string) => {
@@ -73,14 +78,14 @@ export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
     });
     // Dados da venda para a lista (cliente, total, itens), sem custo.
     const vendas = await prisma.venda.findMany({
-      where: { empresaId: user.empresaId, id: { in: docs.map((d) => d.vendaId) } },
+      where: { empresaId: user.empresaId, id: { in: docs.map((d) => d.vendaId).filter((v): v is string => Boolean(v)) } },
       select: { id: true, total: true, createdAt: true, cliente: { select: { nome: true, documento: true } }, itens: { select: { quantidade: true, preco: true, produtoId: true } } },
     });
     const porVenda = new Map(vendas.map((v) => [v.id, v]));
     const produtos = await prisma.produto.findMany({ where: { empresaId: user.empresaId, id: { in: [...new Set(vendas.flatMap((v) => v.itens.map((i) => i.produtoId)))] } }, select: { id: true, nome: true } });
     const nomeDe = new Map(produtos.map((p) => [p.id, p.nome]));
     return docs.map((d) => {
-      const v = porVenda.get(d.vendaId);
+      const v = d.vendaId ? porVenda.get(d.vendaId) : undefined;
       return {
         ...d,
         venda: v ? {
@@ -227,6 +232,111 @@ export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
     reply.header('X-Notas', String(pacote.notas));
     reply.header('X-Arquivos-Faltando', String(pacote.faltando));
     return reply.send(pacote.buffer);
+  });
+
+  // Fase 2 · NF-e de devolução (volta da mercadoria do cliente) e de transferência entre lojas.
+  app.post('/fiscal/devolucoes/:id/nfe', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'criar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { id } = IdDoc.parse(req.params);
+    const dev = await prisma.devolucaoVenda.findFirst({ where: { id, empresaId: user.empresaId }, select: { vendaId: true } });
+    if (!dev) throw NaoEncontrado('Devolução não encontrada.');
+    const venda = await prisma.venda.findFirst({ where: { id: dev.vendaId, empresaId: user.empresaId }, select: { filialId: true } });
+    exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), venda?.filialId ?? null);
+    const doc = await emitirNfeDevolucao(user.empresaId, id, user.id);
+    return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id }, select: camposPublicos });
+  });
+
+  app.post('/fiscal/transferencias/:id/nfe', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'criar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { id } = IdDoc.parse(req.params);
+    const t = await prisma.transferenciaEstoque.findFirst({ where: { id, empresaId: user.empresaId }, select: { filialOrigemId: true } });
+    if (!t) throw NaoEncontrado('Transferência não encontrada.');
+    exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), t.filialOrigemId);
+    const doc = await emitirNfeTransferencia(user.empresaId, id, user.id);
+    return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id }, select: camposPublicos });
+  });
+
+  // ---------------- Fase 2: SPED, apuração mensal, configuração do SPED e certificado A1 (revenda Focus)
+  const Mes = z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) });
+  const entregarArquivo = (reply: any, r: { texto: string; erros: string[]; avisos: string[]; nome: string; hash: string }, forcar: boolean) => {
+    if (r.erros.length && !forcar) return reply.status(422).send({ error: 'O arquivo tem pendências. Corrija ou baixe assim mesmo para conferir no PVA.', erros: r.erros, avisos: r.avisos });
+    reply.header('Content-Type', 'text/plain; charset=utf-8');
+    reply.header('Content-Disposition', `attachment; filename="${r.nome}"`);
+    reply.header('X-Pendencias', String(r.erros.length));
+    reply.header('X-Hash', r.hash);
+    return reply.send(r.texto);
+  };
+
+  app.get('/fiscal/sped/icms-ipi/:mes', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest, reply) => {
+    const user = (req as any).user;
+    const { mes } = Mes.parse(req.params);
+    const q = z.object({ filialId: z.string().min(1), inventario: z.enum(['0', '1']).default('0'), forcar: z.enum(['0', '1']).default('0') }).parse(req.query);
+    exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), q.filialId);
+    const r = await gerarSpedFiscal(user.empresaId, mes, q.filialId, user.id, { inventario: q.inventario === '1' });
+    return entregarArquivo(reply, r, q.forcar === '1');
+  });
+
+  app.get('/fiscal/sped/contribuicoes/:mes', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest, reply) => {
+    const user = (req as any).user;
+    const { mes } = Mes.parse(req.params);
+    const q = z.object({ forcar: z.enum(['0', '1']).default('0') }).parse(req.query);
+    // Arquivo da empresa inteira: só quem enxerga todas as filiais.
+    if (await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS)) throw new ErroDeNegocio('A EFD-Contribuições é da empresa inteira: peça a quem gerencia todas as filiais.', 403);
+    return entregarArquivo(reply, await gerarSpedContribuicoes(user.empresaId, mes, user.id), q.forcar === '1');
+  });
+
+  app.get('/fiscal/apuracao/:mes', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const { mes } = Mes.parse(req.params);
+    const q = z.object({ filialId: z.string().optional() }).parse(req.query);
+    const limite = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
+    exigirFilialPermitida(limite, q.filialId);
+    return apuracaoDoMes(user.empresaId, mes, q.filialId ?? limite ?? null);
+  });
+
+  app.get('/fiscal/apuracoes', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const q = z.object({ tipo: z.enum(['EFD_ICMS_IPI', 'EFD_CONTRIBUICOES']).optional() }).parse(req.query);
+    const limite = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
+    return prisma.apuracaoFiscal.findMany({
+      where: { empresaId: user.empresaId, ...(q.tipo ? { tipo: q.tipo } : {}), ...(limite ? { filialId: limite } : {}) },
+      orderBy: { createdAt: 'desc' }, take: 50,
+      select: { id: true, filialId: true, mes: true, tipo: true, valores: true, erros: true, avisos: true, hashArquivo: true, linhas: true, geradoPorId: true, createdAt: true },
+    });
+  });
+
+  app.put('/fiscal/configuracao-sped', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'editar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const opc = (max: number) => z.string().trim().max(max).optional().nullable();
+    const d = z.object({
+      codigoMunicipio: z.string().regex(/^\d{7}$/, 'Código IBGE tem 7 dígitos.').optional().nullable(),
+      spedPerfil: z.enum(['A', 'B', 'C']).optional(),
+      contador: z.object({ nome: z.string().trim().min(3).max(100), cpf: z.string().regex(/^\D*(\d\D*){11}$/, 'CPF com 11 dígitos.'), crc: z.string().trim().min(3).max(15), cnpj: opc(18), cep: opc(9), endereco: opc(60), numero: opc(10), bairro: opc(60), telefone: opc(20), email: z.string().email().max(120).optional().nullable(), codigoMunicipio: z.string().regex(/^\d{7}$/).optional().nullable() }).optional(),
+    }).parse(req.body ?? {});
+    const antes = await prisma.empresa.findUnique({ where: { id: user.empresaId }, select: { codigoMunicipio: true, spedPerfil: true, contadorDados: true } });
+    const depois = await prisma.empresa.update({
+      where: { id: user.empresaId },
+      data: { ...(d.codigoMunicipio !== undefined ? { codigoMunicipio: d.codigoMunicipio } : {}), ...(d.spedPerfil ? { spedPerfil: d.spedPerfil } : {}), ...(d.contador ? { contadorDados: d.contador } : {}) },
+      select: { codigoMunicipio: true, spedPerfil: true, contadorDados: true },
+    });
+    await registrarAuditoria({ usuarioId: user.id, empresaId: user.empresaId, acao: 'EDITAR', entidade: 'Empresa', entidadeId: user.empresaId, valorAnterior: antes as any, valorNovo: depois as any, origem: 'MANUAL', ip: req.ip, contexto: 'Configuração do SPED (contador, município, perfil)' });
+    return depois;
+  });
+
+  app.get('/fiscal/certificado', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'visualizar')] }, async (req: FastifyRequest) =>
+    situacaoCertificado((req as any).user.empresaId));
+
+  app.post('/fiscal/certificado', { bodyLimit: 256 * 1024, preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'editar')] }, async (req: FastifyRequest) => {
+    const user = (req as any).user;
+    const d = z.object({
+      certificadoBase64: z.string().min(100).max(200_000), senha: z.string().min(1).max(200),
+      cscProducao: z.string().max(64).optional().nullable(), idTokenProducao: z.number().int().positive().optional().nullable(),
+      cscHomologacao: z.string().max(64).optional().nullable(), idTokenHomologacao: z.number().int().positive().optional().nullable(),
+    }).parse(req.body ?? {});
+    const r = await cadastrarNaFocus(user.empresaId, user.id, d);
+    // Auditoria sem o arquivo e sem a senha.
+    await registrarAuditoria({ usuarioId: user.id, empresaId: user.empresaId, acao: 'EDITAR', entidade: 'CertificadoA1', entidadeId: user.empresaId, valorNovo: { validoAte: r.certificadoValidoAte, renovado: r.renovado, ambiente: r.ambiente }, origem: 'MANUAL', ip: req.ip, contexto: 'Certificado A1 enviado à Focus (revenda)' });
+    return r;
   });
 
   app.post('/fiscal/documentos/:id/cancelar', { preHandler: [app.authenticate, await permissaoMiddleware('fiscal', 'cancelar')] }, async (req: FastifyRequest) => {

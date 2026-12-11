@@ -8,6 +8,7 @@ import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { consumirAutorizacao, ehSupervisorDeCaixa, lerAutorizacaoSupervisor, supervisorAindaPode } from '../pdv/autorizacao-supervisor.js';
 import { devolverPixDaVenda } from '../payments/pix-devolucao.js';
+import { emitirAposDevolucao } from '../fiscal/notas-avulsas.service.js';
 import { comissaoDoPeriodo, consultarVale, devolverItens, gerarGrade, itensDevolviveis, matrizDaGrade, simularDevolucao, type PedidoDevolucao } from './roupas.service.js';
 
 export async function roupasRoutes(app: FastifyInstance) {
@@ -77,6 +78,7 @@ export async function roupasRoutes(app: FastifyInstance) {
     }
     const comoRecebeu = r.vale ? `vale ${r.vale.codigo}` : r.destino === 'PIX' ? 'PIX devolvido pelo provedor' : 'dinheiro da gaveta';
     await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: 'DevolucaoVenda', entidadeId: r.devolucaoId, valorNovo: { vendaId, valor: r.valor, destino: r.destino, vale: r.vale?.codigo ?? null }, origem: 'MANUAL', ip: req.ip, contexto: `${d.motivo} (${comoRecebeu}${autorizacao ? `; autorizado por ${autorizacao.supervisorNome}` : ''})` });
+    await emitirAposDevolucao(empresaId, r.devolucaoId, req.user.id);
     return reply.status(201).send(r);
   });
 

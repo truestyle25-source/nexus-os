@@ -32,6 +32,8 @@ export interface ItemNota {
   unidade: string; quantidade: number; valorUnit: number; valorProdutos: number; desconto: number;
   /** Etapa C: lotes informados pelo fornecedor (grupo <rastro> da NF-e). */
   rastros: Array<{ numero: string | null; quantidade: number; fabricacao: Date | null; validade: Date }>;
+  /** Fase 2: impostos do item como vieram na nota (base do SPED). */
+  impostos?: { origem: string | null; cst: string | null; csosn: string | null; baseIcms: number; aliquotaIcms: number; icms: number; ipi: number; cstPis: string | null; pis: number; cstCofins: string | null; cofins: number; frete: number; outras: number };
 }
 export interface NotaEntrada {
   chave: string; numero: string; serie: string | null; dataEmissao: Date | null; autorizada: boolean;
@@ -42,6 +44,21 @@ export interface NotaEntrada {
   itens: ItemNota[];
   totais: { produtos: number; desconto: number; frete: number; outros: number; total: number };
   duplicatas: Array<{ numero: string | null; vencimento: Date; valor: number }>;
+}
+
+/** Grupo <imposto> de um item: ICMS (qualquer ICMSxx/ICMSSNxxx), IPI, PIS e COFINS. */
+function impostosDoDet(det: NoXml, prod: NoXml | undefined) {
+  const imp = filho(det, 'imposto');
+  const grupoIcms = filho(imp, "ICMS")?.filhos?.[0];
+  const pis = filho(imp, "PIS")?.filhos?.[0];
+  const cofins = filho(imp, "COFINS")?.filhos?.[0];
+  return {
+    origem: texto(grupoIcms, 'orig'), cst: texto(grupoIcms, 'CST'), csosn: texto(grupoIcms, 'CSOSN'),
+    baseIcms: numero(texto(grupoIcms, 'vBC')), aliquotaIcms: numero(texto(grupoIcms, 'pICMS')), icms: numero(texto(grupoIcms, 'vICMS')),
+    ipi: numero(texto(filho(imp, 'IPI'), 'IPITrib/vIPI')),
+    cstPis: texto(pis, 'CST'), pis: numero(texto(pis, 'vPIS')), cstCofins: texto(cofins, 'CST'), cofins: numero(texto(cofins, 'vCOFINS')),
+    frete: numero(texto(prod, 'vFrete')), outras: numero(texto(prod, 'vOutro')),
+  };
 }
 
 /** Lê o XML de uma NF-e (modelo 55), com ou sem o envelope nfeProc. */
@@ -74,6 +91,7 @@ export function lerNotaEntrada(xml: string): NotaEntrada {
       rastros: filhos(prod, 'rastro')
         .map((r) => ({ numero: texto(r, 'nLote'), quantidade: numero(texto(r, 'qLote')), fabricacao: dataXml(texto(r, 'dFab')), validade: dataXml(texto(r, 'dVal')) }))
         .filter((r): r is { numero: string | null; quantidade: number; fabricacao: Date | null; validade: Date } => r.validade !== null && r.quantidade > 0),
+      impostos: impostosDoDet(det, prod),
     };
   });
   if (!itens.length) throw new ErroDeNegocio('A nota não tem itens.', 400);
@@ -268,6 +286,12 @@ export async function importarXml(p: {
           empresaId: p.empresaId, compraId: compra.id, numero: nota.numero.slice(0, 20), serie: nota.serie?.slice(0, 5) ?? null, chaveAcesso: nota.chave,
           dataEmissao: nota.dataEmissao, dataEntrada: agora, valorTotal: nota.totais.total, status: divergencia ? 'DIVERGENTE' : 'CONFERIDA', divergencias: divergencia,
           observacoes: 'Importada do XML.', usuarioId: p.usuarioId,
+          // Fase 2: cópia fiscal da nota (emitente e impostos por item, já ligados ao produto do NEXUS) para o SPED.
+          dadosFiscais: {
+            emitente: { documento: nota.emitente.documento, nome: nota.emitente.nome, ie: nota.emitente.ie, uf: nota.emitente.endereco.uf, codigoIbge: nota.emitente.endereco.codigoIbge, logradouro: nota.emitente.endereco.logradouro, numero: nota.emitente.endereco.numero, bairro: nota.emitente.endereco.bairro },
+            totais: nota.totais,
+            itens: linhas.map((l) => ({ nItem: l.item.nItem, produtoId: l.produtoId, descricao: l.item.descricao, ncm: l.item.ncm, cfop: l.item.cfop, unidade: l.item.unidade, quantidade: l.item.quantidade, valor: l.item.valorProdutos, desconto: l.item.desconto, ...(l.item.impostos ?? {}) })),
+          } as Prisma.InputJsonValue,
         },
       });
 

@@ -1,3 +1,5 @@
+import { financeiroAvancadoRoutes } from './modules/financeiro/financeiro-avancado.routes.js';
+import { iniciarAgendadorDeRecorrencias, pararAgendadorDeRecorrencias } from './modules/financeiro/financeiro-avancado.service.js';
 import Fastify from 'fastify';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
@@ -320,6 +322,8 @@ await app.register(lojaClubeRoutes);
 // NEXUS CLUB (Fase 7): promoções do clube (loja) e vitrine (cliente).
 await app.register(promocoesClubeRoutes);
 await app.register(fiscalRoutes);
+// Fase 2 · 2.4: histórico de baixas, recorrências, cartão × extrato, divergências.
+await app.register(financeiroAvancadoRoutes);
 // Radar Organizacional: uma única chamada (/radar/resumo) alimenta a tela.
 await app.register(radarRoutes, { prefix: "/radar" });
 
@@ -351,6 +355,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   void comoSistema('agendador:nexus-ai-monitor', () => iniciarMonitorNexusAI());
   // Regras SE/ENTÃO da aba Alertas a cada AUTOMACOES_INTERVALO_MIN (15). AUTOMACOES_AGENDADAS=false desliga.
   void comoSistema('agendador:automacoes', () => iniciarAgendadorDeAutomacoes());
+  // Contas recorrentes (aluguel, internet...) a cada 6 h. RECORRENCIAS_AGENDADAS=false desliga.
+  void comoSistema('agendador:recorrencias', () => iniciarAgendadorDeRecorrencias());
 
   async function encerrarComCuidado(sinal: string) {
     app.log.info(`${sinal} recebido, encerrando NEXUS OS...`);
@@ -360,6 +366,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await pararAgendadorIntegracoes();
     pararMonitorNexusAI();
     pararAgendadorDeAutomacoes();
+    pararAgendadorDeRecorrencias();
     await app.close();
     await prisma.$disconnect();
   }

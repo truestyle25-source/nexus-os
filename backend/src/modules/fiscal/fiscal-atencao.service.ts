@@ -16,6 +16,7 @@ import {
   consultarDocumento, emitirNfceDaVenda, emitirNfeDaVenda, mensagemFiscalSemProvedor, provedorFiscalDaEmpresa,
   type ModeloFiscal,
 } from './nfce.service.js';
+import { reemitirDocumentoAvulso } from './notas-avulsas.service.js';
 
 /* ------------------------- 1.2 Motivo em português ------------------------- */
 
@@ -119,10 +120,14 @@ export async function reprocessarPendencias(empresaId: string, limiteFilial: str
       if (i.documentoId && (i.tipo === 'DESCONHECIDO' || i.tipo === 'CONTINGENCIA')) {
         const d = await consultarDocumento(empresaId, i.documentoId, usuarioId);
         status = d.status === 'AUTORIZADO' && d.contingenciaOffline && !d.contingenciaEfetivada ? 'CONTINGENCIA' : d.status;
-      } else {
+      } else if (i.vendaId) {
         const d = i.modelo === 'NFE' ? await emitirNfeDaVenda(empresaId, i.vendaId, usuarioId) : await emitirNfceDaVenda(empresaId, i.vendaId, usuarioId);
         status = d.status;
-      }
+      } else if (i.documentoId) {
+        // Fase 2: nota de devolução ou de transferência (não vem de venda).
+        const d = await reemitirDocumentoAvulso(empresaId, i.documentoId, usuarioId);
+        status = d.status;
+      } else continue;
       if (status === 'AUTORIZADO' || status === 'CANCELADO') resultado.resolvidas += 1; else resultado.continuam += 1;
     } catch {
       resultado.continuam += 1;
@@ -246,10 +251,10 @@ export async function pacoteDoMes(empresaId: string, mes: string, limiteFilial: 
   const filtroFilial = limiteFilial ? { filialId: limiteFilial } : {};
   const docs = await prisma.fiscalDocumento.findMany({
     where: { empresaId, ...filtroFilial, status: { in: ['AUTORIZADO', 'CANCELADO'] }, autorizadaEm: { gte: inicio, lt: fim } },
-    select: { id: true, vendaId: true, modelo: true, status: true, numero: true, serie: true, chave: true, protocolo: true, urlXml: true, autorizadaEm: true, canceladaEm: true, ambiente: true, cartasCorrecao: { where: { status: 'AUTORIZADO' }, select: { sequencia: true, urlXml: true, correcao: true } } },
+    select: { id: true, vendaId: true, origem: true, valorTotal: true, modelo: true, status: true, numero: true, serie: true, chave: true, protocolo: true, urlXml: true, autorizadaEm: true, canceladaEm: true, ambiente: true, cartasCorrecao: { where: { status: 'AUTORIZADO' }, select: { sequencia: true, urlXml: true, correcao: true } } },
     orderBy: [{ modelo: 'asc' }, { autorizadaEm: 'asc' }],
   });
-  const vendas = await prisma.venda.findMany({ where: { empresaId, id: { in: docs.map((d) => d.vendaId) } }, select: { id: true, total: true } });
+  const vendas = await prisma.venda.findMany({ where: { empresaId, id: { in: docs.map((d) => d.vendaId).filter((v): v is string => Boolean(v)) } }, select: { id: true, total: true } });
   const totalDe = new Map(vendas.map((v) => [v.id, Number(v.total)]));
   const inutilizacoes = await prisma.fiscalInutilizacao.findMany({ where: { empresaId, ...filtroFilial, status: 'AUTORIZADO', createdAt: { gte: inicio, lt: fim } } });
 
@@ -269,7 +274,7 @@ export async function pacoteDoMes(empresaId: string, mes: string, limiteFilial: 
     const nome = d.chave || `${d.modelo}-${d.serie}-${d.numero}`;
     await baixar(d.urlXml, `${pasta}/${d.status === 'CANCELADO' ? 'canceladas/' : ''}${nome}.xml`);
     for (const c of d.cartasCorrecao) await baixar(c.urlXml, `${pasta}/cartas-de-correcao/${nome}-cce-${c.sequencia ?? 'x'}.xml`);
-    const valor = totalDe.get(d.vendaId) ?? 0;
+    const valor = d.valorTotal != null ? Number(d.valorTotal) : (d.vendaId ? totalDe.get(d.vendaId) ?? 0 : 0);
     const t = (totais[pasta] ??= { qtd: 0, valor: 0, canceladas: 0 });
     if (d.status === 'CANCELADO') t.canceladas += 1; else { t.qtd += 1; t.valor += valor; }
     linhas.push([pasta, d.serie, d.numero, d.chave, d.status === 'CANCELADO' ? 'cancelada' : 'autorizada', valor.toFixed(2).replace('.', ','),

@@ -17,11 +17,13 @@
  * pelo CNPJ: o NEXUS não guarda certificado nem CSC.
  */
 import { prisma } from '../../lib/prisma.js';
+import { Prisma } from '@prisma/client';
 import { ErroDeNegocio, FuncionalidadeNaoConfigurada, NaoEncontrado } from '../../lib/erros.js';
 import { logDe } from '../../lib/logger.js';
 import { credenciaisInternas } from '../integracoes/central/central.service.js';
 import { basicAuth, FOCUS_BASE } from '../integracoes/central/adaptadores.js';
 import { ehHomologacao } from '../../lib/ambiente.js';
+import { impostosDoItem, totaisIbsCbs } from './tributos.js';
 
 const log = logDe('fiscal-nfce');
 
@@ -201,6 +203,12 @@ async function configFiscalTaxas(empresaId: string) {
     gorjetaCstPisCofins: cod(cfg.gorjetaCstPisCofins, PADRAO_FISCAL_TAXAS.gorjetaCstPisCofins, /^\d{2}$/),
   };
 }
+/** Reforma tributária (IBS/CBS) ligada na Central › Focus NFe › avançadas (padrão: desligada). */
+export async function configIbsCbs(empresaId: string) {
+  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(() => null))?.config ?? {};
+  const t = (v: unknown, re: RegExp) => (typeof v === 'string' && re.test(v.trim()) ? v.trim() : null);
+  return { ligado: cfg.reformaIbsCbs === 'SIM', cstPadrao: t(cfg.ibsCbsCstPadrao, /^\d{3}$/), classTribPadrao: t(cfg.ibsCbsClassTribPadrao, /^\d{6}$/) };
+}
 const FORMA_SEFAZ: Record<string, string> = { DINHEIRO: '01', CARTAO_CREDITO: '03', CARTAO_DEBITO: '04', PIX: '17', BOLETO: '15', TRANSFERENCIA: '18', OUTRO: '99' };
 
 /** Monta a NFC-e no formato da Focus. Devolve a lista do que falta quando o cadastro está incompleto. */
@@ -317,6 +325,19 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
     items.forEach((it: any, k) => { if (fretes[k] > 0) it.valor_frete = fretes[k]; });
   }
 
+  // Fase 2: impostos de cada item pelo cadastro fiscal (ICMS/PIS/COFINS destacados e, se ligado, IBS/CBS).
+  const ibsCbs = await configIbsCbs(empresaId);
+  const porCodigo = new Map(produtos.map((p) => [p.id.slice(-20), p]));
+  for (const it of items as any[]) {
+    if (it.codigo_produto === 'GORJETA') continue;
+    const p = porCodigo.get(it.codigo_produto);
+    const imp = impostosDoItem({ nome: it.descricao, simples, fiscal: p?.fiscal as any, valorLiquido: arred2(it.valor_bruto - Number(it.valor_desconto ?? 0)), frete: Number(it.valor_frete ?? 0), ibsCbs });
+    faltando.push(...imp.faltando);
+    Object.assign(it, imp.campos);
+  }
+  if (faltando.length) return { faltando: [...new Set(faltando)] };
+  const totaisReforma = totaisIbsCbs(items as any[]);
+
   // Tudo o que o cliente pagou está na nota (mercadorias + frete + gorjeta): pagamentos iguais aos da venda.
   const pagamentosVenda = venda.pagamentos.length ? venda.pagamentos : [{ forma: venda.formaPagamento, valor: venda.total, troco: null }];
   const pagamentos = pagamentosVenda.filter((p: any) => Number(p.valor) > 0 || Number(p.troco ?? 0) > 0);
@@ -342,6 +363,7 @@ export async function montarNfce(empresaId: string, vendaId: string): Promise<{ 
         ...(String(p.forma).startsWith('CARTAO') ? { tipo_integracao: 2 } : {}),
       })),
       ...(troco > 0 ? { valor_troco: arred2(troco) } : {}),
+      ...(totaisReforma ?? {}),
     },
   };
 }
@@ -488,7 +510,23 @@ async function emitirDocumentoDaVenda(empresaId: string, vendaId: string, modelo
     });
   }
   if (doc.status === 'AUTORIZADO' || doc.status === 'CANCELADO' || doc.status === 'ENVIANDO') return doc;
+  return enviarDocumento(doc, provedor, modelo, () => (modelo === 'NFE' ? montarNfe(empresaId, vendaId) : montarNfce(empresaId, vendaId)), usuarioId);
+}
 
+type DocParaEnvio = { id: string; empresaId: string; status: string; referencia: string };
+
+/**
+ * Envio seguro de qualquer documento fiscal (venda, devolução, transferência).
+ * Reivindica o documento (uma requisição por vez), consulta antes de reenviar quando o
+ * resultado anterior é desconhecido, grava a cópia exata do que foi enviado (base do SPED)
+ * e o resultado. Nunca reenvia às cegas.
+ */
+export async function enviarDocumento(
+  doc: DocParaEnvio, provedor: ProvedorFiscal, modelo: ModeloFiscal,
+  montar: () => Promise<{ nota: Record<string, unknown> } | { faltando: string[] }>, usuarioId: string | null,
+) {
+  if (doc.status === 'AUTORIZADO' || doc.status === 'CANCELADO' || doc.status === 'ENVIANDO') return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
+  const empresaId = doc.empresaId;
   // Reivindica o envio: só uma requisição por vez para este documento.
   const anterior = doc.status as StatusDocumento;
   const reivindicou = await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: anterior }, data: { status: 'ENVIANDO', tentativas: { increment: 1 } } });
@@ -504,13 +542,18 @@ async function emitirDocumentoDaVenda(empresaId: string, vendaId: string, modelo
         return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
       }
     }
-    const montada = modelo === 'NFE' ? await montarNfe(empresaId, vendaId) : await montarNfce(empresaId, vendaId);
+    const montada = await montar();
     if ('faltando' in montada) {
       const msg = `Faltam dados fiscais: ${montada.faltando.slice(0, 12).join(', ')}${montada.faltando.length > 12 ? '…' : ''}.`;
       await prisma.fiscalDocumento.updateMany({ where: { id: doc.id, status: 'ENVIANDO' }, data: { status: 'PENDENTE_DADOS', mensagem: msg } });
       await registrar(empresaId, doc.id, 'EMITIR', 'pendente_dados', msg, usuarioId);
       return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
     }
+    // Cópia exata do que vai ao provedor: o SPED e a apuração leem daqui, não de cálculo refeito.
+    await prisma.fiscalDocumento.update({
+      where: { id: doc.id },
+      data: { dadosNota: montada.nota as Prisma.InputJsonValue, valorTotal: totalDaNota(montada.nota) },
+    });
     const r = await provedor.emitir(doc.referencia, montada.nota, modelo);
     await aplicarResposta(doc, r, 'EMITIR', usuarioId);
   } catch (err) {
@@ -519,6 +562,12 @@ async function emitirDocumentoDaVenda(empresaId: string, vendaId: string, modelo
     log.warn({ err: err instanceof Error ? err.message : 'erro', documentoId: doc.id, modelo }, 'falha ao emitir nota fiscal');
   }
   return prisma.fiscalDocumento.findUniqueOrThrow({ where: { id: doc.id } });
+}
+
+/** Total da nota montada: itens − descontos + frete (o que o cliente paga). */
+export function totalDaNota(nota: Record<string, unknown>): number {
+  const itens = Array.isArray(nota.items) ? (nota.items as Array<Record<string, unknown>>) : [];
+  return arred2(itens.reduce((s, i) => s + Number(i.valor_bruto ?? 0) - Number(i.valor_desconto ?? 0) + Number(i.valor_frete ?? 0) + Number(i.valor_outras_despesas ?? 0), 0));
 }
 
 /** Consulta a nota no provedor e atualiza (botão "Consultar" e notas em DESCONHECIDO). */
