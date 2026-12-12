@@ -2,11 +2,13 @@
 /**
  * Criar conta de cliente do NEXUS CLUB.
  * Termos de Uso e Política de Privacidade (versão vigente) para ler e aceitar, caixas DESMARCADAS.
- * O servidor confere tudo de novo (CPF, senha, aceite da versão atual) e não revela se o e-mail
- * ou o CPF já têm conta: a resposta é sempre "enviamos um e-mail".
+ * O servidor confere tudo de novo (CPF, senha, aceite da versão atual). Se o e-mail OU o CPF já
+ * têm conta, ele responde 409 CONTA_EXISTENTE (sem dizer qual dos dois) e a tela oferece
+ * "Entrar" e "Esqueci minha senha"; o dono da conta recebe o aviso da tentativa.
  */
+import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { clubApi, cpfValido, mascaraCpf, problemaSenha, ROTULO_TERMO, type Termo } from '@/lib/club/api';
+import { clubApi, ErroClube, cpfValido, mascaraCpf, problemaSenha, ROTULO_TERMO, type Termo } from '@/lib/club/api';
 import { Aviso, BotaoPrimario, Campo, Cartao, LinkClube, PaginaClube, TextoTermo, Titulo } from '@/components/club/ui';
 
 export default function CadastroClube() {
@@ -19,6 +21,7 @@ export default function CadastroClube() {
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
   const [enviado, setEnviado] = useState('');
+  const [contaExiste, setContaExiste] = useState('');
 
   useEffect(() => {
     clubApi.status()
@@ -42,7 +45,7 @@ export default function CadastroClube() {
 
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
-    setTocado(true); setErro('');
+    setTocado(true); setErro(''); setContaExiste('');
     if (!valido || !termos) return;
     setCarregando(true);
     try {
@@ -53,7 +56,9 @@ export default function CadastroClube() {
       });
       setEnviado(r.message);
     } catch (err) {
-      setErro((err as Error).message);
+      if (err instanceof ErroClube && err.codigo === 'CONTA_EXISTENTE') setContaExiste(err.message);
+      else setErro((err as Error).message);
+      window.scrollTo({ top: 0, behavior: 'smooth' }); // o aviso fica no topo do formulário
     } finally {
       setCarregando(false);
     }
@@ -77,6 +82,16 @@ export default function CadastroClube() {
         <Titulo sub="Uma única conta vale para todas as lojas que usam o NEXUS CLUB.">Criar minha conta de cliente</Titulo>
         {indisponivel && <Aviso tom="erro">{indisponivel}</Aviso>}
         {erro && <Aviso tom="erro">{erro}</Aviso>}
+        {contaExiste && (
+          <div role="alert" className="mb-4 rounded-[14px] border border-amber-400/30 bg-amber-400/10 p-4">
+            <p className="text-[14px] font-semibold text-amber-200">⚠️ Já existe uma conta com este e-mail ou CPF.</p>
+            <p className="mt-1 text-[13px] text-amber-100/80">Entre com sua senha ou recupere o acesso.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link href="/login?aba=cliente" className="inline-flex h-[40px] items-center rounded-[12px] bg-[#7C3AED] px-4 text-[14px] font-semibold text-white hover:bg-[#6D28D9]">Entrar</Link>
+              <Link href="/club/esqueci-senha" className="inline-flex h-[40px] items-center rounded-[12px] border border-[#2A2A3E] bg-[#12121F] px-4 text-[14px] font-semibold text-[#C9C9E0] hover:border-[#7C3AED]">Esqueci minha senha</Link>
+            </div>
+          </div>
+        )}
         {!indisponivel && !termos && <p className="text-[#8B8BA7] text-[14px]">Carregando…</p>}
         {termos && (
           <form onSubmit={enviar} noValidate>
