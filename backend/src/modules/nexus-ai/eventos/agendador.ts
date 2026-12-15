@@ -10,12 +10,13 @@
 import { createHash } from 'node:crypto';
 import { prisma } from '../../../lib/prisma.js';
 import { comoSistema } from '../../../lib/tenant-context.js';
-import { executarUmaVezPorDia } from '../../../lib/tarefa-agendada.js';
+import { concluirExecucao, executarUmaVezPorDia, reivindicarExecucaoPorIntervalo } from '../../../lib/tarefa-agendada.js';
 import { logDe } from '../../../lib/logger.js';
 import { detectarAnomalias } from '../ferramentas/analise.js';
 import { contexto, recuperarInterrompidas } from '../motor.js';
 import { registrarEventos, varrer, type EventoDetectado } from './regras.js';
 import { processarFila } from './worker.js';
+import { vigiar } from './vigia.js';
 
 const log = logDe('nexus-ai-monitor');
 let timer: NodeJS.Timeout | null = null;
@@ -65,6 +66,43 @@ export async function insightsDiarios(agora = new Date(), paralelo = Math.max(1,
   return { empresas: empresas.length, novos };
 }
 
+/**
+ * Vigia de hora em hora (15/12/2026): venda do dia abaixo do normal para o horário, produto que
+ * parou de vender e caixa com diferença, com memória de repetição (ver vigia.ts). Uma instância
+ * por vez (trava por intervalo). NEXUS_AI_VIGIA=false desliga só o vigia.
+ */
+export async function vigiaDeHora(agora = new Date(), paralelo = Math.max(1, Number(process.env.NEXUS_AI_INSIGHTS_PARALELO || 4))): Promise<{ empresas: number; novos: number }> {
+  const empresas = await empresasComMovimento(new Date(agora.getTime() - 35 * 86_400_000));
+  let novos = 0;
+  const analisar = async (empresaId: string): Promise<EventoDetectado[]> => {
+    try {
+      const r = await comoSistema('nexus-ai:vigia', () => vigiar(empresaId, agora));
+      if (r.falhas.length) log.warn({ empresaId, verificacoes: r.falhas }, 'verificações do vigia falharam para a empresa');
+      return r.eventos;
+    } catch (err) { log.warn({ err: err instanceof Error ? err.message : 'erro', empresaId }, 'vigia falhou para a empresa'); return []; }
+  };
+  for (let i = 0; i < empresas.length; i += paralelo) {
+    const lote = await Promise.all(empresas.slice(i, i + paralelo).map(analisar));
+    novos += await registrarEventos(lote.flat());
+  }
+  if (novos) await processarFila();
+  return { empresas: empresas.length, novos };
+}
+
+async function cicloVigia(agora = new Date()) {
+  if (process.env.NEXUS_AI_VIGIA === 'false') return;
+  const intervalo = Math.max(15, Number(process.env.NEXUS_AI_VIGIA_MIN || 60)) * 60_000;
+  if (!(await reivindicarExecucaoPorIntervalo('nexus-ai-vigia', intervalo, 10 * 60_000, agora))) return;
+  try {
+    const r = await vigiaDeHora(agora);
+    if (r.novos) log.info({ ...r, evento: 'vigia_ciclo' }, 'vigia de hora em hora');
+    await concluirExecucao('nexus-ai-vigia', { sucesso: true });
+  } catch (err) {
+    await concluirExecucao('nexus-ai-vigia', { sucesso: false, erro: err instanceof Error ? err.message : String(err) }).catch(() => undefined);
+    throw err;
+  }
+}
+
 export function iniciarMonitorNexusAI() {
   if (process.env.NEXUS_AI_MONITOR === 'false' || timer) return;
   const intervalo = Math.max(30, Number(process.env.NEXUS_AI_MONITOR_SEG || 120)) * 1000;
@@ -74,6 +112,7 @@ export function iniciarMonitorNexusAI() {
     try {
       await cicloMonitor();
       await executarUmaVezPorDia('nexus-ai-insights', async () => { await insightsDiarios(); });
+      await cicloVigia();
     } catch (err) {
       log.error({ err: err instanceof Error ? err.message : 'erro' }, 'ciclo do monitor da NEXUS AI falhou');
     } finally { rodando = false; }

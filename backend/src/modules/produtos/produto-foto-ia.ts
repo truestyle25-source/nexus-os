@@ -15,6 +15,7 @@
 import { prisma } from '../../lib/prisma.js';
 import { ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../../lib/erros.js';
 import { formatoPeloConteudo } from './produto-foto.js';
+import { registrarConsumoDaResposta } from '../nexus-ai/consumo.js';
 
 export const LIMITE_MENSAL_FOTOS_IA = 30;
 export const MODELO_IMAGEM_PADRAO = 'gemini-3.1-flash-image';
@@ -100,6 +101,7 @@ export async function gerarImagemProduto(prompt: string, log?: { warn: (o: unkno
     throw new ErroDeNegocio(MSG_INDISPONIVEL, 503);
   }
   const json = (await r.json().catch(() => ({}))) as any;
+  if (r.ok) await registrarConsumoDaResposta(json);
   if (!r.ok) {
     // 429 = cota (plano gratuito ou limite), 403 = faturamento/permissão, 5xx = provedor fora.
     log?.warn({ status: r.status, modelo, erro: String(json?.error?.message ?? '').slice(0, 300) }, 'foto por IA: provedor recusou');

@@ -60,9 +60,9 @@ export const investigacoesAnteriores: Ferramenta<{ termo?: string; limite: numbe
 
 export const consultarEspecialista: Ferramenta<{ agente: string; pergunta: string }> = {
   nome: 'consultar_especialista',
-  descricao: 'Pede a um especialista (estoque, comercial, financeiro, compras) que investigue uma pergunta objetiva com as ferramentas dele. Devolve a resposta e os dados usados. Faça perguntas específicas, uma por especialista.',
-  parametros: { type: 'object', properties: { agente: { type: 'string', description: 'Especialista.', enum: ['estoque', 'comercial', 'financeiro', 'compras'] }, pergunta: { type: 'string', description: 'Pergunta objetiva, com o período quando houver.' } }, required: ['agente', 'pergunta'] },
-  validar: z.object({ agente: z.enum(['estoque', 'comercial', 'financeiro', 'compras']), pergunta: z.string().trim().min(3).max(1000) }),
+  descricao: 'Pede a um especialista (estoque, comercial, financeiro, compras, rh = equipe, escala, folgas e férias) que investigue uma pergunta objetiva com as ferramentas dele. Devolve a resposta e os dados usados. Faça perguntas específicas, uma por especialista.',
+  parametros: { type: 'object', properties: { agente: { type: 'string', description: 'Especialista.', enum: ['estoque', 'comercial', 'financeiro', 'compras', 'rh'] }, pergunta: { type: 'string', description: 'Pergunta objetiva, com o período quando houver.' } }, required: ['agente', 'pergunta'] },
+  validar: z.object({ agente: z.enum(['estoque', 'comercial', 'financeiro', 'compras', 'rh']), pergunta: z.string().trim().min(3).max(1000) }),
   permissao: { modulo: 'ia', acao: 'visualizar' },
   async executar(ctx, { agente, pergunta }) {
     const { executarEspecialista } = await import('../motor.js');

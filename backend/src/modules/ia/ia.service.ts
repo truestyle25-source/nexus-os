@@ -15,6 +15,7 @@
  * estar presa na rota.
  */
 import { MENSAGEM_SEM_PROVEDOR } from '../../lib/ia-mensagens.js';
+import { registrarConsumoDaResposta } from '../nexus-ai/consumo.js';
 
 /** Instrução que o NEXUS usa em todas as conversas (voz + texto). */
 const PAPEL_NEXUS = [
@@ -94,6 +95,7 @@ export async function consultarIA(
       },
     );
     const data = (await r.json()) as any;
+    if (r.ok) await registrarConsumoDaResposta(data);
     if (!r.ok) {
       return { ok: false, motivo: data.error?.message || `Falha na API da IA (HTTP ${r.status}, modelo ${modelo})` };
     }

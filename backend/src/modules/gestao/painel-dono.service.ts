@@ -11,6 +11,7 @@ import { comTenant, comoSistema } from '../../lib/tenant-context.js';
 import { painelPerdas } from '../mercado/perdas-caixa.service.js';
 import { carteira } from '../roupas/crediario.service.js';
 import { horaLocal } from '../comandas/operacao-restaurante.service.js';
+import { diaLocal, equipeDoDia, linhasDaEquipe } from '../rh/equipe-do-dia.service.js';
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const variacao = (a: number, b: number) => (b > 0 ? r2(((a - b) / b) * 100) : null);
@@ -58,10 +59,12 @@ export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; 
       COUNT(*) FILTER (WHERE e."quantidade" > 0 AND e."quantidade" < p."estoqueMinimo" AND p."status" = 'ATIVO' AND p."controlaEstoque")::int AS abaixo
     FROM "Estoque" e JOIN "Produto" p ON p."id" = e."produtoId"
     WHERE e."empresaId" = ${empresaId} ${p.filialId ? Prisma.sql`AND e."filialId" = ${p.filialId}` : Prisma.empty}`);
-  const [perdas, cred, delivery] = await Promise.all([
+  const [perdas, cred, delivery, equipe] = await Promise.all([
     painelPerdas(empresaId, { de: p.de, ate: p.ate, filialId: p.filialId }).catch(() => null),
     carteira(empresaId, { filialId: p.filialId, de: p.de, ate: p.ate }, hoje).catch(() => null),
     prisma.pedidoDelivery.groupBy({ by: ['status'], where: { empresaId, createdAt: { gte: p.de, lt: p.ate }, ...(p.filialId ? { filialId: p.filialId } : {}) }, _count: { _all: true } }),
+    // Quem trabalha, folga ou está de férias HOJE (escala do RH). Falha aqui não derruba o resumo.
+    equipeDoDia(empresaId, diaLocal(hoje), p.filialId).catch(() => null),
   ]);
   const margem = r2(atual.total - atual.custo);
   const alertas: string[] = [];
@@ -81,6 +84,7 @@ export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; 
     perdas: perdas ? { total: perdas.total, percentual: perdas.percentual, acimaDaMeta: perdas.acimaDaMeta } : null,
     crediario: cred ? { aReceber: cred.aReceber, vencido: cred.vencido, inadimplenciaPct: cred.inadimplenciaPct } : null,
     delivery: Object.fromEntries(delivery.map((d) => [d.status, d._count._all])),
+    equipeHoje: equipe,
     alertas,
   };
 }
@@ -94,6 +98,7 @@ export function textoDoPainel(nomeEmpresa: string, rotulo: string, r: Awaited<Re
     `A receber em 7 dias: ${brl(r.financeiro.receber7dias)} · A pagar em 7 dias: ${brl(r.financeiro.pagar7dias)}`,
     `Estoque (custo): ${brl(r.estoque.valorCusto)} · Sem estoque: ${r.estoque.semEstoque}`,
     ...(r.topProdutos.length ? [`Mais vendidos: ${r.topProdutos.slice(0, 3).map((t) => t.nome).join(', ')}`] : []),
+    ...linhasDaEquipe(r.equipeHoje),
     ...(r.alertas.length ? ['Atenção:', ...r.alertas.map((a) => `- ${a}`)] : []),
   ];
   return linhas.join('\n');

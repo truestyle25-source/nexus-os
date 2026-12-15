@@ -9,6 +9,7 @@
  */
 import { prisma } from '../../lib/prisma.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
+import { contextoAtual } from '../../lib/tenant-context.js';
 
 const num = (v: string | undefined, padrao: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : padrao; };
 
@@ -56,4 +57,26 @@ export async function registrarConsumo(empresaId: string, d: { execucoes?: numbe
     create: { empresaId, dia, execucoes: d.execucoes ?? 0, tokensEntrada: d.tokensEntrada ?? 0, tokensSaida: d.tokensSaida ?? 0, custoCentavos: d.custoCentavos ?? 0 },
     update: { execucoes: { increment: d.execucoes ?? 0 }, tokensEntrada: { increment: d.tokensEntrada ?? 0 }, tokensSaida: { increment: d.tokensSaida ?? 0 }, custoCentavos: { increment: d.custoCentavos ?? 0 } },
   });
+}
+
+/**
+ * Custo das chamadas de IA FORA do motor (15/12/2026): chat antigo (/ia/perguntar), RH, Radar,
+ * relatórios, fornecedores e foto de produto chamam o Gemini direto e, até aqui, não entravam no
+ * livro de consumo. Sem isso o custo por loja no NEXUS Admin ficava menor que o real.
+ *
+ * Lê `usageMetadata` da resposta do Gemini e soma tokens e custo na empresa do contexto da
+ * requisição. Não soma `execucoes` (essa conta é das perguntas à NEXUS AI, base do limite
+ * mensal de perguntas). Nunca lança: falha ao registrar não pode derrubar a resposta.
+ */
+export async function registrarConsumoDaResposta(respostaGemini: unknown, empresaId?: string | null): Promise<void> {
+  try {
+    const u = (respostaGemini as any)?.usageMetadata;
+    if (!u) return;
+    const emp = empresaId ?? contextoAtual()?.empresaId;
+    if (!emp) return;
+    const tokensEntrada = Number(u.promptTokenCount ?? 0);
+    const tokensSaida = Number(u.candidatesTokenCount ?? 0) + Number(u.thoughtsTokenCount ?? 0);
+    if (!(tokensEntrada > 0 || tokensSaida > 0)) return;
+    await registrarConsumo(emp, { tokensEntrada, tokensSaida, custoCentavos: custoCentavos(tokensEntrada, tokensSaida) });
+  } catch { /* o consumo é contabilidade; a resposta ao usuário segue */ }
 }

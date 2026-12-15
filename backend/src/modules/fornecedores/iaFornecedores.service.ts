@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma.js';
 import { getKPIs, getInsights, type InsightFornecedores } from './fornecedores.service.js';
+import { registrarConsumoDaResposta } from '../nexus-ai/consumo.js';
 
 /**
  * IA da aba /fornecedores (mesmo padrão de iaRelatorios.service.ts):
@@ -141,6 +142,7 @@ Pergunta do usuário: ${pergunta}`;
     }
     const data = (await r.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
     if (!r.ok) return fb;
+    await registrarConsumoDaResposta(data);
 
     const texto = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
     if (!texto) return fb;

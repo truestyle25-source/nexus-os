@@ -11,6 +11,7 @@ import type { PrioridadeAlerta, TipoAlerta } from '@prisma/client';
 import { prisma } from '../../../lib/prisma.js';
 import { comoSistema } from '../../../lib/tenant-context.js';
 import { INSTANCIA_ATUAL } from '../../../lib/tarefa-agendada.js';
+import { descreverVigia } from './vigia.js';
 
 const LEASE_MS = 2 * 60_000;
 export const MAX_TENTATIVAS = 5;
@@ -65,6 +66,7 @@ export function descrever(tipo: string, d: any): Conteudo {
         titulo: String(d.descricao),
         descricao: `${d.descricao}: ${fmt(d.atual)} no período recente, contra ${fmt(d.esperado)} esperado pelo padrão.${d.ocorrencias ? ` ${d.ocorrencias} ocorrência(s).` : ''} Método: ${d.metodo}.` };
     }
+    case 'VIGIA': return descreverVigia(d);
     default: return { modulo: 'ia', tipoAlerta: 'ANOMALIA_IA', titulo: `Evento ${tipo}`, descricao: 'Evento registrado pelo monitoramento.' };
   }
 }
