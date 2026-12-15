@@ -12,6 +12,7 @@ import { formatBRL, formatDate } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 import PlanosContratar, { type PlanoInfo, type PagamentoInfo } from '@/components/assinatura/PlanosContratar';
 import MensalidadeDetalhe, { NOME_RAMO, type MensalidadeInfo } from '@/components/assinatura/MensalidadeDetalhe';
+import AdicionarLoja, { type ProximaLojaInfo } from '@/components/assinatura/AdicionarLoja';
 
 /**
  * Assinatura — dados REAIS do endpoint existente (GET /assinatura).
@@ -36,6 +37,7 @@ interface Assinatura {
   pagamentos?: PagamentoInfo[];
   // 04/12 — cobrança por loja, ramo e adicional.
   mensalidade?: MensalidadeInfo | null;
+  proximaLoja?: ProximaLojaInfo | null;
   lojas?: number;
   depositos?: number;
   ramo?: string | null;
@@ -305,6 +307,14 @@ export default function AssinaturaPage() {
           ramo={assinatura.ramo ?? null}
           ramosExtras={assinatura.ramosExtras ?? []}
           ramoTravado={Boolean(assinatura.ramoTravado)}
+        />
+      )}
+
+      {assinatura && (
+        <AdicionarLoja
+          proxima={assinatura.proximaLoja ?? null}
+          lojas={assinatura.lojas ?? 0}
+          planoNome={assinatura.planos?.find((p) => p.id === assinatura.plano)?.nome ?? null}
         />
       )}
 

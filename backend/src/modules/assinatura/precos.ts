@@ -191,6 +191,22 @@ export function calcularMensalidade(c: Contratacao, tabela: TabelaPrecos): Mensa
 }
 
 /** Quanto a mensalidade sobe se a empresa abrir mais uma loja (0 = está incluída). */
+/**
+ * 15/12 — prévia do botão "Adicionar loja" (tela Assinatura): mostra o valor da próxima loja
+ * antes de o cliente ir ao cadastro. Mesmo cálculo da confirmação feita ao salvar a filial.
+ */
+export function previaNovaLoja(c: Contratacao & { isenta?: boolean | null }, tabela: TabelaPrecos): {
+  permitido: boolean; maxLojas: number | null; lojasIncluidas: number; valor: number; totalAtual: number; novoTotal: number;
+} | null {
+  if (!ehPlano(c.plano)) return null;
+  const pp = tabela.planos[c.plano];
+  const permitido = pp.maxLojas == null || c.lojas < pp.maxLojas;
+  const ac = acrescimoNovaLoja(c, tabela);
+  if (!ac) return null;
+  const valor = c.isenta ? 0 : ac.valor;
+  return { permitido, maxLojas: pp.maxLojas, lojasIncluidas: pp.lojasIncluidas, valor, totalAtual: ac.totalAtual, novoTotal: c.isenta ? ac.totalAtual : ac.novoTotal };
+}
+
 export function acrescimoNovaLoja(c: Contratacao, tabela: TabelaPrecos): { valor: number; novoTotal: number; totalAtual: number } | null {
   const atual = calcularMensalidade(c, tabela);
   const depois = calcularMensalidade({ ...c, lojas: c.lojas + 1 }, tabela);

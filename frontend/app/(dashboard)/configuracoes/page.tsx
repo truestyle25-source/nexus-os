@@ -3,7 +3,7 @@
 import { ocultarDocumento } from '@/lib/privacidade';
 import AlertasPorEmail from '@/components/conta/AlertasPorEmail';
 import LoginDuasEtapas from '@/components/conta/LoginDuasEtapas';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { RefreshCw, X } from 'lucide-react';
 import api from '@/lib/api';
@@ -1444,6 +1444,16 @@ export default function ConfiguracoesPage() {
     setErroFilial(null);
     openModal('modalFilial');
   }, [openModal]);
+
+  // 15/12 — vindo do botão "Adicionar loja" da tela Assinatura (?aba=empresa&novaFilial=1):
+  // abre o cadastro da filial uma vez, quando a empresa já carregou.
+  const novaFilialPedida = useRef(false);
+  useEffect(() => {
+    if (novaFilialPedida.current || !empresa || typeof window === 'undefined') return;
+    if (new URLSearchParams(window.location.search).get('novaFilial') !== '1') return;
+    novaFilialPedida.current = true;
+    abrirNovaFilial();
+  }, [empresa, abrirNovaFilial]);
 
   /**
    * Cadastra uma filial em `POST /filiais`.

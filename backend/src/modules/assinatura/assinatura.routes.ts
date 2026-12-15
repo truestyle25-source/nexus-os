@@ -12,6 +12,7 @@ import { ErroDeNegocio } from '../../lib/erros.js';
 import { registrarAceite, VERSAO_REEMBOLSO_ANUAL } from '../termos/termos.routes.js';
 import { ipDoCliente } from '../../lib/client-ip.js';
 import { mensalidadeDaEmpresa, ramoTravado, tabelaDePrecos, contarLojasCobradas } from './licenca.service.js';
+import { previaNovaLoja } from './precos.js';
 
 export async function assinaturaRoutes(app: FastifyInstance) {
   const autenticado = { preHandler: [(app as any).authenticate] };
@@ -52,6 +53,8 @@ export async function assinaturaRoutes(app: FastifyInstance) {
       lojas, depositos,
       // 04/12 — o que a empresa paga, item por item (null = ainda sem plano escolhido).
       mensalidade,
+      // 15/12 — botão "Adicionar loja": quanto a próxima loja soma à mensalidade (ou se passa do limite).
+      proximaLoja: previaNovaLoja({ ...assinatura, lojas }, tabela),
       modulos: modulosDoPlano(assinatura.plano, empresa?.ramo, { ramosExtras: assinatura.ramosExtras, adicionais: assinatura.adicionais }),
     };
   });
