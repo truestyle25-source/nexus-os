@@ -1,14 +1,14 @@
 /**
- * TESTE — voz da ATMA: identidade vocal configurada e texto preparado para a fala.
+ * TESTE — voz do NEXUS: identidade vocal configurada e texto preparado para a fala.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { textoParaFala, VOZ_ATMA } from '../src/modules/tts/tts.service.js';
+import { textoParaFala, VOZ_NEXUS } from '../src/modules/tts/tts.service.js';
 
-test('Voz da ATMA: Thalita, um pouco mais lenta e mais grave (escolha do responsável)', () => {
-  assert.equal(VOZ_ATMA.voz, process.env.NEXUS_TTS_VOZ || 'pt-BR-ThalitaNeural');
-  assert.equal(VOZ_ATMA.velocidade, process.env.NEXUS_TTS_VELOCIDADE || '-6%');
-  assert.equal(VOZ_ATMA.tom, process.env.NEXUS_TTS_TOM || '-2Hz');
+test('Voz do NEXUS: Andrew multilíngue falando português, ritmo natural (escolha do responsável)', () => {
+  assert.equal(VOZ_NEXUS.voz, process.env.NEXUS_TTS_VOZ || 'en-US-AndrewMultilingualNeural');
+  assert.equal(VOZ_NEXUS.velocidade, process.env.NEXUS_TTS_VELOCIDADE || '+0%');
+  assert.equal(VOZ_NEXUS.tom, process.env.NEXUS_TTS_TOM || '+0Hz');
 });
 
 test('Texto para fala: sem ids, sem marcação, listas viram frases, valores intactos', () => {

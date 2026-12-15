@@ -36,6 +36,7 @@ import { nexusAi, NOME_FERRAMENTA, novaChaveIA, limparTextoIA, type ResultadoIA 
 import { DocumentosEmpresa, MemoriaEmpresa } from "@/components/nexus-ai/Conhecimento";
 import { Aprovacoes, Automacoes, Inteligencia } from "@/components/nexus-ai/Automacoes";
 import { AvaliarResposta } from "@/components/nexus-ai/AvaliarResposta";
+import EsferaVoz from "@/components/nexus-ai/EsferaVoz";
 
 type Message = { id: string; role: "user" | "assistant"; text: string; erro?: boolean; detalhes?: ResultadoIA["detalhes"]; execucaoId?: string | null; status?: string };
 type Painel = null | "historico" | "memoria" | "documentos" | "inteligencia" | "aprovacoes" | "automacoes";
@@ -56,8 +57,8 @@ function Verificacao({ d }: { d: ResultadoIA["detalhes"] | undefined }) {
 }
 type Origem = "texto" | "audio" | "modo_voz";
 
-/** Frases curtas que a ATMA diz enquanto analisa (tocam na hora: o áudio já vem preparado). */
-const AVISOS_ATMA = ["Deixa eu analisar isso para você.", "Um instante, estou consultando seus dados.", "Certo, vou verificar agora."];
+/** Frases curtas que o NEXUS diz enquanto analisa (tocam na hora: o áudio já vem preparado). */
+const AVISOS_NEXUS = ["Deixa eu analisar isso para você.", "Um instante, estou consultando seus dados.", "Certo, vou verificar agora."];
 
 /**
  * No modo voz, fala só o começo de uma resposta longa (a resposta completa fica escrita na
@@ -71,17 +72,17 @@ function resumoParaFala(texto: string, limite = 320): string {
   return `${falado.trim()} Os detalhes estão na tela.`;
 }
 
-/** Identidade da ATMA, a essência inteligente do NEXUS OS. */
-const CUMPRIMENTO_ATMA = "Olá! Que bom ter você por aqui. Sou a ATMA. O que vamos fazer hoje?";
+/** Identidade do NEXUS, a inteligência do NEXUS OS (antes ATMA; trocado em 15/12/2026). */
+const CUMPRIMENTO_NEXUS = "Olá! Que bom ter você por aqui. Eu sou o NEXUS. O que vamos fazer hoje?";
 
 /**
- * Voz reserva (quando a voz neural do servidor não responde): prefere uma voz FEMININA em
- * português do Brasil disponível no aparelho, para a ATMA não virar uma voz masculina ou robótica.
+ * Voz reserva (quando a voz neural do servidor não responde): prefere uma voz MASCULINA em
+ * português do Brasil disponível no aparelho, para combinar com a voz principal do NEXUS (Andrew).
  */
-const VOZES_FEMININAS_PT = /thalita|francisca|maria|luciana|vit[oó]ria|leticia|let[ií]cia|helena|camila|fernanda|joana|raquel|google português do brasil/i;
-function vozReservaDaAtma(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+const VOZES_MASCULINAS_PT = /antonio|ant[oô]nio|daniel|ricardo|felipe|fabio|f[aá]bio|julio|j[uú]lio|donato|humberto|nicolau|valerio|val[eé]rio|male|masculin/i;
+function vozReservaDoNexus(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
   const pt = voices.filter((v) => v.lang === "pt-BR" || v.lang.toLowerCase().startsWith("pt"));
-  return pt.find((v) => v.lang === "pt-BR" && VOZES_FEMININAS_PT.test(v.name)) || pt.find((v) => VOZES_FEMININAS_PT.test(v.name)) || pt.find((v) => v.lang === "pt-BR") || pt[0] || null;
+  return pt.find((v) => v.lang === "pt-BR" && VOZES_MASCULINAS_PT.test(v.name)) || pt.find((v) => VOZES_MASCULINAS_PT.test(v.name)) || pt.find((v) => v.lang === "pt-BR") || pt[0] || null;
 }
 
 const shortcuts = ["Quanto vendi hoje?", "Estoque baixo?", "Resumo financeiro"];
@@ -185,7 +186,7 @@ export default function Page() {
     }
   };
 
-  // Áudio da voz neural da ATMA (servidor). Reutilizado pela fala e pelos avisos.
+  // Áudio da voz neural do NEXUS (servidor). Reutilizado pela fala e pelos avisos.
   const obterAudioTTS = async (texto: string): Promise<Blob> => {
     const stored = typeof window !== "undefined" ? localStorage.getItem("nexus_api_url")?.trim() : "";
     let baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3333";
@@ -206,14 +207,14 @@ export default function Page() {
     return response.blob();
   };
 
-  // Aviso curto enquanto a ATMA analisa (a pergunta pode levar alguns segundos). Os áudios são
+  // Aviso curto enquanto o NEXUS analisa (a pergunta pode levar alguns segundos). Os áudios são
   // preparados ao abrir o modo voz, então tocam na hora; ao terminar, NÃO reabre o microfone.
   const avisosRef = useRef<string[]>([]);
   const avisoIndiceRef = useRef(0);
   const avisoTocandoRef = useRef<Promise<void> | null>(null);
   const prepararAvisos = () => {
     if (avisosRef.current.length) return;
-    void Promise.all(AVISOS_ATMA.map((t) => obterAudioTTS(t).then((b) => URL.createObjectURL(b)).catch(() => null)))
+    void Promise.all(AVISOS_NEXUS.map((t) => obterAudioTTS(t).then((b) => URL.createObjectURL(b)).catch(() => null)))
       .then((urls) => { avisosRef.current = urls.filter((u): u is string => !!u); });
   };
   const tocarAviso = () => {
@@ -229,7 +230,7 @@ export default function Page() {
     void audio.play().catch(() => undefined);
   };
 
-  // Voz da ATMA: voz neural do servidor (Edge TTS, Thalita calma); reserva: voz feminina do navegador
+  // Voz do NEXUS: voz neural do servidor (Edge TTS, Andrew); reserva: voz masculina do navegador
   const speak = async (texto: string) => {
     if (!texto) return;
 
@@ -284,9 +285,9 @@ export default function Page() {
       if (typeof window !== "undefined" && "speechSynthesis" in window && isVoiceModeRef.current) {
         const u = new SpeechSynthesisUtterance(cleanText);
         u.lang = "pt-BR";
-        u.voice = vozReservaDaAtma(window.speechSynthesis.getVoices());
-        u.rate = 0.96; // natural e moderada, como a voz principal da ATMA
-        u.pitch = 0.95; // levemente mais grave: evita a voz aguda
+        u.voice = vozReservaDoNexus(window.speechSynthesis.getVoices());
+        u.rate = 0.96; // natural e moderada, como a voz principal do NEXUS
+        u.pitch = 0.9; // mais grave, como a voz principal do NEXUS
 
         u.onend = () => {
           if (isVoiceModeRef.current) {
@@ -336,7 +337,7 @@ export default function Page() {
     setIsRecording(false);
   };
 
-  const atmaCumprimentouRef = useRef(false);
+  const nexusCumprimentouRef = useRef(false);
 
   // 2. TOGGLE DO MODO VOZ (Botão azul Waves)
   const enterVoiceMode = () => {
@@ -347,12 +348,12 @@ export default function Page() {
     setVoiceUserTranscript("");
     setVoiceAiTranscript("");
     prepararAvisos();
-    // A ATMA se apresenta na primeira vez que o modo voz é aberto nesta sessão;
+    // O NEXUS se apresenta na primeira vez que o modo voz é aberto nesta sessão;
     // ao terminar de falar, o speak() já volta a ouvir.
-    if (!atmaCumprimentouRef.current) {
-      atmaCumprimentouRef.current = true;
-      setVoiceAiTranscript(CUMPRIMENTO_ATMA);
-      void speak(CUMPRIMENTO_ATMA);
+    if (!nexusCumprimentouRef.current) {
+      nexusCumprimentouRef.current = true;
+      setVoiceAiTranscript(CUMPRIMENTO_NEXUS);
+      void speak(CUMPRIMENTO_NEXUS);
       return;
     }
     setTimeout(() => {
@@ -897,9 +898,9 @@ export default function Page() {
                   {voiceStatus === "listening"
                     ? "Ouvindo você..."
                     : voiceStatus === "thinking"
-                    ? "ATMA pensando..."
+                    ? "NEXUS pensando..."
                     : voiceStatus === "speaking"
-                    ? "ATMA falando..."
+                    ? "NEXUS falando..."
                     : "Conversando com Nexus"}
                 </span>
               </div>
@@ -910,11 +911,10 @@ export default function Page() {
 
             <div className="voice-center">
               <div className="wave-orb-container">
-                <div className="wave-ring wave-ring-1" />
-                <div className="wave-ring wave-ring-2" />
-                <div className="wave-ring wave-ring-3" />
-                <div
-                  className={`wave-core ${voiceStatus}`}
+                <EsferaVoz
+                  estado={voiceStatus}
+                  audioRef={currentAudioRef}
+                  tamanho={330}
                   onClick={() => {
                     if (voiceStatus === "speaking") {
                       if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -929,16 +929,14 @@ export default function Page() {
                       startListening();
                     }
                   }}
-                  title={voiceStatus === "speaking" ? "Pausar fala" : "Falar agora"}
-                >
-                  <Waves size={48} />
-                </div>
+                  titulo={voiceStatus === "speaking" ? "Pausar fala" : "Falar agora"}
+                />
               </div>
 
               <div className="voice-status-title">
                 {voiceStatus === "listening" && "Ouvindo você... Fale agora"}
                 {voiceStatus === "thinking" && "Processando resposta..."}
-                {voiceStatus === "speaking" && "ATMA falando..."}
+                {voiceStatus === "speaking" && "NEXUS falando..."}
                 {voiceStatus === "idle" && "Pronto. Toque para falar."}
               </div>
 

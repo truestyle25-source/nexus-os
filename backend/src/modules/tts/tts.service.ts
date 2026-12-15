@@ -5,21 +5,20 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 
 /**
- * Voz da ATMA — a essência inteligente do NEXUS OS.
+ * Voz do NEXUS — a inteligência do NEXUS OS.
  *
- * Identidade vocal: mulher jovem adulta, timbre médio, suave e levemente aveludado, português
- * brasileiro neutro, velocidade natural e moderada, tom inteligente, acolhedor e seguro.
- * Escolhida pelo responsável entre amostras reais (24/11/2026): "Thalita calma" — voz neural
- * pt-BR-ThalitaNeural, um pouco mais lenta (-6%) e mais grave (-2 Hz) que o padrão, para
- * evitar uma voz aguda ou acelerada.
+ * Identidade vocal (15/12/2026, escolha do Samuel, "estilo Jarvis"): homem adulto, calmo,
+ * formal e seguro. Voz neural multilíngue en-US-AndrewMultilingualNeural falando português
+ * (xml:lang pt-BR), no ritmo e tom naturais: a pt-BR-AntonioNeural soava robótica, com pausa de
+ * quase 1 s a cada ponto final. Antes (24/11) era a ATMA, voz Thalita.
  *
  * Síntese: Microsoft Edge TTS (neural, sem custo). Ajustável sem mudar código por
  * NEXUS_TTS_VOZ, NEXUS_TTS_VELOCIDADE e NEXUS_TTS_TOM.
  */
-export const VOZ_ATMA = {
-  voz: process.env.NEXUS_TTS_VOZ || 'pt-BR-ThalitaNeural',
-  velocidade: process.env.NEXUS_TTS_VELOCIDADE || '-6%',
-  tom: process.env.NEXUS_TTS_TOM || '-2Hz',
+export const VOZ_NEXUS = {
+  voz: process.env.NEXUS_TTS_VOZ || 'en-US-AndrewMultilingualNeural',
+  velocidade: process.env.NEXUS_TTS_VELOCIDADE || '+0%',
+  tom: process.env.NEXUS_TTS_TOM || '+0Hz',
 } as const;
 
 /**
@@ -50,7 +49,7 @@ export function textoParaFala(texto: string): string {
     .trim();
 }
 
-export async function gerarVozNatural(texto: string, voz = VOZ_ATMA.voz): Promise<Buffer> {
+export async function gerarVozNatural(texto: string, voz = VOZ_NEXUS.voz): Promise<Buffer> {
   const cleanText = textoParaFala(texto);
   if (!cleanText) return Buffer.alloc(0);
 
@@ -58,8 +57,8 @@ export async function gerarVozNatural(texto: string, voz = VOZ_ATMA.voz): Promis
     voice: voz,
     lang: 'pt-BR',
     outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
-    rate: VOZ_ATMA.velocidade,
-    pitch: VOZ_ATMA.tom,
+    rate: VOZ_NEXUS.velocidade,
+    pitch: VOZ_NEXUS.tom,
     timeout: 30_000,
   });
 

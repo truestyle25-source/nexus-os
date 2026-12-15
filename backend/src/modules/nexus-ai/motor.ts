@@ -41,7 +41,7 @@ export function contexto(empresaId: string, usuarioId: string | null, opcoes: { 
   return { empresaId, usuarioId, filialId: opcoes.filialId ?? null, permissoes: new Map(), sistema: opcoes.sistema };
 }
 
-/** Instrução extra quando a resposta será FALADA pela ATMA (modo voz). */
+/** Instrução extra quando a resposta será FALADA pelo NEXUS (modo voz). */
 const REGRA_VOZ = 'MODO VOZ: esta resposta será falada em voz alta. Responda em no máximo 3 frases curtas, começando pela conclusão, com só os números principais. Sem listas, títulos, tabelas ou ids. Se houver limitação, diga em uma frase curta no fim.';
 
 function papelCompleto(a: Agente, ctx?: ContextoIA) {
