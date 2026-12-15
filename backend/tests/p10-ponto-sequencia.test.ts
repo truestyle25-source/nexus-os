@@ -42,30 +42,34 @@ test('P10: ponto recusa sequência impossível e batida repetida do momento', as
   try {
     // 1. O caso da simulação: saída 07:00 e depois entrada 09:00 no mesmo dia
     const d1 = diaRelativo(-3);
-    assert.equal((await bater(fA.id, 'SAIDA', { data: d1, hora: '07:00' })).statusCode, 200);
-    const ruim = await bater(fA.id, 'ENTRADA', { data: d1, hora: '09:00' });
+    // Auditoria P1-12: batida lançada com horário exige justificativa.
+    const semMotivo = await bater(fA.id, 'SAIDA', { data: d1, hora: '07:00' });
+    assert.equal(semMotivo.statusCode, 422);
+    assert.match(semMotivo.json().error, /justificativa/);
+    assert.equal((await bater(fA.id, 'SAIDA', { data: d1, hora: '07:00', justificativa: 'Correção de teste' })).statusCode, 200);
+    const ruim = await bater(fA.id, 'ENTRADA', { data: d1, hora: '09:00', justificativa: 'Correção de teste' });
     assert.equal(ruim.statusCode, 422, ruim.body);
     assert.match(ruim.body, /saída \(07:00\) precisa ser depois da entrada \(09:00\)/);
     assert.equal((await linha(fA.id, d1))?.entrada, null, 'entrada impossível não foi gravada');
 
     // 2. Correção em qualquer ordem, mas sempre em ordem cronológica
     const d2 = diaRelativo(-2);
-    assert.equal((await bater(fA.id, 'ENTRADA', { data: d2, hora: '08:00' })).statusCode, 200);
-    assert.equal((await bater(fA.id, 'SAIDA_INTERVALO', { data: d2, hora: '07:30' })).statusCode, 422);
-    assert.equal((await bater(fA.id, 'RETORNO', { data: d2, hora: '13:00' })).statusCode, 200, 'correção pode vir antes da saída para intervalo');
-    assert.equal((await bater(fA.id, 'SAIDA_INTERVALO', { data: d2, hora: '13:30' })).statusCode, 422, 'intervalo depois da volta');
-    assert.equal((await bater(fA.id, 'SAIDA_INTERVALO', { data: d2, hora: '12:00' })).statusCode, 200);
-    assert.equal((await bater(fA.id, 'SAIDA', { data: d2, hora: '12:30' })).statusCode, 422, 'saída antes da volta do intervalo');
-    assert.equal((await bater(fA.id, 'SAIDA', { data: d2, hora: '17:00' })).statusCode, 200);
+    assert.equal((await bater(fA.id, 'ENTRADA', { data: d2, hora: '08:00', justificativa: 'Correção de teste' })).statusCode, 200);
+    assert.equal((await bater(fA.id, 'SAIDA_INTERVALO', { data: d2, hora: '07:30', justificativa: 'Correção de teste' })).statusCode, 422);
+    assert.equal((await bater(fA.id, 'RETORNO', { data: d2, hora: '13:00', justificativa: 'Correção de teste' })).statusCode, 200, 'correção pode vir antes da saída para intervalo');
+    assert.equal((await bater(fA.id, 'SAIDA_INTERVALO', { data: d2, hora: '13:30', justificativa: 'Correção de teste' })).statusCode, 422, 'intervalo depois da volta');
+    assert.equal((await bater(fA.id, 'SAIDA_INTERVALO', { data: d2, hora: '12:00', justificativa: 'Correção de teste' })).statusCode, 200);
+    assert.equal((await bater(fA.id, 'SAIDA', { data: d2, hora: '12:30', justificativa: 'Correção de teste' })).statusCode, 422, 'saída antes da volta do intervalo');
+    assert.equal((await bater(fA.id, 'SAIDA', { data: d2, hora: '17:00', justificativa: 'Correção de teste' })).statusCode, 200);
 
     // 3. Correção que troca um horário: permitida, com o valor anterior na auditoria
-    const troca = await bater(fA.id, 'ENTRADA', { data: d2, hora: '08:10' });
+    const troca = await bater(fA.id, 'ENTRADA', { data: d2, hora: '08:10', justificativa: 'Correção de teste' });
     assert.equal(troca.statusCode, 200, troca.body);
     const aud = await prisma.auditoria.findFirst({ where: { empresaId: empresa.id, entidade: 'Ponto', acao: 'EDITAR' }, orderBy: { createdAt: 'desc' } });
     assert.ok(aud, 'auditoria da correção');
     assert.equal(new Date((aud!.valorAnterior as any).entrada).toISOString(), new Date(`${d2}T11:00:00.000Z`).toISOString(), 'valor anterior 08:00 guardado');
     assert.match(aud!.contexto ?? '', /Correção da marcação ENTRADA \(antes 08:00\)/);
-    assert.equal((await bater(fA.id, 'ENTRADA', { data: d2, hora: '12:05' })).statusCode, 422, 'troca que quebra a ordem');
+    assert.equal((await bater(fA.id, 'ENTRADA', { data: d2, hora: '12:05', justificativa: 'Correção de teste' })).statusCode, 422, 'troca que quebra a ordem');
 
     // 4. Batida do momento (como a tela faz): precisa da anterior e não repete
     const hoje = diaRelativo(0);

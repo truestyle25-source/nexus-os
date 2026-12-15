@@ -897,8 +897,13 @@ export async function rhRoutes(app: FastifyInstance) {
       data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       // Obrigatória para lançar um dia que não é hoje (correção): o horário real da batida.
       hora: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+      // Auditoria P1-12: toda correção (lançamento com horário informado) leva o motivo, que fica na auditoria.
+      justificativa: z.string().trim().max(300).optional(),
     });
     const marcacao = schema.parse(req.body);
+    if (marcacao.hora && (marcacao.justificativa ?? '').length < 5) {
+      throw new ErroDeNegocio('Para lançar ou corrigir uma batida com horário, escreva a justificativa (ex.: esqueceu de bater, relógio parado).', 422);
+    }
     const funcionario = await prisma.funcionario.findFirst({ where: { id: marcacao.funcionarioId, empresaId: req.user.empresaId } });
     if (!funcionario) throw new ErroDeNegocio('Funcionário inválido para esta empresa.', 404);
     if (estaForaDaEmpresa(funcionario.status)) throw new ErroDeNegocio('Funcionário desligado não registra ponto.', 409);
@@ -1041,7 +1046,7 @@ export async function rhRoutes(app: FastifyInstance) {
       entidade: 'Ponto', entidadeId: ponto.id, valorNovo: pontoAtualizado,
       ...(trocou && existente ? { valorAnterior: existente } : {}),
       origem: 'MANUAL', ip: req.ip,
-      contexto: `${trocou ? `Correção da marcação ${marcacao.tipo} (antes ${hhmm(existente![coluna] as Date)})` : `Marcação ${marcacao.tipo}`} em ${dia} (fuso ${fuso}). Ponto -> RH -> Indicadores -> Dashboard -> IA`,
+      contexto: `${trocou ? `Correção da marcação ${marcacao.tipo} (antes ${hhmm(existente![coluna] as Date)})` : `Marcação ${marcacao.tipo}`}${marcacao.hora ? ` às ${marcacao.hora} lançada manualmente. Justificativa: ${marcacao.justificativa}` : ''} em ${dia} (fuso ${fuso}). Ponto -> RH -> Indicadores -> Dashboard -> IA`,
     });
     // `fuso` e `dia` voltam junto para a tela confirmar o que foi gravado, sem
     // precisar recalcular a data no navegador (e errar o fuso de novo).

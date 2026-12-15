@@ -209,7 +209,7 @@ async function main() {
     // (Usar `SAIDA` sobrescreveria a saida com o instante atual.)
     await app.inject({
       method: 'POST', url: '/ponto/manual', headers: H,
-      payload: { funcionarioId: func.id, tipo: 'RETORNO', data: diaAtraso, hora: '13:00' },
+      payload: { funcionarioId: func.id, tipo: 'RETORNO', data: diaAtraso, hora: '13:00', justificativa: 'Correção de teste' },
     });
     const apurado = await prisma.ponto.findUnique({
       where: { funcionarioId_data: { funcionarioId: func.id, data: new Date(`${diaAtraso}T00:00:00.000Z`) } },
