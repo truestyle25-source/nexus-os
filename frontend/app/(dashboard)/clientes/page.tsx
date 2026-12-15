@@ -643,7 +643,7 @@ export default function ClientesPage() {
             <p className="text-[10px] uppercase tracking-[0.14em] text-[var(--nexus-muted)] font-semibold">
               {kpi.label}
             </p>
-            <p className="text-[18px] font-bold text-[var(--nexus-text)] mt-1.5 truncate">{kpi.value}</p>
+            <p className="text-[18px] font-bold text-[var(--nexus-text)] mt-1.5 truncate">{carregando ? <span className="inline-block h-5 w-16 rounded bg-[var(--nexus-panel-2)] animate-pulse align-middle" aria-label="Carregando" /> : kpi.value}</p>
           </div>
         ))}
       </section>
