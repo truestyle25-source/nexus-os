@@ -66,6 +66,10 @@ export interface DreDetalhes {
   margemBruta: number | null;
   margemLiquida: number | null;
   qtdVendas: number;
+  /** Parte da receita bruta que veio das vendas do caixa. */
+  receitaDeVendas?: number;
+  /** Receitas lançadas à mão no Financeiro (não são vendas). */
+  outrasReceitas?: number;
 }
 
 export interface FluxoCaixa {
@@ -107,6 +111,8 @@ export interface RhResposta {
   atrasos: number;
   absenteismo: number;
   turnover: number;
+  /** Último dia útil já apurado (AAAA-MM-DD): faltas, atrasos e absenteísmo são deste dia. */
+  diaReferencia?: string;
 }
 
 export interface Alerta {

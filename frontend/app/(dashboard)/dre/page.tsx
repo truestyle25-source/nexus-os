@@ -631,8 +631,11 @@ function montarKpis(d: DreDetalhes, dAnt: DreDetalhes | null): Kpi[] {
       deltaUnidade: 'pct',
       serie: base ? [base.receitaBruta, receitaBruta] : null,
       tom: 'accent',
-      formula: 'Soma dos lançamentos de tipo RECEITA criados no período, antes de impostos e devoluções.',
-      sub: `${num(d.qtdVendas)} venda(s) finalizada(s) no período`,
+      formula: 'Vendas do período + outras receitas lançadas no Financeiro (pelo vencimento), antes de impostos e devoluções.',
+      // Mostra de onde vem o número: sem isso, R$ 231 aqui contra R$ 131 em Vendas parecia erro.
+      sub: (d as any).outrasReceitas
+        ? `${formatBRL(num((d as any).receitaDeVendas))} de ${num(d.qtdVendas)} venda(s) + ${formatBRL(num((d as any).outrasReceitas))} de outras receitas`
+        : `${num(d.qtdVendas)} venda(s) concluída(s) no período`,
     },
     {
       id: 'lucro-bruto',

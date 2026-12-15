@@ -808,6 +808,18 @@ export default function PDV() {
   useEffect(() => { void impressoraConectada().then(setTermicaConectada); }, []);
 
   /**
+   * Fecha o cupom de primeira. Antes, se a impressão automática ainda estava
+   * agendada, ela podia reabrir a janela de impressão por cima e o "Concluir"
+   * parecia não funcionar; agora fechar também cancela a impressão pendente e
+   * devolve o foco à busca para a próxima venda.
+   */
+  function fecharCupom() {
+    setImprimirCupomAoFinalizar(false);
+    setCupom(null);
+    window.setTimeout(() => buscaRef.current?.focus(), 0);
+  }
+
+  /**
    * Imprime o cupom: direto na impressora térmica quando há uma conectada;
    * se não houver (ou falhar), cai na janela de impressão do navegador.
    */
@@ -861,6 +873,8 @@ export default function PDV() {
       else if (e.key === 'F9') { e.preventDefault(); abrirCupomMaisRecente(); }
       else if (e.key === 'Escape') {
         setMostrarMenu(false);
+        // Esc fecha o cupom/comprovante (antes só o botão fechava).
+        setCupom(null); setComprovante(null);
         buscaRef.current?.focus();
       }
       else {
@@ -1565,7 +1579,7 @@ export default function PDV() {
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))', gap: 10 }}>
                   {produtos.map((p: any) => (
-                    <button key={p.id} type="button" className="admin-secondary pdv-card" style={{ textAlign: 'left', padding: 8 }} onClick={() => adicionarAoCarrinho(p)}>
+                    <button key={p.id} type="button" className="admin-secondary pdv-card" style={{ textAlign: 'left', padding: 8 }} title={p.estoqueFilial <= 0 ? 'Sem estoque nesta loja' : undefined} onClick={() => adicionarAoCarrinho(p)}>
                       <span style={{ position: 'relative', display: 'block', height: 74, borderRadius: 9, marginBottom: 6, overflow: 'hidden', background: 'linear-gradient(135deg, rgba(124,58,237,.18), rgba(124,58,237,.06))' }}>
                         {p.imagem ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -1578,7 +1592,8 @@ export default function PDV() {
                       <strong style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', fontSize: 12.5, lineHeight: 1.25, minHeight: 31 }}>{p.nome}</strong>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
                         <span className="pdv-price" style={{ fontSize: 14 }}>{brl(precoVigente(p))}</span>
-                        <span aria-hidden className="pdv-plus" style={{ display: 'inline-flex', width: 28, height: 28, borderRadius: 8, color: '#fff', fontWeight: 800, fontSize: 16, alignItems: 'center', justifyContent: 'center' }}>+</span>
+                        {/* Sem estoque o "+" fica apagado: antes parecia ativo e a venda era recusada depois. */}
+                        <span aria-hidden className="pdv-plus" style={{ display: 'inline-flex', width: 28, height: 28, borderRadius: 8, color: '#fff', fontWeight: 800, fontSize: 16, alignItems: 'center', justifyContent: 'center', ...(p.estoqueFilial <= 0 ? { opacity: 0.3, filter: 'grayscale(1)' } : {}) }}>+</span>
                       </div>
                     </button>
                   ))}
@@ -2084,7 +2099,7 @@ export default function PDV() {
         </Modal>
       )}
       {cupom && (
-        <Modal titulo="Cupom da venda" onFechar={() => setCupom(null)} imprimir>
+        <Modal titulo="Cupom da venda" onFechar={fecharCupom} imprimir>
           <pre style={{ background: 'var(--nexus-panel-2)', border: '1px solid var(--nexus-border)', borderRadius: 8, padding: 14, fontSize: 12, lineHeight: 1.5, overflowX: 'auto', whiteSpace: 'pre-wrap', color: 'inherit' }}>{renderCupom(cupom, brl, ROTULO_FORMA)}</pre>
           {cupom.fiscal?.qrcode && (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
@@ -2096,7 +2111,7 @@ export default function PDV() {
           {!cupom.fiscal && fiscalPronto !== cupom.id && <p className="pdv-noprint" style={{ margin: 0, fontSize: 12, opacity: 0.7 }}>Aguardando a NFC-e para pôr a chave no cupom…</p>}
           <div className="pdv-noprint" style={{ display: 'flex', gap: 8 }}>
             <button className="admin-secondary" type="button" style={{ flex: 1 }} onClick={() => void imprimirCupom(cupom)}>{termicaConectada ? 'Imprimir na térmica' : 'Imprimir'}</button>
-            <button className="admin-primary" type="button" style={{ flex: 1 }} onClick={() => setCupom(null)}>Concluir</button>
+            <button className="admin-primary" type="button" style={{ flex: 1 }} autoFocus onClick={fecharCupom}>Concluir</button>
           </div>
         </Modal>
       )}

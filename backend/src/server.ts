@@ -1,3 +1,4 @@
+import './lib/fuso-processo.js';
 import { financeiroAvancadoRoutes } from './modules/financeiro/financeiro-avancado.routes.js';
 import { iniciarAgendadorDeRecorrencias, pararAgendadorDeRecorrencias } from './modules/financeiro/financeiro-avancado.service.js';
 import Fastify from 'fastify';

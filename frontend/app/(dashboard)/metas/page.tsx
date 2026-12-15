@@ -46,8 +46,21 @@ function maskData(iso: string): string {
 }
 const EMPTY_FORM: FormState = { nome: '', equipe: 'Vendas', colaborador: '', tipo: 'Receita', valorMeta: '', valorAtual: '', prazoInicio: '', prazoFim: '', responsavel: '', premiacaoTipo: 'Valor fixo', valor: '', condicao: 'Atingir 100%', descricao: '' };
 const ORDENS: OrdemKey[] = ['Maior Progresso', 'Menor Progresso', 'Prazo Proximo', 'Maior Valor', 'A-Z'];
-const PERIODOS = ['Todos', 'Setembro 2026', 'Outubro 2026', 'Novembro 2026', 'Q3 2026', 'Q4 2026'];
-const EVOLUCAO = [{ mes: 'Abr', ating: 62 }, { mes: 'Mai', ating: 71 }, { mes: 'Jun', ating: 68 }, { mes: 'Jul', ating: 79 }, { mes: 'Ago', ating: 83 }, { mes: 'Set', ating: 84 }];
+// Rótulos com acento só na TELA: os valores internos (filtros, abas) continuam
+// sem acento para não mudar o que já é gravado/comparado.
+const ROTULO: Record<string, string> = { Producao: 'Produção', Logistica: 'Logística', 'Ticket Medio': 'Ticket Médio', Satisfacao: 'Satisfação', 'Prazo Proximo': 'Prazo Próximo' };
+const rot = (v: string) => ROTULO[v] ?? v;
+/** Compara tipos sem acento e sem caixa: o banco grava "RECEITA", o filtro diz "Receita". */
+const normTipo = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const MESES_CURTOS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+/** "2026-12" -> "Dezembro 2026"; outros formatos (2026-Q4, 2026) ficam como estão. */
+function rotuloPeriodo(p: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(p);
+  return m ? `${MESES[Number(m[2]) - 1]} ${m[1]}` : p;
+}
+/** Mês corrente AAAA-MM no horário local (antes: toISOString, que vira o mês às 21h no Brasil). */
+function mesAtual(): string { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
 
 export default function Metas() {
   const router = useRouter();
@@ -65,7 +78,7 @@ export default function Metas() {
   const podeCriarMeta = !!permissoes?.includes('metas:criar');
   const podeEditarMeta = !!permissoes?.includes('metas:editar');
   // Pagar premiação é decisão financeira: só Gestor e Financeiro / RH.
-  const podePagarPremiacao = !!permissoes?.some((p) => p === 'financeiro:administrar' || p === 'metas:administrar');
+  // (o botão "Pagar Premiações" saiu: o pagamento não existe no sistema)
   const [query, setQuery] = useState('');
   const [queryDeb, setQueryDeb] = useState('');
   const [tab, setTab] = useState<TabKey>('Todas');
@@ -109,6 +122,8 @@ export default function Metas() {
           let st: StatusMeta = 'Em Andamento';
           if (rawSt === 'ATINGIDA' || prog >= 100) st = 'Atingida';
           else if (rawSt === 'QUASE_ATINGIDA' || prog >= 90) st = 'Quase Atingida';
+          // Meta de um mês que já acabou e não foi batida não está "ativa": está atrasada.
+          else if (rawSt !== 'PAUSADA' && /^\d{4}-\d{2}$/.test(String(x.periodo ?? '')) && String(x.periodo) < mesAtual()) st = 'Atrasada';
           else if (rawSt === 'EM_RISCO' || (prog < 75 && rawSt !== 'PAUSADA')) st = 'Em Risco';
           else if (rawSt === 'ATRASADA') st = 'Atrasada';
           else if (rawSt === 'PAUSADA') st = 'Pausada';
@@ -167,7 +182,9 @@ export default function Metas() {
     else if (tab === 'Individuais') r = r.filter((m) => !!m.colaborador);
     else if (tab !== 'Todas') r = r.filter((m) => m.equipe === tab || (tab === 'Producao' && m.equipe === 'Producao'));
     if (equipeF !== 'Todas Equipes') r = r.filter((m) => m.equipe === equipeF);
-    if (tipoF !== 'Todos Tipos') r = r.filter((m) => m.tipo === tipoF);
+    if (tipoF !== 'Todos Tipos') r = r.filter((m) => normTipo(m.tipo) === normTipo(tipoF));
+    // O filtro de período existia na tela mas não filtrava nada.
+    if (periodoF !== 'Todos') r = r.filter((m) => m.prazo === periodoF);
     if (statusF === 'Ativa') r = r.filter((m) => m.status === 'Em Andamento' || m.status === 'Quase Atingida');
     else if (statusF !== 'Todas') r = r.filter((m) => m.status === statusF);
     if (ordem === 'Maior Progresso') r.sort((a, b) => b.progresso - a.progresso);
@@ -175,11 +192,35 @@ export default function Metas() {
     if (ordem === 'Maior Valor') r.sort((a, b) => b.valorMeta - a.valorMeta);
     if (ordem === 'A-Z') r.sort((a, b) => a.nome.localeCompare(b.nome));
     return r;
-  }, [baseMetas, queryDeb, tab, equipeF, tipoF, statusF, ordem]);
+  }, [baseMetas, queryDeb, tab, equipeF, tipoF, statusF, ordem, periodoF]);
+
+  // Períodos do filtro saem das metas cadastradas (+ o mês atual). Antes era
+  // uma lista fixa que parava em novembro de 2026.
+  const periodos = useMemo(() => {
+    const set = new Set<string>([mesAtual()]);
+    for (const m of baseMetas) if (m.prazo) set.add(m.prazo);
+    return ['Todos', ...[...set].sort().reverse()];
+  }, [baseMetas]);
+
+  // Evolução do atingimento: média real das metas de cada mês (últimos 6 com meta).
+  // Antes eram seis números fixos no código (62%, 71%…), iguais para toda empresa.
+  const evolucao = useMemo(() => {
+    const porMes = new Map<string, { soma: number; n: number }>();
+    for (const m of baseMetas) {
+      if (!/^\d{4}-\d{2}$/.test(m.prazo) || m.status === 'Pausada') continue;
+      const a = porMes.get(m.prazo) ?? { soma: 0, n: 0 };
+      a.soma += Math.min(m.progresso, 100); a.n += 1; porMes.set(m.prazo, a);
+    }
+    return [...porMes.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-6)
+      .map(([p, a]) => ({ mes: `${MESES_CURTOS[Number(p.slice(5, 7)) - 1]}/${p.slice(2, 4)}`, ating: Math.round(a.soma / a.n) }));
+  }, [baseMetas]);
 
   const kpis = useMemo(() => {
-    const ativas = baseMetas.filter((m) => m.status !== 'Atingida').length;
-    const emAndamento = baseMetas.filter((m) => m.status === 'Em Andamento');
+    // Ativas = ainda valendo: não conta atingidas, pausadas nem as de meses que já acabaram.
+    const ativas = baseMetas.filter((m) => m.status !== 'Atingida' && m.status !== 'Pausada' && m.status !== 'Atrasada').length;
+    // Antes só entravam metas "Em Andamento": uma meta a 95% conta como "Quase
+    // Atingida" e ficava de fora, e o KPI dizia 0% ao lado do ranking com 95%.
+    const emAndamento = baseMetas.filter((m) => m.status !== 'Pausada');
     const geral = emAndamento.length
       ? Math.round(
           emAndamento.reduce((s, m) => s + m.progresso, 0) / emAndamento.length,
@@ -259,18 +300,21 @@ export default function Metas() {
     try {
       if (editing) {
         await api.put(`/metas/${editing.id}`, {
+          nome: form.nome.trim(),
           tipo: form.tipo.toUpperCase(),
           metaValor: vm,
           realizado: va,
-          periodo: form.prazoFim ? form.prazoFim.slice(0, 7) : new Date().toISOString().slice(0, 7),
+          periodo: form.prazoFim ? form.prazoFim.slice(0, 7) : mesAtual(),
         });
         addToast('Meta atualizada');
       } else {
         await api.post('/metas', {
+          // O nome digitado era descartado: o servidor não tinha onde guardá-lo.
+          nome: form.nome.trim(),
           tipo: form.tipo.toUpperCase(),
           metaValor: vm,
           realizado: va,
-          periodo: form.prazoFim ? form.prazoFim.slice(0, 7) : new Date().toISOString().slice(0, 7),
+          periodo: form.prazoFim ? form.prazoFim.slice(0, 7) : mesAtual(),
           origem: 'MANUAL',
         });
         addToast('Meta criada');
@@ -289,10 +333,11 @@ export default function Metas() {
   async function duplicar(m: Meta) {
     try {
       await api.post('/metas', {
+        nome: `${m.nome} (cópia)`,
         tipo: m.tipo.toUpperCase(),
         metaValor: m.valorMeta,
         realizado: 0,
-        periodo: m.prazoFim ? m.prazoFim.slice(0, 7) : new Date().toISOString().slice(0, 7),
+        periodo: m.prazoFim ? m.prazoFim.slice(0, 7) : mesAtual(),
         origem: 'MANUAL',
       });
       addToast('Meta duplicada com sucesso');
@@ -375,7 +420,7 @@ export default function Metas() {
     <main className='metas-root nxm-pad' style={{ background: 'var(--bg)', minHeight: '100vh', padding: 24, fontFamily: 'Inter,system-ui,sans-serif', color: 'var(--text)' }}>
       <style>{'.metas-root{--bg:var(--nx-canvas);--bg2:var(--nx-surface-2);--card:var(--nx-surface);--card2:var(--nx-surface-2);--card3:var(--nx-surface-3);--border:var(--nx-border);--border2:var(--nx-border);--border3:var(--nx-border-strong);--primary:var(--nx-accent);--primary2:var(--nx-accent-2);--text:var(--nx-ink);--muted:var(--nx-ink-2);--label:var(--nx-ink-3);--label2:var(--nx-ink-3);--success:var(--nx-green);--successBg:color-mix(in srgb,var(--nx-green) 12%,var(--nx-surface));--successBorder:color-mix(in srgb,var(--nx-green) 35%,var(--nx-border));--warning:var(--nx-amber);--warningBg:color-mix(in srgb,var(--nx-amber) 12%,var(--nx-surface));--warningBorder:color-mix(in srgb,var(--nx-amber) 35%,var(--nx-border));--danger:var(--nx-red);--dangerBg:color-mix(in srgb,var(--nx-red) 12%,var(--nx-surface));--dangerBorder:color-mix(in srgb,var(--nx-red) 35%,var(--nx-border));--info:#3b82f6;--infoBg:color-mix(in srgb,var(--info) 12%,var(--nx-surface));--infoBorder:color-mix(in srgb,var(--info) 35%,var(--nx-border));--shadow:0 8px 32px var(--nx-shadow-pop);--shadowPrimary:0 4px 16px color-mix(in srgb,var(--nx-accent) 30%,transparent);--primary-ink:#fff} [data-theme=claro] .metas-root{--primary-ink:var(--nx-ink)} .metas-root .metas-card{transition:all .2s;backdrop-filter:blur(4px)} .metas-root .metas-card:hover{border-color:var(--nx-accent)!important} .metas-root .metas-row{transition:all .2s;cursor:pointer} .metas-root .metas-row:hover{background:var(--bg2)!important;border-left:2px solid var(--primary)} .metas-root .metas-input:focus{border-color:var(--primary)!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) 20%,transparent)} .metas-root .metas-btn-p:hover{filter:brightness(1.1)} .metas-root .metas-btn-p:active{transform:scale(.98)} @keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}} @keyframes shrink{from{width:100%}to{width:0%}} @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}'}</style>
       <button type="button" onClick={() => router.push('/')} aria-label="Voltar ao Dashboard" style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 20, padding: '6px 14px', fontSize: 12, color: 'var(--muted)', cursor: 'pointer' }}>Voltar Dashboard</button>
-      <div style={{ fontSize: 10, color: 'var(--label2)', letterSpacing: 1.5, marginTop: 12 }}>GESTAO - METAS</div>
+      <div style={{ fontSize: 10, color: 'var(--label2)', letterSpacing: 1.5, marginTop: 12 }}>GESTÃO - METAS</div>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <div>
           <h1 style={{ fontSize: 32, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text)', margin: '4px 0 0' }}>{traduzir('metas', "Metas")}</h1>
@@ -387,7 +432,7 @@ export default function Metas() {
             <span style={{ position: 'absolute', left: 12, top: 14, color: 'var(--label)' }}><Search size={14} /></span>
             <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar meta... (/ foca)" aria-label="Buscar metas" className="metas-input" style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, height: 44, padding: '0 14px 0 34px', fontSize: 12, color: 'var(--text)', width: 340, outline: 'none' }} />
           </div>
-          <button type="button" style={btnG} onClick={() => setAdvOpen((v) => !v)}><SlidersHorizontal size={14} /> Filtros Avancados</button>
+          <button type="button" style={btnG} onClick={() => setAdvOpen((v) => !v)}><SlidersHorizontal size={14} /> Filtros Avançados</button>
           <button type="button" style={btnG} onClick={exportCSV}><Download size={14} /> Exportar</button>
           {podeCriarMeta && <button type="button" className="metas-btn-p" style={btnP} onClick={() => { setForm(EMPTY_FORM); setEditing(null); setShowNew(true); }}><Plus size={14} /> Nova Meta</button>}
         </div>
@@ -400,29 +445,29 @@ export default function Metas() {
             <button key={t} role="tab" aria-selected={active} tabIndex={active ? 0 : -1} className="metas-tab" style={{ background: active ? 'var(--primary)' : 'transparent', color: active ? 'var(--primary-ink)' : 'var(--muted)', boxShadow: active ? '0 2px 8px color-mix(in srgb,var(--primary) 25%,transparent)' : 'none', borderRadius: 10, padding: '9px 18px', fontSize: 12, fontWeight: 700, border: 'none', cursor: 'pointer' }}
               onClick={() => setTab(t)}
               onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const n = (i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length; setTab(TABS[n]); } }}>
-              {t}{t === 'Todas' ? ` (${baseMetas.length})` : ''}
+              {rot(t)}{t === 'Todas' ? ` (${baseMetas.length})` : ''}
             </button>
           );
         })}
       </div>
       </div>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 20 }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Periodo</span><select value={periodoF} onChange={(e) => setPeriodoF(e.target.value)} aria-label="Periodo" className="metas-input" style={{ ...inp, height: 40, minWidth: 160 }}>{PERIODOS.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('equipe', "Equipe")}</span><select value={equipeF} onChange={(e) => setEquipeF(e.target.value)} aria-label={traduzir('equipe', "Equipe")} className="metas-input" style={{ ...inp, height: 40, minWidth: 150 }}>{EQUIPES.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('tipo', "Tipo")}</span><select value={tipoF} onChange={(e) => setTipoF(e.target.value)} aria-label={traduzir('tipo', "Tipo")} className="metas-input" style={{ ...inp, height: 40, minWidth: 140 }}>{TIPOS.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Período</span><select value={periodoF} onChange={(e) => setPeriodoF(e.target.value)} aria-label="Período" className="metas-input" style={{ ...inp, height: 40, minWidth: 160 }}>{periodos.map((o) => <option key={o} value={o}>{rotuloPeriodo(o)}</option>)}</select></label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('equipe', "Equipe")}</span><select value={equipeF} onChange={(e) => setEquipeF(e.target.value)} aria-label={traduzir('equipe', "Equipe")} className="metas-input" style={{ ...inp, height: 40, minWidth: 150 }}>{EQUIPES.map((o) => <option key={o} value={o}>{rot(o)}</option>)}</select></label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('tipo', "Tipo")}</span><select value={tipoF} onChange={(e) => setTipoF(e.target.value)} aria-label={traduzir('tipo', "Tipo")} className="metas-input" style={{ ...inp, height: 40, minWidth: 140 }}>{TIPOS.map((o) => <option key={o} value={o}>{rot(o)}</option>)}</select></label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('status', "Status")}</span><select value={statusF} onChange={(e) => setStatusF(e.target.value)} aria-label={traduzir('status', "Status")} className="metas-input" style={{ ...inp, height: 40, minWidth: 140 }}>{STATUS_LIST.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Ordenar</span><select value={ordem} onChange={(e) => setOrdem(e.target.value as OrdemKey)} aria-label="Ordenar" className="metas-input" style={{ ...inp, height: 40, minWidth: 160 }}>{ORDENS.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
-        <div style={{ display: 'flex', alignItems: 'flex-end' }}><button type="button" style={{ ...btnG, height: 40, borderRadius: 10, fontSize: 11 }} onClick={() => setAdvOpen((v) => !v)}>Filtros Avancados</button></div>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Ordenar</span><select value={ordem} onChange={(e) => setOrdem(e.target.value as OrdemKey)} aria-label="Ordenar" className="metas-input" style={{ ...inp, height: 40, minWidth: 160 }}>{ORDENS.map((o) => <option key={o} value={o}>{rot(o)}</option>)}</select></label>
+        <div style={{ display: 'flex', alignItems: 'flex-end' }}><button type="button" style={{ ...btnG, height: 40, borderRadius: 10, fontSize: 11 }} onClick={() => setAdvOpen((v) => !v)}>Filtros Avançados</button></div>
       </div>
-      {advOpen && <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 14, padding: 14, marginBottom: 16, fontSize: 12, color: 'var(--muted)' }}>Filtros avancados ativos: periodo {periodoF}. Atalhos: / buscar, N nova meta, Esc fechar.</div>}
+      {advOpen && <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 14, padding: 14, marginBottom: 16, fontSize: 12, color: 'var(--muted)' }}>Filtros avançados ativos: período {rotuloPeriodo(periodoF)}. Atalhos: / buscar, N nova meta, Esc fechar.</div>}
       <div className="nxm-g2" style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 12, marginBottom: 20 }}>
         {[
           { icon: Target, label: 'Metas Ativas', value: String(kpis.ativas), delta: `${baseMetas.length} no total`, c: '#22c55e' },
-          { icon: TrendingUp, label: 'Atingimento Geral', value: kpis.geral + '%', delta: 'média em andamento', c: '#22c55e' },
+          { icon: TrendingUp, label: 'Atingimento Geral', value: kpis.geral + '%', delta: 'média das metas', c: '#22c55e' },
           { icon: DollarSign, label: 'Receita Meta', value: formatBRL(kpis.receitaMeta, { maxFractionDigits: 0 }), delta: 'soma das metas de receita', c: '#3b82f6' },
-          { icon: Package, label: 'Receita Realizada', value: formatBRL(kpis.receitaReal, { maxFractionDigits: 0 }), delta: `${kpis.geral}% da meta`, c: '#22c55e' },
+          { icon: Package, label: 'Receita Realizada', value: formatBRL(kpis.receitaReal, { maxFractionDigits: 0 }), delta: kpis.receitaMeta > 0 ? `${Math.round((kpis.receitaReal / kpis.receitaMeta) * 100)}% da meta de receita` : 'sem meta de receita', c: '#22c55e' },
           { icon: Clock, label: 'Em Risco', value: String(kpis.risco), delta: 'abaixo de 75%', c: '#f59e0b' },
-          { icon: Gift, label: 'Premiacoes', value: formatBRL(kpis.prem, { maxFractionDigits: 0 }), delta: 'a pagar', c: 'var(--primary)' },
+          { icon: Gift, label: 'Premiações', value: formatBRL(kpis.prem, { maxFractionDigits: 0 }), delta: 'a pagar', c: 'var(--primary)' },
         ].map((k) => (
           <div key={k.label} className="metas-card" style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 14, padding: 14, boxShadow: 'var(--shadow)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -447,7 +492,7 @@ export default function Metas() {
               <button type="button" onClick={toggleAll} style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 8, height: 32, padding: '0 12px', fontSize: 11, color: 'var(--muted)', cursor: 'pointer' }}>Selecionar Todas</button>
             </div>
           </div>
-          {selected.size > 0 && <button type="button" onClick={() => { addToast(selected.size + ' metas processadas'); setSelected(new Set()); }} style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 8, height: 32, padding: '0 12px', fontSize: 11, color: 'var(--muted)', cursor: 'pointer', marginBottom: 10 }}>Acoes em Massa ({selected.size})</button>}
+          {/* "Ações em Massa" saiu: dizia "metas processadas" sem processar nada. */}
           {viewMode === 'list' ? (
             filteredMetas.length === 0 ? (
               /* Estado vazio HONESTO. Antes, uma empresa sem metas via as oito
@@ -458,14 +503,14 @@ export default function Metas() {
                   {traduzir('nenhuma_meta_cadastrada', 'Nenhuma meta cadastrada')}
                 </p>
                 <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6, maxWidth: 460, margin: '6px auto 0' }}>
-                  {traduzir('as_metas_vem_de_get_metas_cadastre_a_pri', 'As metas vêm de GET /metas. Cadastre a primeira para começar a acompanhar o desempenho.')}
+                  {traduzir('as_metas_vem_de_get_metas_cadastre_a_pri', 'Nenhuma meta cadastrada. Cadastre a primeira para começar a acompanhar o desempenho.')}
                 </p>
               </div>
             ) : (
             <div style={{ overflowX: 'auto' }}>
               <table role="table" aria-label={traduzir('metas', "Metas")} style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead style={{ position: 'sticky', top: 0, background: 'var(--card)', zIndex: 10 }}>
-                  <tr>{['', 'Meta', 'Tipo', 'Valor', 'Progresso', 'Prazo', 'Responsavel', 'Premiacao', 'Status', 'Acoes'].map((h) => <th key={h} style={{ fontSize: 10, color: 'var(--label2)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '12px 8px', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>{h}</th>)}</tr>
+                  <tr>{['', 'Meta', 'Tipo', 'Valor', 'Progresso', 'Prazo', 'Responsável', 'Premiação', 'Status', 'Ações'].map((h) => <th key={h} style={{ fontSize: 10, color: 'var(--label2)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '12px 8px', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>{h}</th>)}</tr>
                 </thead>
                 <tbody>
                   {filteredMetas.map((m) => (
@@ -475,7 +520,7 @@ export default function Metas() {
                       <td style={{ padding: '12px 8px', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--muted)' }}>{m.tipo}</td>
                       <td style={{ padding: '12px 8px', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--text)' }}>{maskBRL(m.valorAtual, m.unidade)} <span style={{ color: 'var(--label)' }}>/ {maskBRL(m.valorMeta, m.unidade)}</span></td>
                       <td style={{ padding: '12px 8px', borderBottom: '1px solid var(--border)' }}><div style={{ height: 8, background: 'var(--card2)', borderRadius: 6, width: 110 }}><div style={{ height: 8, borderRadius: 6, width: Math.min(100, m.progresso) + '%', background: getProgressColor(m.progresso) }} /></div><span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)' }}>{m.progresso}%</span></td>
-                      <td style={{ padding: '12px 8px', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--muted)' }}>{m.prazo}</td>
+                      <td style={{ padding: '12px 8px', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--muted)' }}>{rotuloPeriodo(m.prazo)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -494,7 +539,7 @@ export default function Metas() {
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>{m.tipo} - {maskBRL(m.valorAtual, m.unidade)} / {maskBRL(m.valorMeta, m.unidade)}</div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
                     <span style={{ width: 60, height: 60, borderRadius: '50%', border: '6px solid ' + getProgressColor(m.progresso), display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800 }}>{m.progresso}%</span>
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Prazo {m.prazo}<br />{m.responsavel} - {m.premiacao}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Prazo {rotuloPeriodo(m.prazo)}<br />{m.responsavel} - {m.premiacao}</div>
                   </div>
                   <div style={{ marginTop: 10 }}><Badge s={m.status} /></div>
                 </div>
@@ -509,8 +554,9 @@ export default function Metas() {
               <div><div style={{ fontSize: 12, fontWeight: 700 }}>IA NEXUS</div><div style={{ fontSize: 11, color: 'var(--muted)' }}>Insights das metas</div></div>
             </div>
             <div style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 10, padding: 12, margin: '10px 0', fontSize: 11, color: 'var(--muted)' }}>{kpis.risco > 0 ? `${kpis.risco} meta(s) em risco precisam de atenção.` : 'Metas em andamento dentro do esperado.'}</div>
-            <div style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 10, padding: 12, marginBottom: 10, fontSize: 11, color: 'var(--muted)' }}>Atingimento geral: {kpis.geral}% com base nos registros do banco de dados.</div>
-            <button type="button" onClick={() => addToast('Analise IA gerada')} style={{ background: 'var(--primary)', height: 36, borderRadius: 8, padding: '0 14px', color: 'var(--text)', fontSize: 11, fontWeight: 700, width: '100%', border: 'none', cursor: 'pointer' }}>Analisar Mais</button>
+            <div style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 10, padding: 12, marginBottom: 10, fontSize: 11, color: 'var(--muted)' }}>Atingimento geral: {kpis.geral}% (média das metas cadastradas).</div>
+            {/* Antes: "Análise IA gerada" sem gerar nada. Agora leva à IA NEXUS. */}
+            <button type="button" onClick={() => router.push('/ia')} style={{ background: 'var(--primary)', height: 36, borderRadius: 8, padding: '0 14px', color: 'var(--text)', fontSize: 11, fontWeight: 700, width: '100%', border: 'none', cursor: 'pointer' }}>Perguntar à IA NEXUS</button>
           </div>
         </aside>
       </div>
@@ -539,10 +585,11 @@ export default function Metas() {
       </div>
       <div className="nxm-g1" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 16 }}>
         <div className="metas-card" style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 20, padding: 20 }}>
-          <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 8px' }}>Evolucao Atingimento</h3>
+          <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 8px' }}>Evolução do Atingimento</h3>
+          {evolucao.length === 0 && <p style={{ fontSize: 12, color: 'var(--muted)', margin: '0 0 8px' }}>Sem metas mensais cadastradas para mostrar a evolução.</p>}
           <div style={{ height: 160 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={EVOLUCAO}>
+              <LineChart data={evolucao}>
                 <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="mes" tick={{ fill: 'var(--label)', fontSize: 11 }} stroke="var(--border)" />
                 <YAxis tick={{ fill: 'var(--label)', fontSize: 11 }} stroke="var(--border)" />
@@ -565,10 +612,10 @@ export default function Metas() {
         </div>
         </div>
         <div className="metas-card" style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 20, padding: 20 }}>
-          <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 8px' }}>Ranking + Premiacoes</h3>
+          <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 8px' }}>Ranking + Premiações</h3>
           <div style={{ fontSize: 22, fontWeight: 800 }}>{formatBRL(kpis.prem, { maxFractionDigits: 0 })}</div>
           <button type="button" onClick={() => setShowRanking(true)} style={{ background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)', fontSize: 11, padding: '8px 12px', cursor: 'pointer', marginTop: 8 }}>Ver Ranking</button>
-          {podePagarPremiacao && <button type="button" onClick={() => addToast('O pagamento de premiações ainda não está disponível no sistema. Nada foi pago.', 'warn')} style={{ background: 'var(--nx-green)', height: 36, borderRadius: 8, padding: '0 14px', color: 'var(--text)', fontSize: 11, fontWeight: 700, border: 'none', cursor: 'pointer', marginTop: 8, marginLeft: 8 }}>Pagar Premiacoes</button>}
+          {/* "Pagar Premiações" saiu: o pagamento não existe no sistema. */}
         </div>
       </div>
 
@@ -581,15 +628,15 @@ export default function Metas() {
             </div>
             <form onSubmit={criarMeta} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               <label style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('nome', "Nome")}</span><input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} className="metas-input" style={inp} placeholder="Ex: Receita Vendas Outubro" /></label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('equipe', "Equipe")}</span><select value={form.equipe} onChange={(e) => setForm({ ...form, equipe: e.target.value })} className="metas-input" style={inp}>{EQUIPES.filter((x) => x !== 'Todas Equipes').map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('equipe', "Equipe")}</span><select value={form.equipe} onChange={(e) => setForm({ ...form, equipe: e.target.value })} className="metas-input" style={inp}>{EQUIPES.filter((x) => x !== 'Todas Equipes').map((o) => <option key={o} value={o}>{rot(o)}</option>)}</select></label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Colaborador</span><input value={form.colaborador} onChange={(e) => setForm({ ...form, colaborador: e.target.value })} className="metas-input" style={inp} placeholder="Opcional" /></label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('tipo', "Tipo")}</span><select value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} className="metas-input" style={inp}>{TIPOS.filter((x) => x !== 'Todos Tipos').map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Responsavel</span><input value={form.responsavel} onChange={(e) => setForm({ ...form, responsavel: e.target.value })} className="metas-input" style={inp} /></label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>{traduzir('tipo', "Tipo")}</span><select value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} className="metas-input" style={inp}>{TIPOS.filter((x) => x !== 'Todos Tipos').map((o) => <option key={o} value={o}>{rot(o)}</option>)}</select></label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Responsável</span><input value={form.responsavel} onChange={(e) => setForm({ ...form, responsavel: e.target.value })} className="metas-input" style={inp} /></label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Valor Meta</span><input value={form.valorMeta} onChange={(e) => setForm({ ...form, valorMeta: e.target.value })} className="metas-input" style={inp} inputMode="decimal" /></label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Valor Atual</span><input value={form.valorAtual} onChange={(e) => setForm({ ...form, valorAtual: e.target.value })} className="metas-input" style={inp} inputMode="decimal" /></label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Prazo Fim</span><input type="date" value={form.prazoFim} onChange={(e) => setForm({ ...form, prazoFim: e.target.value })} className="metas-input" style={inp} /></label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Valor Premiacao</span><input value={form.valor} onChange={(e) => setForm({ ...form, valor: e.target.value })} className="metas-input" style={inp} inputMode="decimal" /></label>
-              <label style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Descricao</span><textarea value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} className="metas-input" style={{ ...inp, height: 80, padding: 12 }} /></label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Valor da Premiação</span><input value={form.valor} onChange={(e) => setForm({ ...form, valor: e.target.value })} className="metas-input" style={inp} inputMode="decimal" /></label>
+              <label style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 4 }}><span style={lbl}>Descrição</span><textarea value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} className="metas-input" style={{ ...inp, height: 80, padding: 12 }} /></label>
               <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
                 <button type="button" onClick={() => { setShowNew(false); setEditing(null); }} style={{ background: 'var(--card2)', border: '1px solid var(--border)', height: 44, borderRadius: 12, padding: '0 20px', fontSize: 12, color: 'var(--text)', cursor: 'pointer' }}>{traduzir('cancelar', "Cancelar")}</button>
                 <button type="submit" disabled={saving} className="metas-btn-p" style={{ ...btnP, height: 44, padding: '0 24px', opacity: saving ? 0.7 : 1 }}>{saving ? 'Salvando...' : (editing ? 'Salvar' : 'Criar Meta')}</button>
@@ -608,9 +655,9 @@ export default function Metas() {
             <div style={{ display: 'flex', gap: 16, marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ width: 120, height: 120, borderRadius: '50%', background: 'var(--card2)', border: '8px solid var(--primary)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 28, fontWeight: 800 }}>{detail.progresso}%</span>
               <div style={{ flex: 1, minWidth: 220 }}>
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{detail.equipe} - {detail.tipo} - Prazo {detail.prazo} ({calcDias(detail.prazo)} dias restantes)</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{detail.equipe} - {detail.tipo} - Prazo {rotuloPeriodo(detail.prazo)}</div>
                 <div style={{ height: 8, background: 'var(--card2)', borderRadius: 6, marginTop: 8 }}><div style={{ height: 8, borderRadius: 6, width: Math.min(100, detail.progresso) + '%', background: getProgressColor(detail.progresso) }} /></div>
-                <div style={{ fontSize: 12, color: 'var(--text)', marginTop: 8 }}>{maskBRL(detail.valorAtual, detail.unidade)} / {maskBRL(detail.valorMeta, detail.unidade)} - Media diaria necessaria: {maskBRL(Math.round(calcMedia(detail)), detail.unidade)} - Proj IA: {calcProj(detail)}%</div>
+                <div style={{ fontSize: 12, color: 'var(--text)', marginTop: 8 }}>{maskBRL(detail.valorAtual, detail.unidade)} / {maskBRL(detail.valorMeta, detail.unidade)} - Média diária necessária: {maskBRL(Math.round(calcMedia(detail)), detail.unidade)} - Projeção: {calcProj(detail)}%</div>
                 <div style={{ marginTop: 8 }}><Badge s={detail.status} /></div>
               </div>
             </div>
@@ -620,8 +667,9 @@ export default function Metas() {
               {podeEditarMeta && <button type="button" onClick={() => pausar(detail)} style={btnG}><Pause size={13} /> {detail.status === 'Pausada' ? 'Reativar' : 'Pausar'}</button>}
               {!!permissoes?.includes('metas:excluir') && <button type="button" onClick={() => excluir(detail.id)} style={{ ...btnG, color: '#ef4444' }}><Trash2 size={13} />{traduzir('excluir', "Excluir")}</button>}
               {podeEditarMeta && <button type="button" onClick={() => { setShowProgress(detail); setProgForm({ atual: String(detail.valorAtual), novo: '', incremento: '', motivo: '', obs: '' }); }} style={{ ...btnP, height: 40 }}><CheckCircle2 size={13} /> Atualizar Progresso</button>}
-              <button type="button" onClick={() => addToast('Premiacao paga')} style={{ ...btnP, height: 40, background: 'linear-gradient(135deg,#22c55e,#16a34a)' }}>Pagar Premiacao</button>
-              <button type="button" onClick={() => addToast('Link copiado')} style={btnG}><Share2 size={13} /> Compartilhar</button>
+              {/* "Pagar Premiação" e "Compartilhar" só mostravam um aviso de sucesso sem fazer nada.
+                  O pagamento saiu (não existe no sistema); Compartilhar agora copia o resumo de verdade. */}
+              <button type="button" onClick={() => { const txt = `${detail.nome}: ${maskBRL(detail.valorAtual, detail.unidade)} de ${maskBRL(detail.valorMeta, detail.unidade)} (${detail.progresso}%) — ${rotuloPeriodo(detail.prazo)}`; navigator.clipboard?.writeText(txt).then(() => addToast('Resumo da meta copiado'), () => addToast('Não foi possível copiar', 'warn')); }} style={btnG}><Share2 size={13} /> Copiar resumo</button>
             </div>
           </div>
         </div>
@@ -652,7 +700,7 @@ export default function Metas() {
               <button type="button" aria-label={traduzir('fechar', "Fechar")} onClick={() => setShowRanking(false)} style={{ width: 32, height: 32, background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: '50%', color: 'var(--text)', cursor: 'pointer' }}><X size={14} /></button>
             </div>
             <table role="table" aria-label="Ranking" style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead><tr>{['Posicao', 'Colaborador', 'Equipe', 'Meta', 'Realizado', 'Progresso', 'Premiacao'].map((h) => <th key={h} style={{ fontSize: 10, color: 'var(--label2)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '12px 8px', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>{h}</th>)}</tr></thead>
+              <thead><tr>{['Posição', 'Colaborador', 'Equipe', 'Meta', 'Realizado', 'Progresso', 'Premiação'].map((h) => <th key={h} style={{ fontSize: 10, color: 'var(--label2)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '12px 8px', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>{h}</th>)}</tr></thead>
               <tbody>
                 {[...baseMetas].sort((a, b) => b.progresso - a.progresso).map((m, i) => (
                   <tr key={m.id}>

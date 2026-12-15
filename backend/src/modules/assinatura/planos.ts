@@ -46,7 +46,7 @@ export const CATALOGO_PLANOS: Record<Plano, DefinicaoPlano> = {
   ESSENCIAL: {
     id: 'ESSENCIAL', nome: 'Essencial', resumo: 'Uma loja: caixa, estoque, compras, financeiro e notas fiscais.',
     precoPadrao: 149.9, limiteFiliais: 3, limiteUsuarios: 5, modulos: MODULOS_ESSENCIAL,
-    destaques: ['PDV que vende sem internet', 'NFC-e e NF-e', 'Estoque e compras (com XML do fornecedor)', 'Financeiro e DRE'],
+    destaques: ['PDV que vende sem internet', 'NFC-e e NF-e (com o certificado digital A1 da loja)', 'Estoque e compras (com XML do fornecedor)', 'Financeiro e DRE'],
   },
   COMPLETO: {
     id: 'COMPLETO', nome: 'Completo', resumo: 'Tudo do Essencial + Clube de fidelidade, IA, metas, RH e integrações.',

@@ -1,5 +1,6 @@
 ﻿'use client';
 
+import { ocultarDocumento, ocultarEmail, ocultarTelefone } from '@/lib/privacidade';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Chart from 'chart.js/auto';
@@ -833,12 +834,13 @@ export default function ClientesPage() {
                             </span>
                           </div>
                         </td>
-                        <td className={styles.td}>{cliente.documento || '—'}</td>
+                        {/* Lista com dados pessoais mascarados (LGPD); completos ao abrir o cliente. */}
+                        <td className={styles.td}>{ocultarDocumento(cliente.documento)}</td>
 
                         <td className={styles.td}>
-                          <span className="block">{cliente.telefone || '—'}</span>
+                          <span className="block">{ocultarTelefone(cliente.telefone)}</span>
                           <span className="block text-[10.5px] text-[var(--nexus-muted)]">
-                            {cliente.email || '—'}
+                            {ocultarEmail(cliente.email)}
                           </span>
                         </td>
                         <td className={styles.td}>{numberFormatter.format(cliente.frequencia)}</td>

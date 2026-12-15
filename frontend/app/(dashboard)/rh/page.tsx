@@ -2315,7 +2315,7 @@ export default function RH() {
                   <span>ID Ponto: <strong>{fu.idExternoPonto || '—'}</strong></span>
                   <span>Matrícula: <strong>{fu.matricula || '—'}</strong></span>
                   <span>Usuário: <strong>{fu.usuario ? `${fu.usuario.nome} · ${rotuloCargoLogin(fu.usuario.cargo)}${fu.usuario.status && fu.usuario.status !== 'ATIVO' ? ' · login desativado' : ''}` : 'não vinculado'}</strong></span>
-                  <span>{traduzir('salario', "Salário")}: <strong>{fu.salario != null ? brl(Number(fu.salario)) : '—'}</strong></span>
+                  <span>{traduzir('salario', "Salário")}: <SalarioOculto valor={fu.salario != null ? brl(Number(fu.salario)) : '—'} /></span>
                   <span>BIO: <strong>{fu.biometriaCadastrada ? 'cadastrada' : 'não'}</strong></span>
                 </div>
                 <div className="rh-card-actions">
@@ -3956,3 +3956,18 @@ export default function RH() {
   );
 }
 
+/**
+ * Salário na listagem de funcionários: escondido por padrão (privacidade —
+ * a lista fica aberta na tela do RH). Um clique mostra; outro esconde.
+ */
+function SalarioOculto({ valor }: { valor: string }) {
+  const [ver, setVer] = useState(false);
+  if (valor === '—') return <strong>—</strong>;
+  return (
+    <button type="button" onClick={() => setVer((v) => !v)} aria-label={ver ? 'Esconder salário' : 'Mostrar salário'}
+      title={ver ? 'Esconder salário' : 'Mostrar salário'}
+      style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', font: 'inherit' }}>
+      <strong>{ver ? valor : 'R$ •••••'}</strong> <span style={{ opacity: 0.6, fontSize: '0.9em' }}>{ver ? 'esconder' : 'mostrar'}</span>
+    </button>
+  );
+}

@@ -75,6 +75,8 @@ async function requestFull<T>(
     ? path
     : `/${path}`;
 
+  // Sem internet ou servidor fora do ar, o fetch lança "Failed to fetch" (em
+  // inglês), e essa frase aparecia crua nas telas. Agora vira uma mensagem em português.
   const res = await fetch(
     `${baseUrl()}${normalizedPath}`,
     {
@@ -95,7 +97,10 @@ async function requestFull<T>(
       credentials: 'include',
       cache: 'no-store',
     },
-  );
+  ).catch((erroRede: unknown) => {
+    if ((erroRede as { name?: string })?.name === 'AbortError') throw erroRede;
+    throw new ApiHttpError(0, 'Sem conexão com o servidor. Verifique a internet e tente de novo.', null);
+  });
 
   const text = await res.text();
 
@@ -138,13 +143,7 @@ async function requestFull<T>(
     if (res.status === 403 && data?.codigo === 'SENHA_VENCIDA' && typeof window !== 'undefined' && !window.location.search.includes('aba=minha-conta')) {
       window.location.assign('/configuracoes?aba=minha-conta');
     }
-    throw new ApiHttpError(
-      res.status,
-      data?.error ||
-      data?.message ||
-      `Erro HTTP ${res.status}`,
-      data,
-    );
+    throw new ApiHttpError(res.status, mensagemDoServidor(res.status, data), data);
   }
 
   return { data: data as T, headers: res.headers };
@@ -161,6 +160,29 @@ async function request<T>(
   options: RequestInit = {},
 ): Promise<T> {
   return (await requestFull<T>(path, options)).data;
+}
+
+/**
+ * Mensagem que vai para a tela. O servidor já responde em português, mas três
+ * casos chegavam crus: "Dados inválidos." sem dizer qual campo, mensagens do
+ * próprio Fastify em inglês ("Body cannot be empty…") e "Erro HTTP 502".
+ */
+function mensagemDoServidor(status: number, data: any): string {
+  const bruta = String(data?.error || data?.message || '').trim();
+  if (bruta === 'Dados inválidos.' && Array.isArray(data?.detalhes) && data.detalhes.length) {
+    const campos = [...new Set(data.detalhes.map((d: any) => (Array.isArray(d?.path) ? d.path.join('.') : '')).filter(Boolean))];
+    return campos.length ? `Dados inválidos. Confira: ${campos.slice(0, 4).join(', ')}.` : bruta;
+  }
+  // Código do Fastify (FST_…) ou frase claramente em inglês: troca por texto em português.
+  if (data?.code && String(data.code).startsWith('FST_')) return 'Pedido inválido. Recarregue a página e tente de novo.';
+  if (bruta && !/[áàâãéêíóôõúçÁÉÍÓÚÇ]/.test(bruta) && /\b(the|is|must|cannot|invalid|expected|required|not found|failed|error)\b/i.test(bruta)) {
+    return status >= 500 ? 'O servidor teve um problema. Tente de novo em instantes.' : 'Pedido inválido. Confira os dados e tente de novo.';
+  }
+  if (bruta) return bruta;
+  if (status === 404) return 'Não encontrado.';
+  if (status === 403) return 'Você não tem permissão para esta ação.';
+  if (status >= 500) return 'O servidor teve um problema. Tente de novo em instantes.';
+  return `Não foi possível concluir (código ${status}).`;
 }
 
 export interface ApiError {

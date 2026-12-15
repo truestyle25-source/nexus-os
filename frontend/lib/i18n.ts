@@ -1256,7 +1256,9 @@ function aplicar(valor: Valor, args?: Record<string, string | number>): string {
  */
 export function t(chave: Chave, fallback: string, args?: Record<string, string | number>): string {
   const valor = TRADUCOES[getIdioma()][chave];
-  if (valor === undefined) return fallback;
+  // Sem tradução (o caso do português), o texto de reserva também recebe os
+  // valores: antes ele voltava cru e a tela mostrava "vs. {a} → {b}".
+  if (valor === undefined) return aplicar(fallback, args);
   return aplicar(valor as Valor, args);
 }
 

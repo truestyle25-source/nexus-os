@@ -9,8 +9,8 @@
  *      registro é criado automaticamente; isto prova a afirmação em vez de
  *      confiar nela.
  *   2. `GET /assinatura` devolve a assinatura com `status` e `trialFim` reais.
- *   3. O valor gravado é o do ambiente (`SUBSCRIPTION_PRICE`), não um número
- *      escrito na tela.
+ *   3. O valor gravado é o do plano (Essencial quando o cadastro não escolhe),
+ *      não um número escrito na tela.
  *   4. Trial VENCIDO é virado para `EXPIRADA` — e a mudança é PERSISTIDA, não
  *      só calculada na resposta. Regressão: um `GET` não pode escrever para
  *      baixo senão a próxima leitura mostra TRIAL de novo.
@@ -28,6 +28,7 @@ import { prisma } from '../src/lib/prisma.js';
 import { hashSenha } from '../src/lib/auth.js';
 import { assinaturaRoutes } from '../src/modules/assinatura/assinatura.routes.js';
 import { authRoutes } from '../src/modules/auth/auth.routes.js';
+import { precoDoPlano } from '../src/modules/assinatura/planos.js';
 import { ErroDeNegocio } from '../src/lib/erros.js';
 import { registerAuthentication } from '../src/middlewares/auth.js';
 import { MODULOS, ACOES } from '../src/lib/permissoes-catalogo.js';
@@ -113,8 +114,8 @@ async function main() {
   const assinaturaCriada = await prisma.assinatura.findUnique({ where: { empresaId } });
   ok('assinatura criada AUTOMATICAMENTE no cadastro', !!assinaturaCriada);
   ok('nasce em TRIAL', assinaturaCriada?.status === 'TRIAL', `status=${assinaturaCriada?.status}`);
-  ok('valorMensal veio do ambiente (SUBSCRIPTION_PRICE)',
-    Number(assinaturaCriada?.valorMensal) === Number(process.env.SUBSCRIPTION_PRICE || 19.9),
+  ok('valorMensal é o preço do plano Essencial (sem plano escolhido)',
+    Number(assinaturaCriada?.valorMensal) === precoDoPlano('ESSENCIAL'),
     `valor=${assinaturaCriada?.valorMensal}`);
 
   const H = { authorization: `Bearer ${app.jwt.sign({ id: criado.usuario.id, empresaId, email: criado.usuario.email })}` };
@@ -138,7 +139,7 @@ async function main() {
     const a = r.json();
     ok('status devolvido', a.status === 'TRIAL', `status=${a.status}`);
     ok('trialFim devolvido', !!a.trialFim, `trialFim=${a.trialFim}`);
-    ok('valorMensal devolvido', Number(a.valorMensal) === Number(process.env.SUBSCRIPTION_PRICE || 19.9),
+    ok('valorMensal devolvido', Number(a.valorMensal) === precoDoPlano('ESSENCIAL'),
       `valor=${a.valorMensal}`);
     ok('id da assinatura presente', !!a.id);
 
@@ -159,7 +160,7 @@ async function main() {
       ok('sem configuracao no ambiente -> 503, nunca URL inventada',
         co.statusCode === 503, `status=${co.statusCode}`);
     }
-    ok('valorMensal devolvido no checkout', Number(checkout.valorMensal) === Number(process.env.SUBSCRIPTION_PRICE || 19.9),
+    ok('valorMensal devolvido no checkout', Number(checkout.valorMensal) === precoDoPlano('ESSENCIAL'),
       `valor=${checkout.valorMensal}`);
     ok('aviso diz que o acesso NAO e liberado por clique',
       typeof checkout.aviso === 'string' && /não é liberado|nao e liberado/i.test(checkout.aviso),

@@ -1828,6 +1828,8 @@ model Meta {
   funcionarioId String?
   /// Fase 6: meta de um vendedor (Usuario que atende no PDV). Usada com tipo = VENDEDOR.
   vendedorId    String?
+  /// Nome dado pelo usuário na tela de Metas (ex.: "Receita de dezembro").
+  nome          String?
   tipo          String // EMPRESA, FILIAL, SETOR, FUNCIONARIO, VENDAS, FINANCEIRO, PRODUTO, PRODUTIVIDADE, ESTOQUE, VENDEDOR
   periodo       String // 2026-09, 2026-Q3, 2026
   metaValor     Decimal  @db.Decimal(12, 2)

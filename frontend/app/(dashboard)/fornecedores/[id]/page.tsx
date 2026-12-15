@@ -43,6 +43,7 @@ export default function CadastroFornecedorPage() {
   const [aba, setAba] = useState<Aba>('dados');
   const [editando, setEditando] = useState(novo || busca.get('editar') === '1');
   const [salvando, setSalvando] = useState(false);
+  const [saindo, setSaindo] = useState(false);
   const [erroCarga, setErroCarga] = useState('');
   const [erros, setErros] = useState<Record<string, string>>({});
   const [mensagem, setMensagem] = useState<{ texto: string; erro?: boolean } | null>(null);
@@ -91,10 +92,10 @@ export default function CadastroFornecedorPage() {
   }, [form, original]);
 
   useEffect(() => {
-    const h = (e: BeforeUnloadEvent) => { if (sujo) { e.preventDefault(); e.returnValue = ''; } };
+    const h = (e: BeforeUnloadEvent) => { if (sujo && !saindo) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
-  }, [sujo]);
+  }, [sujo, saindo]);
 
   function validar(): boolean {
     if (!form) return false;
@@ -116,13 +117,20 @@ export default function CadastroFornecedorPage() {
     return true;
   }
 
+  // "Salvar e fechar" salvava mas às vezes não fechava: depois de gravar, a tela
+  // ainda recarregava a ficha (lenta no servidor), o selo "Alterações não salvas"
+  // continuava e o botão voltava a ficar clicável antes de sair — dava para salvar
+  // de novo e duplicar um fornecedor novo. Agora: gravou e é para fechar, sai
+  // na hora; o botão só volta a funcionar se der erro.
   async function salvar(fechar: boolean) {
-    if (!form || !validar()) return;
+    if (!form || salvando || saindo || !validar()) return;
     setSalvando(true);
+    let navegando = false;
     try {
       if (novo) {
         const contato = contatoPrincipalAlterado(null, form)!;
         const criado = await fornecedorApi.criar({ ...payloadFicha(null, form, podeBancario), contatos: [{ ...contato, principal: true }] });
+        navegando = true; setSaindo(true);
         avisar('Fornecedor cadastrado.');
         router.replace(fechar ? '/fornecedores' : `/fornecedores/${criado.fornecedor.id}`);
         return;
@@ -133,10 +141,18 @@ export default function CadastroFornecedorPage() {
         else await fornecedorApi.contatos.criar(ficha.fornecedor.id, { ...contatoAlterado, principal: true });
       }
       if (Object.keys(alteracoes).length) await fornecedorApi.salvar(id, alteracoes);
-      await carregarFicha();
+      if (fechar) {
+        navegando = true; setSaindo(true);
+        setOriginal(form);
+        avisar('Alterações salvas.');
+        router.push('/fornecedores');
+        return;
+      }
       avisar('Alterações salvas.');
-      if (fechar) router.push('/fornecedores'); else setEditando(false);
-    } catch (e) { avisar(mensagemDeErro(e), true); } finally { setSalvando(false); }
+      setEditando(false);
+      // Recarregar a ficha é só para atualizar a tela: se falhar, o que foi salvo continua salvo.
+      try { await carregarFicha(); } catch { avisar('Alterações salvas. Recarregue a página para ver a ficha atualizada.'); }
+    } catch (e) { avisar(mensagemDeErro(e), true); } finally { if (!navegando) setSalvando(false); }
   }
 
   function cancelar() {
@@ -165,7 +181,7 @@ export default function CadastroFornecedorPage() {
             {!novo && <span className={s.nowrap}><span className={f.ponto} style={{ background: COR_STATUS[ficha!.fornecedor.status] }} /> {ficha!.fornecedor.status}</span>}
             {!novo && <span>· {ficha!.fornecedor.codigoExibido}</span>}
             {!novo && <span>· {editando ? 'Editando' : 'Visualizando'}</span>}
-            {sujo && <Selo tom="alerta">Alterações não salvas</Selo>}
+            {sujo && !saindo && <Selo tom="alerta">Alterações não salvas</Selo>}
           </div>
         </div>
         <div className={s.acoes}>
@@ -173,7 +189,7 @@ export default function CadastroFornecedorPage() {
           {!novo && editando && <Botao onClick={() => { if (sujo && !window.confirm('Descartar as alterações e voltar a visualizar?')) return; setForm(original); setErros({}); setEditando(false); }}>Visualizar</Botao>}
           {editando && <Botao onClick={cancelar} desabilitado={salvando}>Cancelar</Botao>}
           {ed && <Botao primario onClick={() => salvar(false)} desabilitado={salvando || (!novo && !sujo)}>{salvando ? 'Salvando…' : 'Salvar'}</Botao>}
-          {ed && <Botao primario onClick={() => salvar(true)} desabilitado={salvando || (!novo && !sujo)}>Salvar e fechar</Botao>}
+          {ed && <Botao primario onClick={() => salvar(true)} desabilitado={salvando || (!novo && !sujo)}>{salvando ? 'Salvando…' : 'Salvar e fechar'}</Botao>}
         </div>
       </header>
 

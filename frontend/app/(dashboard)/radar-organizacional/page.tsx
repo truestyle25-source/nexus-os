@@ -1612,20 +1612,13 @@ function BemEstarTab({ kpis, kpisBase, colaboradores, onToast, onTreinamento }: 
             </div>
             <Calendar className="h-4 w-4 text-[var(--nx-accent)]" />
           </div>
-          <div className="relative mt-4 pl-6">
-            <span className="absolute bottom-2 left-[5px] top-2 w-px bg-[var(--nx-border)]" />
-            {TIMELINE_BEM.map((evento, indice) => (
-              <div key={evento.titulo} className="relative mb-5 last:mb-0">
-                <span
-                  className="absolute -left-6 top-1 h-3 w-3 rounded-full border-2 border-[var(--nx-surface-3)]"
-                  style={{ backgroundColor: indice === 0 ? 'var(--nx-accent)' : 'var(--nx-border)' }}
-                />
-                <p className="text-[11px] font-bold uppercase tracking-[1px] text-[var(--nx-accent)]">{evento.quando}</p>
-                <p className="mt-1 text-[12px] font-semibold text-[var(--nx-ink)]">{evento.titulo}</p>
-                <p className="mt-0.5 text-[12px] text-[var(--nx-ink-2)]">{evento.detalhe}</p>
-              </div>
-            ))}
-          </div>
+          {/* Antes: quatro eventos fixos no código ("87% de adesão • eNPS 72",
+              "Grupo focal com 6 participantes") apareciam como se fossem da empresa.
+              O NEXUS ainda não tem pesquisa de clima nem grupo focal: o card diz isso. */}
+          <p className="mt-4 rounded-[12px] border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface-2)] p-4 text-[12px] leading-relaxed text-[var(--nx-ink-2)]">
+            Nenhuma ação de bem-estar registrada. O NEXUS ainda não faz pesquisa de clima nem eNPS;
+            os feedbacks do gestor ficam no painel Liderança desta aba.
+          </p>
         </div>
       </section>
     </div>
@@ -1646,12 +1639,6 @@ const ROTULO_CATEGORIA_TREINAMENTO: Record<string, string> = {
   GESTAO: 'Gestão', OUTRO: 'Outro',
 };
 
-const TIMELINE_BEM = [
-  { quando: 'Hoje', titulo: 'Pesquisa de clima encerrada', detalhe: '87% de adesão • eNPS 72' },
-  { quando: '3 dias', titulo: 'Grupo focal em Produção', detalhe: '6 participantes • foco em sobrecarga' },
-  { quando: '7 dias', titulo: 'Devolutiva para gestores', detalhe: 'Plano de ação por área' },
-  { quando: '21 dias', titulo: 'Reavaliação do Radar', detalhe: 'Comparativo com o ciclo anterior' },
-];
 
 /**
  * Catálogo de BADGES (conquistas).
