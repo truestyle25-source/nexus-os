@@ -499,9 +499,9 @@ return (<div className="nexus-products-page nxm-pad" style={{padding:24,maxWidth
 <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><h2 style={{fontSize:18,fontWeight:800}}>Ajustar estoque</h2><button onClick={()=>setShowAdjust(false)} style={btnGhost}>Fechar</button></div>
 <div style={{display:'flex',flexDirection:'column',gap:12}}>
 {(detail.estoques?.length||0)>1&&<Field label="Filial"><select value={adj.filialId} onChange={e=>setAdj({...adj,filialId:e.target.value})} style={inpStyle}><option value="">Selecione uma filial</option>{detail.estoques?.map(estoque=><option key={estoque.filialId} value={estoque.filialId}>{estoque.filialNome||estoque.filialId} · {estoque.quantidade} {detail.unidade}</option>)}</select></Field>}
-<Field label={traduzir('tipo', "Tipo")}><select value={adj.tipo} onChange={e=>setAdj({...adj,tipo:e.target.value})} style={inpStyle}>{['Entrada','Saida','Ajuste','Inventario'].map(t=>(<option key={t}>{t}</option>))}</select></Field>
+<Field label={traduzir('tipo', "Tipo")}><select value={adj.tipo} onChange={e=>setAdj({...adj,tipo:e.target.value})} style={inpStyle}>{['Entrada','Saida','Ajuste','Inventario'].map(t=>(<option key={t} value={t}>{({Saida:'Saída',Inventario:'Inventário'} as Record<string,string>)[t]??t}</option>))}</select></Field>
 <Field label={traduzir('quantidade', "Quantidade")}><input value={adj.qtd} onChange={e=>setAdj({...adj,qtd:e.target.value.replace(/\D/g,'')})} style={inpStyle} placeholder="0" /></Field>
-<Field label={traduzir('motivo', "Motivo")}><input value={adj.motivo} onChange={e=>setAdj({...adj,motivo:e.target.value})} style={inpStyle} placeholder="Ex: Inventario" /></Field>
+<Field label={traduzir('motivo', "Motivo")}><input value={adj.motivo} onChange={e=>setAdj({...adj,motivo:e.target.value})} style={inpStyle} placeholder="Ex.: Inventário" /></Field>
 <Field label="Observação"><textarea value={adj.obs} onChange={e=>setAdj({...adj,obs:e.target.value})} style={{...inpStyle,height:70,padding:12}} /></Field>
 <button onClick={confirmAdjust} style={{...btnPri,justifyContent:'center'}}>Confirmar</button>
 </div>

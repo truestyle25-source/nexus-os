@@ -700,9 +700,9 @@ function ModalRegra({
           <div className="rounded-2xl bg-[var(--nx-surface-2)] border border-[var(--nx-border)] p-4 space-y-4">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="px-2.5 py-1 rounded-full bg-[var(--nx-accent)] text-[var(--nx-ink)] font-bold text-[10px] tracking-[0.16em]">
-                ENTAO
+                ENTÃO
               </span>
-              <span className="text-[12px] text-[var(--nx-ink-2)]">Acoes automaticas</span>
+              <span className="text-[12px] text-[var(--nx-ink-2)]">Ações automáticas</span>
               <span className="ml-auto text-[11px] text-[var(--nx-ink-3)]">
                 {form.acaoIds.length} selecionada{form.acaoIds.length === 1 ? '' : 's'}
               </span>
@@ -806,7 +806,7 @@ function ModalRegra({
               </span>
               <ArrowRight className="w-3.5 h-3.5 text-[var(--nx-ink-3)]" />
               <span className="px-2.5 py-1 rounded-full bg-[var(--nx-accent)] text-[var(--nx-ink)] font-bold text-[10px] tracking-[0.16em]">
-                ENTAO
+                ENTÃO
               </span>
               {form.acaoIds.length === 0 ? (
                 <span className="text-[11.5px] text-[var(--nx-ink-3)]">
@@ -1804,7 +1804,7 @@ export default function Alertas() {
                             </span>
                             <ArrowRight className="w-3 h-3 text-[var(--nx-ink-3)]" />
                             <span className="px-2 py-0.5 rounded-full bg-[var(--nx-accent)] text-[var(--nx-ink)] font-bold text-[9px] tracking-[0.12em]">
-                              ENTAO
+                              ENTÃO
                             </span>
                             {acoes.length === 0 ? (
                               <span className="text-[11px] text-[var(--nx-ink-3)]">

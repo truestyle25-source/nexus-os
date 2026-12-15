@@ -1400,12 +1400,12 @@ export default function DrePage() {
     if (!d || !linhas.length) return;
     baixarCsv(
       [
-        'Demonstrativo de Resultado do Exercicio',
-        'Periodo',
-        'Inicio',
+        'Demonstrativo de Resultado do Exercício',
+        'Período',
+        'Início',
         'Fim',
         'Linha',
-        'Formula',
+        'Fórmula',
         'Valor',
         'Unidade',
       ],
