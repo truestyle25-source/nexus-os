@@ -132,7 +132,7 @@ async function main() {
       const dia = diaNoFuso('America/Sao_Paulo', -10 + i);
       const r = await app.inject({
         method: 'POST', url: '/ponto/manual', headers: H,
-        payload: { funcionarioId: func.id, tipo, data: dia, hora: HORA[tipo] },
+        payload: { funcionarioId: func.id, tipo, data: dia, hora: HORA[tipo], justificativa: 'Correção de teste' },
       });
       ok(`POST /ponto/manual ${tipo} -> 200`, r.statusCode === 200, `status=${r.statusCode} corpo=${r.body.slice(0, 160)}`);
       ok(`${tipo}: resposta traz o dia gravado`, r.json().dataMarcacao === dia, `veio=${r.json().dataMarcacao} esperado=${dia}`);
@@ -152,7 +152,7 @@ async function main() {
     for (const tipo of tipos) {
       await app.inject({
         method: 'POST', url: '/ponto/manual', headers: H,
-        payload: { funcionarioId: funcSemPrevisto.id, tipo, data: diaUnico, hora: HORA[tipo] },
+        payload: { funcionarioId: funcSemPrevisto.id, tipo, data: diaUnico, hora: HORA[tipo], justificativa: 'Correção de teste' },
       });
     }
     const linha = await prisma.ponto.findUnique({
