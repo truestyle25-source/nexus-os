@@ -15,7 +15,7 @@ import { filialDoUsuario, filtroDeFilial, GESTAO_FINANCEIRO } from '../../lib/es
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { painelDoDono, salvarEnvio, enviarPainel } from './painel-dono.service.js';
 import {
-  salvarJornada, listarJornadas, atribuirJornada, gerarEscala, ajustarDia, escalaDoPeriodo,
+  salvarJornada, listarJornadas, atribuirJornada, gerarEscala, ajustarDia, escalaDoPeriodo, lancarFerias, listarFerias, cancelarFerias,
   apurarBancoHoras, lancarBanco, saldosBanco, exportacaoFolha, csvFolha,
 } from '../rh/escala-banco.service.js';
 import { simularModelo, aplicarModelo } from '../parametros/modelo-ramo.service.js';
@@ -73,6 +73,16 @@ export async function fase8Routes(app: FastifyInstance) {
     const q = z.object({ de: DATA, ate: DATA, funcionarioId: z.string().optional() }).parse(req.query);
     return escalaDoPeriodo(req.user.empresaId, q.de, q.ate, q.funcionarioId);
   });
+
+  app.get('/rh/escala/ferias', rhVer, async (req: any) => {
+    const q = z.object({ de: DATA, ate: DATA }).parse(req.query);
+    return listarFerias(req.user.empresaId, q.de, q.ate);
+  });
+  app.post('/rh/escala/ferias', rhEditar, async (req: any) => {
+    const d = z.object({ funcionarioId: z.string(), de: DATA, ate: DATA }).parse(req.body);
+    return lancarFerias({ empresaId: req.user.empresaId, usuarioId: req.user.id, ...d });
+  });
+  app.delete('/rh/escala/ferias/:id', rhEditar, async (req: any) => cancelarFerias(req.user.empresaId, req.user.id, z.string().parse(req.params.id)));
 
   // ---------------- RH: banco de horas e folha ----------------
   app.post('/rh/banco-horas/apurar', rhEditar, async (req: any) => {

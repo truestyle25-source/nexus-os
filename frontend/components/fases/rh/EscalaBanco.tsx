@@ -150,10 +150,26 @@ function EscalaPeriodo() {
   const [editando, setEditando] = useState<({ funcionarioId: string; data: string; folga: boolean } & Horarios4) | null>(null);
   const [setor, setSetor] = useState('');
   const [imprimir, setImprimir] = useState<'semana' | 'mes'>('semana');
+  const [ferias, setFerias] = useState<Array<{ id: string; funcionarioId: string; nome: string; de: string; ate: string }>>([]);
+  const [novaFerias, setNovaFerias] = useState<{ funcionarioId: string; de: string; ate: string } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
-  const carregar = useCallback(() => { api.get<Escala[]>('/rh/escala', { params: { de: dias[0], ate: dias[6] } }).then(({ data }) => setEscala(data)).catch((e) => setErro(msgErro(e, 'Não foi possível carregar a escala.'))); }, [dias]);
+  const carregar = useCallback(() => {
+    api.get<Escala[]>('/rh/escala', { params: { de: dias[0], ate: dias[6] } }).then(({ data }) => setEscala(data)).catch((e) => setErro(msgErro(e, 'Não foi possível carregar a escala.')));
+    api.get('/rh/escala/ferias', { params: { de: dias[0], ate: dias[6] } }).then(({ data }) => setFerias(data ?? [])).catch(() => setFerias([]));
+  }, [dias]);
   useEffect(carregar, [carregar]);
+  const salvarFerias = async () => {
+    if (!novaFerias) return;
+    setErro(null); setOk(null);
+    try { const { data } = await api.post('/rh/escala/ferias', novaFerias); setOk(`Férias lançadas: ${data.dias} dia(s). Esses dias não entram como falta no banco de horas.`); setNovaFerias(null); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível lançar as férias.')); }
+  };
+  const cancelarFerias = async (id: string) => {
+    setErro(null); setOk(null);
+    try { await api.delete(`/rh/escala/ferias/${id}`); setOk('Férias canceladas. Gere a escala de novo para preencher esses dias.'); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível cancelar.')); }
+  };
   const gerar = async () => {
     setErro(null); setOk(null);
     const fim = new Date(`${de}T12:00:00`); fim.setDate(fim.getDate() + 27);
@@ -204,7 +220,27 @@ function EscalaPeriodo() {
         <select className={campo} value={setor} onChange={(e) => setSetor(e.target.value)} aria-label="Setor"><option value="">Todos os setores</option>{setores.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         <select className={campo} value={imprimir} onChange={(e) => setImprimir(e.target.value as 'semana' | 'mes')} aria-label="O que imprimir"><option value="semana">Imprimir esta semana</option><option value="mes">Imprimir o mês inteiro</option></select>
         <button className={botao2} onClick={imprimirEscala} disabled={!pessoas.length}>🖨 Imprimir escala</button>
+        <button className={botao2} onClick={() => setNovaFerias(novaFerias ? null : { funcionarioId: '', de: dias[0], ate: dias[6] })}>🌴 Lançar férias</button>
       </div>
+      {novaFerias && (
+        <div className="mb-2 flex flex-wrap items-end gap-2 rounded-[12px] border border-white/[0.08] p-3 text-[12.5px] text-white/75">
+          <label className="flex flex-col text-[10.5px] text-white/45">Pessoa<select className={campo} value={novaFerias.funcionarioId} onChange={(e) => setNovaFerias({ ...novaFerias, funcionarioId: e.target.value })} aria-label="Pessoa em férias"><option value="">Escolha…</option>{funcionarios.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></label>
+          <label className="flex flex-col text-[10.5px] text-white/45">Primeiro dia<input type="date" className={campo} value={novaFerias.de} onChange={(e) => setNovaFerias({ ...novaFerias, de: e.target.value })} aria-label="Primeiro dia de férias" /></label>
+          <label className="flex flex-col text-[10.5px] text-white/45">Último dia<input type="date" className={campo} value={novaFerias.ate} onChange={(e) => setNovaFerias({ ...novaFerias, ate: e.target.value })} aria-label="Último dia de férias" /></label>
+          <button className={botao} onClick={salvarFerias} disabled={!novaFerias.funcionarioId}>Salvar férias</button><button className={botao2} onClick={() => setNovaFerias(null)}>Cancelar</button>
+          <span className="w-full text-[11px] text-white/40">De 5 a 30 dias. Os dias ficam marcados como Férias, &quot;Gerar 4 semanas&quot; não escala por cima e o banco de horas não conta falta.</span>
+        </div>
+      )}
+      {ferias.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-2 text-[12px]">
+          {ferias.map((f) => (
+            <span key={f.id} className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 px-3 py-1 text-emerald-200">
+              🌴 {f.nome}: {new Date(`${f.de}T12:00:00`).toLocaleDateString('pt-BR')} a {new Date(`${f.ate}T12:00:00`).toLocaleDateString('pt-BR')}
+              <button className="text-white/50 hover:text-white" onClick={() => cancelarFerias(f.id)} aria-label={`Cancelar férias de ${f.nome}`}>cancelar</button>
+            </span>
+          ))}
+        </div>
+      )}
       <Aviso erro={erro} ok={ok} />
       {escala === null ? <Carregando /> : pessoas.length === 0 ? <EmptyState title="Ninguém com jornada" description={setor ? 'Ninguém deste setor tem escala. Troque o setor ou aplique uma jornada.' : 'Aplique uma jornada às pessoas na aba Jornadas e gere a escala.'} /> : (
         <div className="overflow-x-auto mt-2"><table className="w-full text-[12px] text-white/75">
@@ -217,9 +253,9 @@ function EscalaPeriodo() {
                   <td className="py-2 pr-3 whitespace-nowrap">{p.nome}</td>
                   {dias.map((d) => { const e = escala.find((x) => x.funcionarioId === p.id && x.data === d); const [l1, l2] = e && !e.folga ? linhasDoDia(e) : ['', null]; return (
                     <td key={d} className="pr-2">
-                      <button className={`w-full rounded-[8px] px-2 py-1 text-left leading-tight ${e?.folga ? 'bg-white/[0.03] text-white/40' : e ? 'bg-[#7C3AED]/15 text-white' : 'text-white/25'} ${e?.origem === 'MANUAL' ? 'ring-1 ring-amber-400/50' : ''}`}
+                      <button className={`w-full rounded-[8px] px-2 py-1 text-left leading-tight ${e?.origem === 'FERIAS' ? 'bg-emerald-500/10 text-emerald-200' : e?.folga ? 'bg-white/[0.03] text-white/40' : e ? 'bg-[#7C3AED]/15 text-white' : 'text-white/25'} ${e?.origem === 'MANUAL' ? 'ring-1 ring-amber-400/50' : ''}`}
                         onClick={() => { const h = comIntervalo({ entrada: e?.entrada ?? '08:00', saida: e?.saida ?? '17:00', intervaloMin: e ? e.intervaloMin : 60, saidaIntervalo: e?.saidaIntervalo, voltaIntervalo: e?.voltaIntervalo }); setEditando({ funcionarioId: p.id, data: d, folga: e?.folga ?? false, entrada: h.entrada ?? '08:00', saida: h.saida ?? '17:00', saidaIntervalo: h.saidaIntervalo, voltaIntervalo: h.voltaIntervalo }); }}>
-                        {e ? (e.folga ? 'Folga' : <>{l1}{l2 && <span className="block text-white/60">{l2}</span>}</>) : '—'}
+                        {e ? (e.origem === 'FERIAS' ? 'Férias' : e.folga ? 'Folga' : <>{l1}{l2 && <span className="block text-white/60">{l2}</span>}</>) : '—'}
                       </button>
                     </td>
                   ); })}

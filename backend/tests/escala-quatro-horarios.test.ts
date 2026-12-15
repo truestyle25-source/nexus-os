@@ -105,12 +105,29 @@ test('Escala 4 horários com banco: jornada, escala, ajuste do dia e banco de ho
     const ec = (await inj('GET', `/rh/escala?de=2026-12-07&ate=2026-12-20&funcionarioId=${caio.id}`)).json();
     assert.deepEqual(ec.map((e: any) => (e.folga ? 'F' : 'T')).join(''), 'TFTFTFTFTFTFTF', 'revezamento contínuo entre as duas gerações');
     assert.equal(ec[0].voltaIntervalo, '13:00');
+
+    // Férias: marcam a escala, "Gerar" não passa por cima e o banco de horas não lança falta.
+    const duda = await prisma.funcionario.create({ data: { empresaId: empresa.id, nome: 'Duda', status: 'ATIVO', jornadaTrabalhoId: jr.json().id } });
+    assert.equal((await inj('POST', '/rh/escala/ferias', { funcionarioId: duda.id, de: '2026-11-09', ate: '2026-11-11' })).statusCode, 422, 'menos de 5 dias');
+    const fer = await inj('POST', '/rh/escala/ferias', { funcionarioId: duda.id, de: '2026-11-09', ate: '2026-11-22' });
+    assert.equal(fer.statusCode, 200, fer.body);
+    assert.equal((await inj('POST', '/rh/escala/ferias', { funcionarioId: duda.id, de: '2026-11-20', ate: '2026-11-30' })).statusCode, 409, 'período sobreposto');
+    await inj('POST', '/rh/escala/gerar', { de: '2026-11-01', ate: '2026-11-30', funcionarioIds: [duda.id] });
+    const ed = (await inj('GET', `/rh/escala?de=2026-11-01&ate=2026-11-30&funcionarioId=${duda.id}`)).json();
+    assert.equal(ed.filter((e: any) => e.origem === 'FERIAS' && e.folga).length, 14, 'os 14 dias de férias ficaram');
+    assert.equal(ed.find((e: any) => e.data === '2026-11-02').entrada, '08:00', 'fora das férias a escala normal');
+    assert.equal((await inj('GET', '/rh/escala/ferias?de=2026-11-01&ate=2026-11-30')).json()[0].nome, 'Duda');
+    // Sem ponto nenhum: faltas só nos dias úteis fora das férias (21 úteis − 10 de férias = 11 dias × 8h).
+    const apD = (await inj('POST', '/rh/banco-horas/apurar', { periodo: '2026-11', funcionarioIds: [duda.id] })).json();
+    assert.equal(apD.porPessoa[0].minutos, -11 * 480, JSON.stringify(apD));
+    assert.equal((await inj('DELETE', `/rh/escala/ferias/${fer.json().id}`)).statusCode, 200);
+    assert.equal((await inj('GET', `/rh/escala?de=2026-11-01&ate=2026-11-30&funcionarioId=${duda.id}`)).json().filter((e: any) => e.origem === 'FERIAS').length, 0, 'cancelar tira as férias da escala');
   } finally {
     await app.close();
     const empresaId = empresa.id;
     for (const del of [
       () => prisma.bancoHorasLancamento.deleteMany({ where: { empresaId } }), () => prisma.escalaDia.deleteMany({ where: { empresaId } }), () => prisma.ponto.deleteMany({ where: { empresaId } }),
-      () => prisma.funcionario.deleteMany({ where: { empresaId } }), () => prisma.jornadaTrabalho.deleteMany({ where: { empresaId } }),
+      () => prisma.ferias.deleteMany({ where: { funcionario: { empresaId } } }), () => prisma.funcionario.deleteMany({ where: { empresaId } }), () => prisma.jornadaTrabalho.deleteMany({ where: { empresaId } }),
       () => prisma.auditoria.deleteMany({ where: { empresaId } }),
       () => prisma.permissao.deleteMany({ where: { usuario: { empresaId } } }), () => prisma.usuario.deleteMany({ where: { empresaId } }),
       () => prisma.empresa.deleteMany({ where: { id: empresaId } }),

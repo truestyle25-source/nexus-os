@@ -59,7 +59,7 @@ function semanasDo(de: string, ate: string): string[] {
 function celula(e: DiaEscala | undefined, foraDoPeriodo: boolean): string {
   if (foraDoPeriodo) return '<td class="fora"></td>';
   if (!e) return '<td class="vazio">—</td>';
-  if (e.folga) return '<td class="folga">FOLGA</td>';
+  if (e.folga) return e.origem === 'FERIAS' ? '<td class="folga ferias">FÉRIAS</td>' : '<td class="folga">FOLGA</td>';
   const temInt = e.saidaIntervalo && e.voltaIntervalo;
   return `<td><div class="h"><span>Entrada</span><b>${esc(e.entrada ?? '')}</b></div>`
     + (temInt ? `<div class="h"><span>Intervalo</span><b>${esc(e.saidaIntervalo!)}</b></div><div class="h"><span>Volta</span><b>${esc(e.voltaIntervalo!)}</b></div>`
@@ -94,6 +94,7 @@ th, td { border: 1px solid #555; padding: 2px 3px; vertical-align: top; }
 th { background: #eee; font-size: 10px; } th.nome, td.nome { width: 17%; text-align: left; } td.nome { font-weight: bold; vertical-align: middle; }
 .h { display: flex; justify-content: space-between; gap: 2px; line-height: 1.35; } .h span { color: #444; } .h b { font-weight: bold; }
 td.folga { text-align: center; vertical-align: middle; font-weight: bold; background: #f2f2f2; letter-spacing: 1px; }
+td.ferias { background: #e4e4e4; font-style: italic; }
 td.vazio { text-align: center; vertical-align: middle; color: #888; } .fora { background: #fafafa; color: #bbb; }
 footer { margin-top: 14px; display: flex; gap: 40px; font-size: 10px; } footer div { flex: 1; border-top: 1px solid #000; padding-top: 2px; text-align: center; }
 .botoes { margin: 8px 0; } @media print { .botoes { display: none; } }

@@ -131,7 +131,8 @@ export async function gerarEscala(p: { empresaId: string; usuarioId: string; de:
   let gravados = 0; let mantidos = 0;
   for (const f of fs) {
     const j = jornadas.get(f.jornadaTrabalhoId!)!;
-    const manuais = new Set((await prisma.escalaDia.findMany({ where: { empresaId: p.empresaId, funcionarioId: f.id, data: { gte: p.de, lte: p.ate }, origem: 'MANUAL' }, select: { data: true } })).map((x) => x.data));
+    // Ajuste manual e férias ficam como estão.
+    const manuais = new Set((await prisma.escalaDia.findMany({ where: { empresaId: p.empresaId, funcionarioId: f.id, data: { gte: p.de, lte: p.ate }, origem: { in: ['MANUAL', 'FERIAS'] } }, select: { data: true } })).map((x) => x.data));
     // 12x36 sem data de início informada: continua o revezamento do último dia já na escala
     // (trabalhou nele → ele é a base; folgou → a base é o dia seguinte). Sem histórico, começa no 1º dia.
     // Antes, sem a data, a base era o próprio dia e a pessoa ficava escalada todos os dias.
@@ -160,6 +161,55 @@ export async function ajustarDia(p: { empresaId: string; usuarioId: string; func
   const r = await prisma.escalaDia.upsert({ where: { funcionarioId_data: { funcionarioId: p.funcionarioId, data: p.data } }, create: { empresaId: p.empresaId, funcionarioId: p.funcionarioId, data: p.data, ...dados }, update: dados });
   await registrarAuditoria({ usuarioId: p.usuarioId, empresaId: p.empresaId, acao: 'EDITAR', entidade: 'EscalaDia', entidadeId: r.id, valorNovo: dados, origem: 'MANUAL' });
   return r;
+}
+
+// ---------------------------------------------------------------------------
+// Férias na escala
+// ---------------------------------------------------------------------------
+
+/**
+ * Lança férias: grava o período em Ferias e marca cada dia da escala como FERIAS (sem horário,
+ * conta como folga). Assim "Gerar" não escala a pessoa por cima e o banco de horas não lança falta.
+ * CLT art. 134: até 30 dias; um período fracionado não pode ter menos de 5 dias (§1º).
+ */
+export async function lancarFerias(p: { empresaId: string; usuarioId: string; funcionarioId: string; de: string; ate: string }) {
+  const dias = diasEntre(p.de, p.ate);
+  if (!dias.length) throw new ErroDeNegocio('A data final tem de ser igual ou depois da inicial.', 422);
+  if (dias.length < 5 || dias.length > 30) throw new ErroDeNegocio('Férias de 5 a 30 dias por período (CLT art. 134).', 422);
+  if (!(await prisma.funcionario.count({ where: { id: p.funcionarioId, empresaId: p.empresaId } }))) throw NaoEncontrado('Funcionário não encontrado.');
+  const inicio = new Date(`${p.de}T00:00:00Z`); const fim = new Date(`${p.ate}T00:00:00Z`);
+  const choque = await prisma.ferias.findFirst({ where: { funcionarioId: p.funcionarioId, status: { not: 'CANCELADA' }, inicio: { lte: fim }, fim: { gte: inicio } }, select: { id: true } });
+  if (choque) throw Conflito('Já existem férias lançadas nesse período para esta pessoa.');
+  const dados = { entrada: null, saida: null, intervaloMin: 0, saidaIntervalo: null, voltaIntervalo: null, folga: true, origem: 'FERIAS' };
+  const r = await prisma.$transaction(async (tx) => {
+    const fer = await tx.ferias.create({ data: { funcionarioId: p.funcionarioId, inicio, fim, status: 'AGENDADA' } });
+    for (const data of dias) await tx.escalaDia.upsert({ where: { funcionarioId_data: { funcionarioId: p.funcionarioId, data } }, create: { empresaId: p.empresaId, funcionarioId: p.funcionarioId, data, ...dados }, update: dados });
+    return fer;
+  });
+  await registrarAuditoria({ usuarioId: p.usuarioId, empresaId: p.empresaId, acao: 'CRIAR', entidade: 'Ferias', entidadeId: r.id, valorNovo: { funcionarioId: p.funcionarioId, de: p.de, ate: p.ate, dias: dias.length }, origem: 'MANUAL' });
+  return { id: r.id, funcionarioId: p.funcionarioId, de: p.de, ate: p.ate, dias: dias.length };
+}
+
+const dia = (d: Date) => d.toISOString().slice(0, 10);
+
+export async function listarFerias(empresaId: string, de: string, ate: string) {
+  const fs = await prisma.ferias.findMany({
+    where: { funcionario: { empresaId }, status: { not: 'CANCELADA' }, inicio: { lte: new Date(`${ate}T00:00:00Z`) }, fim: { gte: new Date(`${de}T00:00:00Z`) } },
+    include: { funcionario: { select: { nome: true } } }, orderBy: { inicio: 'asc' },
+  });
+  return fs.map((f) => ({ id: f.id, funcionarioId: f.funcionarioId, nome: f.funcionario.nome, de: dia(f.inicio), ate: dia(f.fim), status: f.status }));
+}
+
+/** Cancela as férias: os dias voltam a ficar vazios na escala (gere de novo para preencher). */
+export async function cancelarFerias(empresaId: string, usuarioId: string, id: string) {
+  const f = await prisma.ferias.findFirst({ where: { id, funcionario: { empresaId }, status: { not: 'CANCELADA' } } });
+  if (!f) throw NaoEncontrado('Férias não encontradas.');
+  await prisma.$transaction([
+    prisma.ferias.update({ where: { id }, data: { status: 'CANCELADA' } }),
+    prisma.escalaDia.deleteMany({ where: { empresaId, funcionarioId: f.funcionarioId, origem: 'FERIAS', data: { gte: dia(f.inicio), lte: dia(f.fim) } } }),
+  ]);
+  await registrarAuditoria({ usuarioId, empresaId, acao: 'EDITAR', entidade: 'Ferias', entidadeId: id, valorNovo: { status: 'CANCELADA' }, origem: 'MANUAL' });
+  return { ok: true };
 }
 
 export const escalaDoPeriodo = (empresaId: string, de: string, ate: string, funcionarioId?: string) =>
