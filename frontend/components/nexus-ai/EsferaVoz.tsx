@@ -1,10 +1,10 @@
 'use client';
 
 /**
- * Esfera do Modo Voz da ATMA (15/12/2026, pedido do Samuel): um anel de ondas luminosas
+ * Esfera do Modo Voz do NEXUS (15/12/2026, pedido do Samuel): um anel de ondas luminosas
  * (laranja no alto, rosa nas laterais, azul embaixo) que se mexe com a voz.
  *
- *  - ATMA falando: a amplitude vem do áudio de verdade (Web Audio, AnalyserNode ligado ao
+ *  - NEXUS falando: a amplitude vem do áudio de verdade (Web Audio, AnalyserNode ligado ao
  *    <audio> da voz neural). Se a fala for a voz reserva do navegador (speechSynthesis, que não
  *    expõe o áudio), a esfera simula o ritmo de uma fala.
  *  - Ouvindo: respiração calma. O microfone NÃO é aberto aqui: no celular, abrir o microfone
@@ -20,7 +20,7 @@ export type EstadoVoz = 'idle' | 'listening' | 'thinking' | 'speaking';
 
 type Props = {
   estado: EstadoVoz;
-  /** O <audio> que está tocando a voz da ATMA (pode mudar a cada fala). */
+  /** O <audio> que está tocando a voz do NEXUS (pode mudar a cada fala). */
   audioRef: MutableRefObject<HTMLAudioElement | null>;
   tamanho?: number;
   onClick?: () => void;

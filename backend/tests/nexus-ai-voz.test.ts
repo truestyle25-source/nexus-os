@@ -1,5 +1,5 @@
 /**
- * TESTE — velocidade do modo voz da ATMA:
+ * TESTE — velocidade do modo voz do NEXUS:
  *  - roteamento direto ao especialista quando a pergunta é de uma área só (com permissão);
  *  - especialistas pedidos no mesmo passo rodam em PARALELO, sem furar o limite de 4;
  *  - no modo voz o modelo recebe a instrução de resposta curta para fala.
