@@ -1,5 +1,5 @@
 'use client';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 /**
@@ -19,15 +19,17 @@ export default function ModuleHeader({
   action?: ReactNode;
 }) {
   const router = useRouter();
+  // No próprio Dashboard o botão "← Dashboard" repetia o título da página.
+  const noDashboard = usePathname() === '/';
   return (
     <header className="mb-6">
-      <button
+      {!noDashboard && <button
         className="h-8 px-3 rounded-[10px] bg-[#1A1A2E] border border-white/[0.08] text-white/50 hover:text-white text-[12.5px] transition-colors"
         type="button"
         onClick={() => router.push('/')}
       >
         ← Dashboard
-      </button>
+      </button>}
       {kicker && (
         <div className="text-[11px] uppercase tracking-[0.14em] text-white/30 mt-4 mb-1">
           {kicker}

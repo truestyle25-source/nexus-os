@@ -269,7 +269,8 @@ export default function Financeiro() {
   const [fTipo, setFTipo] = useState<'RECEITA' | 'DESPESA'>('DESPESA');
   const [fCat, setFCat] = useState('operacionais');
   const [fDesc, setFDesc] = useState('');
-  const [fValor, setFValor] = useState<number>(100);
+  // Começa vazio: antes vinha R$ 100 preenchido e era fácil lançar sem perceber.
+  const [fValor, setFValor] = useState<number>(0);
   const [fVenc, setFVenc] = useState('');
   const [fCentro, setFCentro] = useState('');
   // P8: filial do lançamento. '' = "Geral da empresa". Usuário limitado a uma
@@ -370,7 +371,7 @@ export default function Financeiro() {
     const t = tipo ?? 'DESPESA';
     setFTipo(t);
     setFCat(t === 'RECEITA' ? 'vendas' : 'operacionais');
-    setFDesc(''); setFValor(100); setFCentro('');
+    setFDesc(''); setFValor(0); setFCentro(''); setFCentro('');
     setFFilial(minhaFilial.id ?? '');
     setFVenc(diaLocal(new Date()));
     setShowNew(true);
@@ -1009,7 +1010,7 @@ const duplicar = useCallback(async (l: LancView) => {
                 <div style={{ position: 'relative' }}>
                   <span style={{ position: 'absolute', left: 12, top: 14, fontSize: 12, color: 'var(--label)' }}>R$</span>
                   <input
-                    id="fin-valor" className="fin-input" type="number" min={0} step="0.01" value={fValor}
+                    id="fin-valor" className="fin-input" type="number" min={0} step="0.01" value={fValor || ''}
                     onChange={(e) => setFValor(Number(e.target.value))} placeholder="0,00"
                     style={{ paddingLeft: 36 }}
                   />
@@ -1030,7 +1031,7 @@ const duplicar = useCallback(async (l: LancView) => {
                 </div>
                 <div>
                   <label className="fin-label" htmlFor="fin-centro">{traduzir('centro_de_custo', "Centro de custo")}</label>
-                  <input id="fin-centro" className="fin-input" value={fCentro} onChange={(e) => setFCentro(e.target.value)} placeholder="Matriz" list="fin-centros" style={{ height: 40 }} />
+                  <input id="fin-centro" className="fin-input" value={fCentro} onChange={(e) => setFCentro(e.target.value)} placeholder="Opcional (ex.: Loja Centro)" list="fin-centros" style={{ height: 40 }} />
                   <datalist id="fin-centros">{CENTROS_CUSTO.map((c) => <option key={c} value={c} />)}</datalist>
                 </div>
               </div>
@@ -1271,7 +1272,7 @@ const duplicar = useCallback(async (l: LancView) => {
                 <label className="fin-label" htmlFor="m-valor">{traduzir('valor', "Valor")}</label>
                 <div style={{ position: 'relative' }}>
                   <span style={{ position: 'absolute', left: 12, top: 14, fontSize: 12, color: 'var(--label)' }}>R$</span>
-                  <input id="m-valor" className="fin-input" type="number" min={0} step="0.01" value={fValor} onChange={(e) => setFValor(Number(e.target.value))} placeholder="0,00" style={{ paddingLeft: 36 }} />
+                  <input id="m-valor" className="fin-input" type="number" min={0} step="0.01" value={fValor || ''} onChange={(e) => setFValor(Number(e.target.value))} placeholder="0,00" style={{ paddingLeft: 36 }} />
                 </div>
                 <div className="fin-wrap" style={{ marginTop: 8 }}>
                   {[50, 100, 500].map((v) => (
@@ -1286,7 +1287,7 @@ const duplicar = useCallback(async (l: LancView) => {
 
               <div>
                 <label className="fin-label" htmlFor="m-centro">{traduzir('centro_de_custo', "Centro de custo")}</label>
-                <input id="m-centro" className="fin-input" value={fCentro} onChange={(e) => setFCentro(e.target.value)} placeholder="Matriz" list="fin-centros-m" />
+                <input id="m-centro" className="fin-input" value={fCentro} onChange={(e) => setFCentro(e.target.value)} placeholder="Opcional (ex.: Loja Centro)" list="fin-centros-m" />
                 <datalist id="fin-centros-m">{CENTROS_CUSTO.map((c) => <option key={c} value={c} />)}</datalist>
               </div>
               <div>

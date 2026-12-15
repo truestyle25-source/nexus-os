@@ -2,6 +2,7 @@
 // Chat com fornecedor pelo WhatsApp (10/12/2026): escolhe o fornecedor e
 // conversa com ele. O pedido de compra enviado pelo WhatsApp e as respostas
 // do fornecedor aparecem na mesma conversa.
+import { ocultarTelefone } from '@/lib/privacidade';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -183,7 +184,7 @@ function ChatFornecedor() {
                     {c.ultima && <span className={s.itemHora}>{quando(c.ultima.em)}</span>}
                   </span>
                   <span className={s.itemPrevia}>
-                    {c.ultima ? `${c.ultima.direcao === 'ENVIADA' ? 'Você: ' : ''}${c.ultima.conteudo ?? ''}` : formatarTelefone(c.telefone)}
+                    {c.ultima ? `${c.ultima.direcao === 'ENVIADA' ? 'Você: ' : ''}${c.ultima.conteudo ?? ''}` : ocultarTelefone(c.telefone)}
                   </span>
                 </span>
                 {c.respondeu && <span className={s.ponto} title="Fornecedor respondeu" />}

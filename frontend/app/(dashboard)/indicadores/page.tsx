@@ -627,7 +627,8 @@ function mapearReais(
   if (serie) {
     out.ltv = brl(serie.ltv?.ltvRealizado);
   }
-  if (roi && Number.isFinite(roi.roi)) {
+  // Sem compra recebida não há investimento: ROI fica "—" em vez de "0%".
+  if (roi && Number.isFinite(roi.roi) && Number(roi.investimento) > 0) {
     out.roi = pct(roi.roi);
   }
 
@@ -1086,7 +1087,9 @@ function Drawer({
           </Secao>
 
           <Secao
-            titulo={previa ? 'Exemplo (dados de prévia)' : 'Exemplo com seus dados'}
+            // O exemplo é sempre ilustrativo (1.240 vendas, R$ 187...). Antes, no modo
+            // Reais, o título dizia "com seus dados" e o número fictício parecia real.
+            titulo="Exemplo ilustrativo (números fictícios)"
           >
             <p className="text-[13px] leading-relaxed text-[var(--nx-ink)]">{node.example}</p>
           </Secao>
@@ -1165,9 +1168,13 @@ function Drawer({
           <Sparkles className={clsx('h-3.5 w-3.5', simulando && 'animate-pulse')} />
           {simulando ? 'Simulando…' : 'Simular otimização'}
         </button>
-        <p className="mt-2 text-center text-[10px] leading-relaxed text-[var(--nx-ink-3)]">
-          Fonte: {node.fonte}
-        </p>
+        {/* A "fonte" era o endereço interno da API (GET /dashboard/serie…):
+            jargão técnico na tela do cliente. Só aparece quando não há fonte. */}
+        {node.fonte.startsWith('Sem fonte') && (
+          <p className="mt-2 text-center text-[10px] leading-relaxed text-[var(--nx-ink-3)]">
+            Ainda sem dado no sistema para este indicador.
+          </p>
+        )}
       </footer>
     </div>
   );
@@ -1311,7 +1318,7 @@ export default function IndicadoresPage() {
       if (falhas === 3) {
         setErro(mensagemErro((roi as PromiseRejectedResult).reason, 'Falha ao carregar os indicadores.'));
       } else if (falhas > 0) {
-        setErro('Parte dos indicadores não pôde ser carregada (permissão ou endpoint indisponível).');
+        setErro('Parte dos indicadores não pôde ser carregada (sem permissão ou servidor fora do ar). Tente de novo em instantes.');
       }
 
       setReais(

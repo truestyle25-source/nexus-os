@@ -517,7 +517,13 @@ export async function gestaoRoutes(app: FastifyInstance) {
 
     return {
       dre,
-      detalhes: { receitaBruta, deducoes, receitaLiquida, custos, despesas: despesasOperacionais, resultadoOperacional, lucroPrejuizo, margemBruta, margemLiquida, qtdVendas: vendasPeriodo.length },
+      detalhes: {
+        receitaBruta, deducoes, receitaLiquida, custos, despesas: despesasOperacionais, resultadoOperacional, lucroPrejuizo, margemBruta, margemLiquida, qtdVendas: vendasPeriodo.length,
+        // De onde vem a receita bruta: vendas do caixa + outras receitas lançadas à mão no
+        // Financeiro. Sem essa divisão, a Receita do DRE parecia "não bater" com a tela Vendas.
+        receitaDeVendas: reais(somaCentavos(receitas.filter((f:any)=>f.vendaId))),
+        outrasReceitas: reais(somaCentavos(receitas.filter((f:any)=>!f.vendaId))),
+      },
       // P4: informativo — não entra no resultado (vira custo pelo CMV quando vendido).
       comprasParaEstoque: reais(somaCentavos(comprasParaEstoque)),
       ...(filialId ? {
@@ -588,6 +594,8 @@ export async function gestaoRoutes(app: FastifyInstance) {
 
   app.post('/metas', { preHandler: [(app as any).authenticate, await permissaoMiddleware('metas', 'criar')] }, async (req: any) => {
     const schema = z.object({
+      // Nome digitado na tela "Nova meta" (antes era descartado: não havia coluna).
+      nome: z.string().trim().max(120).optional(),
       tipo: z.string().min(1, 'Tipo é obrigatório.'),
       periodo: z.string().min(1, 'Período é obrigatório.'),
       metaValor: z.number().positive('Valor da meta deve ser maior que zero.').finite().max(9_999_999_999.99),
@@ -625,6 +633,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
         filialId: data.filialId || null,
         setorId: data.setorId || null,
         funcionarioId: data.funcionarioId || null,
+        nome: data.nome || null,
         tipo: data.tipo,
         periodo: data.periodo,
         metaValor: valorMeta,
@@ -657,6 +666,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     }
 
     const schema = z.object({
+      nome: z.string().trim().max(120).optional(),
       tipo: z.string().min(1).optional(),
       periodo: z.string().min(1).optional(),
       metaValor: z.number().positive().finite().max(9_999_999_999.99).optional(),
@@ -700,6 +710,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const updated = await prisma.meta.update({
       where: { id: existing.id },
       data: {
+        nome: data.nome !== undefined ? (data.nome || null) : existing.nome,
         tipo: data.tipo ?? existing.tipo,
         periodo: data.periodo ?? existing.periodo,
         metaValor: valorMeta,

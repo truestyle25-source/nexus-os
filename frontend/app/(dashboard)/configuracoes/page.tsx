@@ -1,5 +1,6 @@
 'use client';
 
+import { ocultarDocumento } from '@/lib/privacidade';
 import AlertasPorEmail from '@/components/conta/AlertasPorEmail';
 import LoginDuasEtapas from '@/components/conta/LoginDuasEtapas';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -2537,7 +2538,7 @@ export default function ConfiguracoesPage() {
                     />
                     <Row label={traduzir('label_recebedor', 'Recebedor')} value={pix.merchantName || '—'} />
                     <Row label={traduzir('cidade', "Cidade")} value={pix.merchantCity || '—'} />
-                    <Row label={traduzir('label_cpf_cnpj_titular', 'CPF/CNPJ titular')} value={pix.document || '—'} />
+                    <Row label={traduzir('label_cpf_cnpj_titular', 'CPF/CNPJ titular')} value={ocultarDocumento(pix.document)} />
                   </div>
                 ) : (
                   <EmptyState

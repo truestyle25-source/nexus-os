@@ -137,7 +137,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
           trialInicio: agora,
           trialFim,
           plano: d.plano,
-          valorMensal: d.plano ? precoDoPlano(d.plano) : Number(process.env.SUBSCRIPTION_PRICE || 19.9),
+          // Sem plano escolhido, o valor mostrado é o do Essencial (o menor plano).
+          // Antes caía em SUBSCRIPTION_PRICE (R$ 19,90), um preço que não existe mais.
+          valorMensal: precoDoPlano(d.plano ?? 'ESSENCIAL'),
           checkoutUrl: process.env.INFINITEPAY_CHECKOUT_URL,
         },
       });

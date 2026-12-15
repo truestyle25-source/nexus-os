@@ -169,7 +169,7 @@ async function abrirDetalhe(produto:P){
 					descricao: form.descricao,
 					origem: 'MANUAL',
 				});
-				addToast('Produto atualizado no backend');
+				addToast('Produto atualizado');
 			} else {
 				await createProduct({
 					name: form.nome,
@@ -188,7 +188,7 @@ async function abrirDetalhe(produto:P){
 					weight: form.peso,
 					ncm: form.ncm.replace(/\D/g,''),
 				});
-				addToast('Produto criado no backend');
+				addToast('Produto criado');
 			}
 
 			await carregarProdutos();
@@ -200,20 +200,20 @@ async function abrirDetalhe(produto:P){
 	}
 async function dup(p:P){
 	if(p.precoCusto===undefined){addToast('Sem permissão para cadastrar custo deste produto','err');return;}
-	try{await createProduct({name:`${p.nome} (cópia)`,sku:`COPIA-${Date.now().toString(36).toUpperCase()}`,cost:p.precoCusto,salePrice:p.precoVenda,minimumStock:p.estoqueMin,maximumStock:p.estoqueMax,barcode:'',categoryId:p.categoriaId||undefined,unit:p.unidade,description:p.descricao,brand:p.marca,reorderPoint:Number(p.pontoPedido)||0,location:p.local,weight:p.peso,ncm:p.ncm});await carregarProdutos();addToast('Produto duplicado no backend');}
+	try{await createProduct({name:`${p.nome} (cópia)`,sku:`COPIA-${Date.now().toString(36).toUpperCase()}`,cost:p.precoCusto,salePrice:p.precoVenda,minimumStock:p.estoqueMin,maximumStock:p.estoqueMax,barcode:'',categoryId:p.categoriaId||undefined,unit:p.unidade,description:p.descricao,brand:p.marca,reorderPoint:Number(p.pontoPedido)||0,location:p.local,weight:p.peso,ncm:p.ncm});await carregarProdutos();addToast('Produto duplicado');}
 	catch(error){addToast(error instanceof Error?error.message:'Não foi possível duplicar o produto','err');}
 }
 	async function alterarStatusProduto(produto:P,status:'ATIVO'|'INATIVO'){
-		try{ await api.patch(`/produtos/${produto.id}/status`,{status}); await carregarProdutos(); setDetail(null); addToast(status==='ATIVO'?'Produto ativado no backend':'Produto inativado no backend'); }
+		try{ await api.patch(`/produtos/${produto.id}/status`,{status}); await carregarProdutos(); setDetail(null); addToast(status==='ATIVO'?'Produto ativado':'Produto inativado'); }
 		catch(error){ addToast(error instanceof Error?error.message:'Não foi possível alterar o status','err'); }
 	}
 	async function excluirProduto(produto:P){
-		try{ await api.delete(`/produtos/${produto.id}`); await carregarProdutos(); setDetail(null); addToast('Produto arquivado no backend'); }
+		try{ await api.delete(`/produtos/${produto.id}`); await carregarProdutos(); setDetail(null); addToast('Produto arquivado'); }
 		catch(error){ addToast(error instanceof Error?error.message:'Não foi possível excluir o produto','err'); }
 	}
 	async function excluirSelecionados(){
 		const ids=[...selected]; if(!ids.length)return;
-		try{ await api.patch('/produtos/status-lote',{ids,status:'ARQUIVADO'}); await carregarProdutos(); setSelected(new Set()); addToast(`${ids.length} produto(s) arquivado(s) no backend`); }
+		try{ await api.patch('/produtos/status-lote',{ids,status:'ARQUIVADO'}); await carregarProdutos(); setSelected(new Set()); addToast(`${ids.length} produto(s) arquivado(s)`); }
 		catch(error){ addToast(error instanceof Error?error.message:'Não foi possível arquivar os produtos selecionados','err'); }
 	}
 	async function abrirConfiguracaoKit(produto:P){
@@ -243,7 +243,7 @@ async function dup(p:P){
 				origem: 'MANUAL',
 			});
 			setShowAdjust(false); setAdj({tipo:'Entrada',qtd:'',motivo:'',obs:'',filialId:''});
-			addToast('Estoque atualizado no backend');
+			addToast('Estoque atualizado');
 			await carregarProdutos();
 			const {data}=await api.get<any>(`/produtos/${detail.id}`);setDetail(mapProduto(data,0));
 		} catch (error) {
@@ -259,7 +259,7 @@ async function dup(p:P){
 		if(inicio&&fim&&inicio>fim){addToast('Início da promoção não pode ser posterior ao fim','warn');return;}
 		try{
 			await api.put(`/produtos/${detail.id}`,{precoPromocional:pv,promocaoInicio:inicio,promocaoFim:fim,promocaoLimite:promoF.limite?Number(promoF.limite):null,origem:'MANUAL'});
-			await carregarProdutos();const {data}=await api.get<any>(`/produtos/${detail.id}`);setDetail(mapProduto(data,0));setShowPromo(false);addToast('Promoção persistida no backend');
+			await carregarProdutos();const {data}=await api.get<any>(`/produtos/${detail.id}`);setDetail(mapProduto(data,0));setShowPromo(false);addToast('Promoção persistida');
 		}catch(error){addToast(error instanceof Error?error.message:'Não foi possível atualizar promoção','err');}
 	}
 // Exporta em Excel (.xlsx) os produtos que a tela mostra (com os filtros). As colunas
@@ -345,10 +345,10 @@ return (<div className="nexus-products-page nxm-pad" style={{padding:24,maxWidth
 <button onClick={openNew} style={btnPri}><Plus size={14}/> Novo Produto (N)</button>
 </div>
 <div className="rh3-tabs" role="tablist" aria-label="Filtros">
-  {tabs.map((t,i)=>(<button key={t} type="button" role="tab" aria-selected={tab===t} className={`rh-tab ${tab===t ? 'on' : ''}`} onClick={()=>setTab(t)}>{traduzir(`aba_${t}`, t)}</button>))}
+  {tabs.map((t,i)=>(<button key={t} type="button" role="tab" aria-selected={tab===t} className={`rh-tab ${tab===t ? 'on' : ''}`} onClick={()=>setTab(t)}>{traduzir(`aba_${t}`, t === 'Promocao' ? 'Promoção' : t)}</button>))}
 </div>
 <div style={{display:'flex',gap:10,marginBottom:20,flexWrap:'wrap'}}>
-{[['catF',catF,setCatF,['Todas Categorias',...categorias]],['marcaF',marcaF,setMarcaF,['Todas Marcas',...marcas]],['estoqueF',estoqueF,setEstoqueF,['Todos','Baixo','Sem Estoque','Excesso']],['ordem',ordem,setOrdem,['Mais Vendidos','Maior Estoque','Menor Preco','Maior Preco','A-Z','Z-A','Recentes']]].map((f:any)=>(<select key={f[0]} value={f[1]} onChange={e=>f[2](e.target.value)} aria-label={f[0]} style={{background:'var(--nx-surface)',border:'1px solid var(--nx-border)',borderRadius:10,height:40,padding:'0 12px',fontSize:12,color:'var(--nx-ink)',minWidth:160}}>{f[3].map((o:string)=>(<option key={o}>{o}</option>))}</select>))}
+{[['catF',catF,setCatF,['Todas Categorias',...categorias]],['marcaF',marcaF,setMarcaF,['Todas Marcas',...marcas]],['estoqueF',estoqueF,setEstoqueF,['Todos','Baixo','Sem Estoque','Excesso']],['ordem',ordem,setOrdem,['Mais Vendidos','Maior Estoque','Menor Preco','Maior Preco','A-Z','Z-A','Recentes']]].map((f:any)=>(<select key={f[0]} value={f[1]} onChange={e=>f[2](e.target.value)} aria-label={f[0]} style={{background:'var(--nx-surface)',border:'1px solid var(--nx-border)',borderRadius:10,height:40,padding:'0 12px',fontSize:12,color:'var(--nx-ink)',minWidth:160}}>{f[3].map((o:string)=>(<option key={o} value={o}>{o.replace('Preco','Preço')}</option>))}</select>))}
 <button onClick={()=>setShowAdv(v=>!v)} style={{background:'transparent',border:'none',borderRadius:10,height:40,padding:'0 14px',fontSize:11,color:'var(--nx-ink-2)',cursor:'pointer',display:'inline-flex',alignItems:'center',gap:8}}><SlidersHorizontal size={14}/> Filtros Avançados</button>
 </div>
 {showAdv&&(<div style={{background:'var(--nx-surface)',border:'1px solid var(--nx-border)',borderRadius:14,padding:16,marginBottom:20,display:'flex',gap:12,flexWrap:'wrap'}}>

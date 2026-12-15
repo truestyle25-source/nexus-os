@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Bell, ChevronDown, Database, Download, RefreshCw } from 'lucide-react';
 
 import api, { getToken } from '@/lib/api';
-import { formatBRL, formatDate, formatNumber, formatPct } from '@/lib/format';
+import { formatBRL, formatDate, formatDayLabel, formatNumber, formatPct } from '@/lib/format';
 import {
   comFuso,
   intervaloDoPreset,
@@ -56,54 +56,54 @@ import {
 const FONTES_DE_DADOS: Array<{ chave: string; endpoint: string; descricao: string }> = [
   {
     chave: 'stats',
-    endpoint: 'GET /dashboard/stats',
+    endpoint: 'Vendas e cadastros',
     descricao:
-      'Faturamento do mês corrente (vendas FINALIZADA), vendas de hoje e contagem de produtos e usuários ATIVO.',
+      'Faturamento do mês corrente (vendas concluídas), vendas de hoje e contagem de produtos e usuários ativos.',
   },
   {
     chave: 'serie',
-    endpoint: 'GET /dashboard/serie',
+    endpoint: 'Série de vendas do período',
     descricao:
       'Série do período por dia ou mês: faturamento, CMV, lucro, margem, quantidade de vendas, clientes distintos e LTV realizado.',
   },
   {
     chave: 'fluxo',
-    endpoint: 'GET /fluxo-caixa',
+    endpoint: 'Fluxo de caixa',
     descricao:
       'Entradas, saídas, saldo realizado e projeção dos próximos 30 dias a partir dos lançamentos financeiros.',
   },
   {
     chave: 'dre',
-    endpoint: 'GET /dre',
+    endpoint: 'DRE',
     descricao:
       'Deduções, impostos, despesas operacionais e percentuais do DRE no período (financeiro e vendas reais).',
   },
   {
     chave: 'roi',
-    endpoint: 'GET /roi',
+    endpoint: 'Retorno (ROI)',
     descricao:
-      'Compras RECEBIDAS × vendas FINALIZADAS no período: investimento, retorno, resultado e ROI.',
+      'Compras recebidas × vendas concluídas no período: investimento, retorno, resultado e ROI.',
   },
   {
     chave: 'metas',
-    endpoint: 'GET /metas',
+    endpoint: 'Metas',
     descricao: 'Metas cadastradas por tipo e período, com valor, realizado e percentual atingido.',
   },
   {
     chave: 'estoque',
-    endpoint: 'GET /estoque',
+    endpoint: 'Estoque',
     descricao:
       'Valor do estoque (só com permissão de custos), itens abaixo do mínimo e itens sem estoque.',
   },
   {
     chave: 'rh',
-    endpoint: 'GET /rh/indicadores',
+    endpoint: 'RH',
     descricao:
       'Headcount total e ativo, faltas, atrasos, horas extras, absenteísmo e turnover do mês.',
   },
   {
     chave: 'alertas',
-    endpoint: 'GET /alertas',
+    endpoint: 'Alertas',
     descricao: 'Alertas reais gerados pelas regras de automação da empresa autenticada.',
   },
 ];
@@ -237,7 +237,7 @@ export default function Dashboard() {
       } catch (err: any) {
         setFalhas((atual) => ({
           ...atual,
-          [chave]: mensagemErro(err, 'Não foi possível consultar este endpoint.'),
+          [chave]: mensagemErro(err, 'Não foi possível carregar este painel.'),
         }));
         return null;
       }
@@ -313,7 +313,9 @@ const metasDoPeriodo = useMemo(
   [metas, periodoDaMeta],
 );
 const kpiMeta = useMemo(() => {
-  const lista = metasDoPeriodo.length ? metasDoPeriodo : (metas ?? []);
+  // Sem meta do período, o card fica vazio e diz isso. Antes ele mostrava a
+  // meta mais alta de qualquer mês (ex.: a de novembro em dezembro).
+  const lista = metasDoPeriodo;
   if (!lista.length) return null;
   // `metas` já vem ordenado por percentual DESC; entre as do período mantemos
   // a ordem do servidor em vez de reordenar por um critério inventado aqui.
@@ -358,20 +360,23 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       titulo: 'Faturamento Bruto',
       formulaKey: 'Faturamento Bruto',
       valor: reais('serie', t?.faturamento),
-      sub: subDe('serie', 'Soma das vendas FINALIZADAS no período.'),
+      sub: subDe('serie', 'Soma das vendas concluídas no período.'),
       trend: tendencia(t?.faturamento ?? null, ta?.faturamento ?? null),
     },
     {
       titulo: 'Receita Líquida',
       formulaKey: 'Receita Líquida',
       valor: reais('dre', dre?.receitaLiquida),
-      sub: subDe('dre', 'Receita bruta − deduções e impostos (financeiro real).'),
+      // Inclui as outras receitas do Financeiro: por isso pode passar do faturamento das vendas.
+      sub: subDe('dre', dre?.outrasReceitas
+        ? `Vendas + ${formatBRL(dre.outrasReceitas)} de outras receitas, menos deduções e impostos.`
+        : 'Vendas do período menos deduções e impostos.'),
     },
     {
       titulo: 'Número de Vendas',
       formulaKey: 'Número de Vendas',
       valor: contagem('serie', t?.qtdVendas),
-      sub: subDe('serie', 'Vendas FINALIZADAS no período.'),
+      sub: subDe('serie', 'Vendas concluídas no período.'),
       trend: tendencia(t?.qtdVendas ?? null, ta?.qtdVendas ?? null),
     },
     {
@@ -386,7 +391,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       formulaKey: 'CMV',
       valor: semCusto ? 'Sem permissão' : reais('serie', t?.cmv),
       sub: semCusto
-        ? 'Exige a permissão de custos (custos.visualizar).'
+        ? 'Exige a permissão de ver custos.'
         : subDe('serie', 'Custo dos itens vendidos no período.'),
       trend: semCusto ? 'neutral' : tendencia(t?.cmv ?? null, ta?.cmv ?? null),
       trendTone: 'bad',
@@ -396,7 +401,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       formulaKey: 'Lucro Bruto',
       valor: semCusto ? 'Sem permissão' : reais('dre', lucroBrutoDre),
       sub: semCusto
-        ? 'Exige a permissão de custos (custos.visualizar).'
+        ? 'Exige a permissão de ver custos.'
         : subDe('dre', 'Receita líquida − CMV (financeiro e vendas reais).'),
       trendTone: 'good',
     },
@@ -405,7 +410,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       formulaKey: 'Margem Bruta',
       valor: semCusto ? 'Sem permissão' : numero('dre', dre?.margemBruta, formatPct),
       sub: semCusto
-        ? 'Exige a permissão de custos (custos.visualizar).'
+        ? 'Exige a permissão de ver custos.'
         : subDe('dre', 'Lucro bruto ÷ receita líquida × 100.'),
     },
     {
@@ -444,8 +449,12 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
     {
       titulo: 'ROI',
       formulaKey: 'ROI',
-      valor: numero('roi', roi?.roi, formatPct),
-      sub: subDe('roi', 'Compras RECEBIDAS × vendas FINALIZADAS no período.'),
+      // Sem compra recebida no período não existe investimento: "0%" parecia um
+      // resultado ruim. Agora mostra "—" e diz o porquê.
+      valor: roi && !(Number(roi.investimento) > 0) ? '—' : numero('roi', roi?.roi, formatPct),
+      sub: roi && !(Number(roi.investimento) > 0)
+        ? 'Sem compras recebidas no período: não há investimento para medir o retorno.'
+        : subDe('roi', 'Compras recebidas × vendas concluídas no período.'),
       trendTone: 'good',
     },
     {
@@ -473,7 +482,9 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
         ? metaForaDoPeriodo
           ? `${kpiMeta.tipo} • ${kpiMeta.periodo} — não há meta de ${periodoDaMeta} cadastrada; esta é a mais alta da empresa.`
           : `${kpiMeta.tipo} • ${kpiMeta.periodo} • meta ${formatBRL(kpiMeta.metaValor)} • realizado ${formatBRL(kpiMeta.realizado)}`
-        : subDe('metas', 'Nenhuma meta cadastrada para esta empresa.'),
+        : metaForaDoPeriodo
+          ? `Não há meta cadastrada para ${periodoDaMeta.slice(5, 7)}/${periodoDaMeta.slice(0, 4)}.`
+          : subDe('metas', 'Nenhuma meta cadastrada para esta empresa.'),
     },
   ];
 
@@ -490,13 +501,13 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       return {
         titulo: 'Entradas realizadas',
         valor: reais('fluxo', f?.totalEntradas),
-        nota: 'Lançamentos de RECEITA com status PAGO no período selecionado.',
+        nota: 'Receitas pagas no período selecionado.',
       };
     if (abaFinanceiro === 'saidas')
       return {
         titulo: 'Saídas realizadas',
         valor: reais('fluxo', f?.totalSaidas),
-        nota: 'Lançamentos de DESPESA com status PAGO no período selecionado.',
+        nota: 'Despesas pagas no período selecionado.',
       };
     if (abaFinanceiro === 'saldo')
       return {
@@ -518,7 +529,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
     <main className="admin-page">
       <ModuleHeader
         title={traduzir('dash_titulo', 'Dashboard')}
-        subtitle={traduzir('dash_subtitulo', 'Visão geral da empresa — todos os números vêm dos endpoints reais do sistema.')}
+        subtitle={traduzir('dash_subtitulo', 'Visão geral da empresa com os números reais do período.')}
       />
 
       <PrimeirosPassos />
@@ -622,11 +633,11 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
 
       {Object.keys(falhas).length > 0 && (
         <Panel className="mb-5">
-          <SectionTitle kicker={traduzir('dash_resposta_backend', 'Resposta real do backend')}>{traduzir('dash_paineis_vazios', 'Painéis sem carregar')}</SectionTitle>
+          <SectionTitle kicker={traduzir('dash_resposta_backend', 'Aviso')}>{traduzir('dash_paineis_vazios', 'Painéis sem carregar')}</SectionTitle>
           <ul className="mt-3 space-y-1.5">
             {Object.entries(falhas).map(([chave, msg]) => (
               <li key={chave} className="text-[11.5px] text-amber-300/80">
-                <span className="text-white/40">{chave}</span> — {msg}
+                <span className="text-white/40">{FONTES_DE_DADOS.find((f) => f.chave === chave)?.endpoint ?? chave}</span> — {msg}
               </li>
             ))}
           </ul>
@@ -678,7 +689,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-5">
         <Panel>
           <SectionTitle kicker="Faturamento • Evolução">
-            Vendas FINALIZADAS por {serie?.granularidade === 'mes' ? 'mês' : 'dia'}
+            Vendas concluídas por {serie?.granularidade === 'mes' ? 'mês' : 'dia'}
           </SectionTitle>
           <div className="mt-4">
             <BarChart
@@ -690,7 +701,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
               emptyLabel={
                 statusDe('serie')
                   ? (subDe('serie', '') as string)
-                  : 'Nenhuma venda FINALIZADA no período selecionado.'
+                  : 'Nenhuma venda concluída no período selecionado.'
               }
             />
           </div>
@@ -715,11 +726,8 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
                   color: '#34D399',
                   values: (serie?.pontos ?? []).map((p) => p.lucro),
                 },
-                {
-                  label: 'Margem bruta (%)',
-                  color: '#7C3AED',
-                  values: (serie?.pontos ?? []).map((p) => p.margem),
-                },
+                // A margem (%) saiu do gráfico: ela dividia o eixo em R$ com o
+                // lucro e ficava achatada perto do zero. O valor está no texto abaixo.
               ]}
               format="currency"
             />
@@ -736,7 +744,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       {/* ── Vendas por período ───────────────────────────────────────────── */}
       <Panel className="mb-5">
         <SectionTitle kicker="Vendas por período • Barra">
-          Quantidade de vendas FINALIZADAS
+          Quantidade de vendas concluídas
         </SectionTitle>
         <div className="mt-4">
           <BarChart
@@ -748,7 +756,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
             emptyLabel={
               statusDe('serie')
                 ? (subDe('serie', '') as string)
-                : 'Nenhuma venda FINALIZADA no período selecionado.'
+                : 'Nenhuma venda concluída no período selecionado.'
             }
           />
         </div>
@@ -763,7 +771,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
           kicker="Resumo | Financeiro"
           right={
             <span className="text-[11px] text-white/30">
-              GET /fluxo-caixa — PAGO no período, PENDENTE vencendo em até 30 dias
+              Pago no período e contas em aberto que vencem em até 30 dias
             </span>
           }
         >
@@ -847,9 +855,12 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
                 rh ? ` / ${formatNumber(rh.totalFuncionarios)}` : ''
               }`}
             />
-            <Linha rotulo="Faltas hoje" valor={contagem('rh', rh?.faltas)} />
-            <Linha rotulo="Atrasos hoje" valor={contagem('rh', rh?.atrasos)} />
-            <Linha rotulo="Absenteísmo" valor={numero('rh', rh?.absenteismo, formatPct)} />
+            {/* Faltas, atrasos e absenteísmo são do último dia útil já fechado
+                (o dia de hoje só é apurado no fechamento do expediente). Antes o
+                rótulo dizia "hoje" e o Radar, que mede o período, mostrava outro número. */}
+            <Linha rotulo={`Faltas${rh?.diaReferencia ? ` (${formatDayLabel(rh.diaReferencia)})` : ''}`} valor={contagem('rh', rh?.faltas)} />
+            <Linha rotulo={`Atrasos${rh?.diaReferencia ? ` (${formatDayLabel(rh.diaReferencia)})` : ''}`} valor={contagem('rh', rh?.atrasos)} />
+            <Linha rotulo={`Absenteísmo do dia${rh?.diaReferencia ? ` ${formatDayLabel(rh.diaReferencia)}` : ''}`} valor={numero('rh', rh?.absenteismo, formatPct)} />
             <Linha rotulo="Turnover (mês)" valor={numero('rh', rh?.turnover, formatPct)} />
           </div>
         </Panel>
@@ -861,7 +872,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
           kicker="Operação agora"
           right={
             <span className="text-[11px] text-white/30">
-              GET /dashboard/stats — mês corrente e dia de hoje
+              Mês corrente e dia de hoje
             </span>
           }
         >
@@ -871,22 +882,22 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
           <KpiCard
             title={traduzir('dash_faturamento_mes', 'Faturamento do mês')}
             value={reais('stats', stats?.faturamentoMes)}
-            sub="Vendas FINALIZADAS do mês corrente."
+            sub="Vendas concluídas no mês corrente."
           />
           <KpiCard
             title={traduzir('dash_vendas_hoje', 'Vendas hoje')}
             value={contagem('stats', stats?.vendasHoje)}
-            sub="Vendas FINALIZADAS hoje."
+            sub="Vendas concluídas hoje."
           />
           <KpiCard
             title={traduzir('dash_produtos_ativos', 'Produtos ativos')}
             value={contagem('stats', stats?.produtosAtivos)}
-            sub="Produtos com status ATIVO."
+            sub="Produtos ativos."
           />
           <KpiCard
             title={traduzir('dash_usuarios_ativos', 'Usuários ativos')}
             value={contagem('stats', stats?.usuariosAtivos)}
-            sub="Usuários com status ATIVO na empresa."
+            sub="Usuários ativos na empresa."
           />
         </div>
       </Panel>
@@ -897,7 +908,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
           kicker="Alertas"
           right={
             <span className="text-[11px] text-white/30">
-              {alertas ? `${alertasSafe.length} alerta(s) da empresa` : 'GET /alertas'}
+              {alertas ? `${alertasSafe.length} alerta(s) da empresa` : ''}
             </span>
           }
         >
@@ -969,7 +980,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
               onClick={() =>
                 exportarCsv(
                   `dashboard-fontes-${periodo.inicio}-a-${periodo.fim}`,
-                  ['Endpoint', 'Status real', 'Descrição'],
+                  ['Fonte', 'Situação', 'Descrição'],
                   FONTES_DE_DADOS.map((f) => [
                     f.endpoint,
                     falhas[f.chave] ? `ERRO: ${falhas[f.chave]}` : 'OK',

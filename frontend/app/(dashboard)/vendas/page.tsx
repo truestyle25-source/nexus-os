@@ -371,7 +371,7 @@ function VendaDrawer({
                   type="button"
                   disabled
                   aria-disabled="true"
-                  title="Ver NF-e — exige integração fiscal (DEBITO-TECNICO.md item 23.1)"
+                  title="Ver NF-e — liga quando a emissão de notas (Focus NFe) estiver conectada em Integrações"
                   className="h-10 px-4 rounded-full bg-white/[0.06] border border-white/[0.06] text-[12.5px] text-white/40 flex items-center gap-1.5 opacity-60 cursor-not-allowed"
                 >
                   <FileText className="h-3.5 w-3.5" /> NF-e{' '}
@@ -1030,6 +1030,8 @@ export default function Vendas() {
             iconTone="emerald"
             delta={deltaDia}
             deltaTone={tomAlta(crescimentoDia)}
+            // Este cartão é sempre o dia de hoje (não segue o filtro de período): agora diz isso.
+            sub={periodo === '1' ? undefined : 'sempre o dia de hoje'}
           />
           <KpiCard
             title="Ticket Médio"
