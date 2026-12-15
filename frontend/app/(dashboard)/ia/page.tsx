@@ -723,7 +723,7 @@ export default function Page() {
           <button className={`nav-btn${painel === "historico" ? " active" : ""}`} onClick={() => abrirPainel("historico")}><History size={16} />Histórico</button>
           <button className={`nav-btn${painel === "memoria" ? " active" : ""}`} onClick={() => abrirPainel("memoria")}><Brain size={16} />Memória da empresa</button>
           <button className={`nav-btn${painel === "documentos" ? " active" : ""}`} onClick={() => abrirPainel("documentos")}><BookOpen size={16} />Documentos</button>
-          <button className={`nav-btn${painel === "inteligencia" ? " active" : ""}`} onClick={() => abrirPainel("inteligencia")}><Bell size={16} />Inteligência</button>
+          <button className={`nav-btn${painel === "inteligencia" ? " active" : ""}`} onClick={() => abrirPainel("inteligencia")}><Bell size={16} />Segurança</button>
           <button className={`nav-btn${painel === "aprovacoes" ? " active" : ""}`} onClick={() => abrirPainel("aprovacoes")}><ClipboardCheck size={16} />Aprovações</button>
           <button className={`nav-btn${painel === "automacoes" ? " active" : ""}`} onClick={() => abrirPainel("automacoes")}><Zap size={16} />Automações</button>
           <button className="nav-btn active" style={{ marginTop: 8 }} onClick={handleSairIA}>
@@ -861,9 +861,6 @@ export default function Page() {
                 N
               </div>
               <span style={{ fontWeight: 600, fontSize: 14 }}>NEXUS OS • IA</span>
-              <span style={{ fontSize: 11, color: "var(--nx-ink-3)", background: "var(--nx-surface-2)", padding: "2px 8px", borderRadius: 999 }}>
-                Google Gemini
-              </span>
             </div>
           </div>
           <div>

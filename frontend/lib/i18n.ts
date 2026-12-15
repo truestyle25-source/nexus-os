@@ -1289,6 +1289,7 @@ const CHAVE_MENU: Record<string, Chave> = {
   Fornecedores: 'menu_fornecedores',
   Clientes: 'menu_clientes',
   Financeiro: 'menu_financeiro',
+  'Caixas e Turnos': 'menu_fluxo',
   'Fluxo de Caixa': 'menu_fluxo',
   DRE: 'menu_dre',
   Metas: 'menu_metas',
