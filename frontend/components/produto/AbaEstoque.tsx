@@ -87,7 +87,7 @@ export default function AbaEstoque({ form, set, ficha, catalogos, podeEditar, po
           <CampoTexto l={3} rotulo="Peso da embalagem (kg)" valor={form.pesoEmbalagem} onChange={ed && ((v) => ed('pesoEmbalagem', v))} numero />
           <Alternador l={3} alinharCampo rotulo="Controlar estoque" ligado={form.controlaEstoque} onChange={ed && ((v) => ed('controlaEstoque', v))} />
           <Alternador l={3} alinharCampo rotulo="Venda com estoque negativo" ligado={form.permiteEstoqueNegativo} onChange={ed && ((v) => ed('permiteEstoqueNegativo', v))} />
-          <Alternador l={3} rotulo="Transferência negativa" ajuda="Só com autorização (estoque.administrar)" ligado={form.permiteTransferenciaNegativa} onChange={ed && ((v) => ed('permiteTransferenciaNegativa', v))} />
+          <Alternador l={3} rotulo="Transferência negativa" ajuda="Só com autorização de um gerente do Estoque" ligado={form.permiteTransferenciaNegativa} onChange={ed && ((v) => ed('permiteTransferenciaNegativa', v))} />
           <Alternador l={3} rotulo="Venda fracionada" ligado={form.vendaFracionada} onChange={ed && ((v) => ed('vendaFracionada', v))} />
           <Alternador l={3} rotulo="Controle de lote" ligado={form.controlaLote} onChange={ed && ((v) => ed('controlaLote', v))} />
           <Alternador l={3} rotulo="Obrigar controle de vencimento" ligado={form.controlaValidade} onChange={ed && ((v) => ed('controlaValidade', v))} />
@@ -133,7 +133,7 @@ export default function AbaEstoque({ form, set, ficha, catalogos, podeEditar, po
             <CampoSelecao l={6} rotulo="Origem" valor={transf.origem} onChange={(v) => setTransf({ ...transf, origem: v })} opcoes={filiaisOpc} ajuda={`Saldo: ${fmtQtd(saldoDe(transf.origem))}`} />
             <CampoSelecao l={6} rotulo="Destino" valor={transf.destino} onChange={(v) => setTransf({ ...transf, destino: v })} opcoes={filiaisOpc} erro={transf.origem === transf.destino ? 'Escolha filiais diferentes.' : undefined} />
             <CampoTexto l={6} rotulo="Quantidade" valor={transf.quantidade} onChange={(v) => setTransf({ ...transf, quantidade: v })} numero />
-            {form.permiteTransferenciaNegativa && <Alternador l={6} rotulo="Autorizar origem negativa" ligado={transf.negativo} onChange={(v) => setTransf({ ...transf, negativo: v })} ajuda="Exige estoque.administrar" />}
+            {form.permiteTransferenciaNegativa && <Alternador l={6} rotulo="Autorizar origem negativa" ligado={transf.negativo} onChange={(v) => setTransf({ ...transf, negativo: v })} ajuda="Só gerente com permissão para administrar o Estoque" />}
             <CampoTexto l={12} rotulo="Observação" valor={transf.motivo} onChange={(v) => setTransf({ ...transf, motivo: v })} maxLength={200} />
           </Grade>
         </Modal>

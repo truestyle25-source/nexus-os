@@ -167,7 +167,7 @@ export function AbaProdutos({ ficha, pode, avisar, catalogos }: Base & { catalog
           <Metrica rotulo="Produtos vinculados" valor={ind ? fmtQtd(ind.total) : '—'} />
           <Metrica rotulo="Fornecimento ativo" valor={ind ? fmtQtd(ind.ativos) : '—'} />
           <Metrica rotulo="Fornecedor principal em" valor={ind ? `${ind.principal} produto(s)` : '—'} />
-          <Metrica rotulo="Sem preço informado" valor={ind?.semPreco == null ? '—' : fmtQtd(ind.semPreco)} ajuda={podeCusto ? undefined : 'Exige custos.visualizar'} />
+          <Metrica rotulo="Sem preço informado" valor={ind?.semPreco == null ? '—' : fmtQtd(ind.semPreco)} ajuda={podeCusto ? undefined : 'Sua conta não tem permissão para ver custos'} />
         </div>
         <div className={`${s.filtros} ${s.espaco4}`}>
           <input className={s.entrada} placeholder="Pesquisar por código, descrição ou referência…" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Pesquisar produtos" />
