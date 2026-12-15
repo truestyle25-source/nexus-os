@@ -510,7 +510,7 @@ export default function DashboardLayout({
             </div>
           </div>
           <div className="flex items-center gap-3">
-            {/* Busca global — GET /pesquisa-global (mesmo endpoint do módulo Pesquisa) */}
+            {/* Busca global — GET /pesquisa-global (a antiga tela /pesquisa foi retirada em 15/12/2026) */}
             <div className="relative" ref={buscaRef}>
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--nx-ink-3)]" />
               <input
@@ -583,14 +583,6 @@ export default function DashboardLayout({
                       })}
                     </div>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={() => abrirResultado(`/pesquisa`)}
-                    className="w-full text-center text-[11.5px] text-[var(--nx-accent-2)] hover:text-[var(--nx-ink)] border-t border-[var(--nx-border)] py-2.5 transition-colors"
-                  >
-                    {traduzir('busca_completa', 'Abrir pesquisa completa')}
-                  </button>
                 </div>
               )}
             </div>
