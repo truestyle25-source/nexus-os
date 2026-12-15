@@ -89,87 +89,124 @@ export default function EsferaVoz({ estado, audioRef, tamanho = 280, onClick, ti
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const lento = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
-    const ANEIS = 48;
-    const PONTOS = 150;
-    const cx = lado / 2; const cy = lado / 2; const R = tamanho * 0.34;
+    const pequeno = tamanho < 280 || window.innerWidth < 640;
+    const ANEIS = pequeno ? 60 : 90;
+    const MERIDIANOS = pequeno ? 22 : 34;
+    const PONTOS = pequeno ? 140 : 180;
+    const cx = lado / 2; const cy = lado / 2; const R = tamanho * 0.36;
     const buf = new Uint8Array(256);
     let nivel = 0; let giro = 0; let raf = 0; let ultimo = performance.now(); let tempo = 0;
 
-    const grad = ctx.createLinearGradient(0, cy - R * 1.4, 0, cy + R * 1.4);
-    grad.addColorStop(0, '#ffb15e');
-    grad.addColorStop(0.18, '#ff5a3c');
-    grad.addColorStop(0.42, '#ff5fa8');
-    grad.addColorStop(0.62, '#c69cff');
-    grad.addColorStop(0.85, '#5aa8ff');
-    grad.addColorStop(1, '#8fd3ff');
+    // As linhas são desenhadas numa camada à parte e coladas duas vezes: uma desfocada (o brilho)
+    // e uma nítida por cima. Assim o brilho custa uma cópia, não um blur por linha.
+    const camada = document.createElement('canvas');
+    camada.width = canvas.width; camada.height = canvas.height;
+    const lc = camada.getContext('2d')!;
+    lc.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const grad = lc.createLinearGradient(0, cy - R * 1.3, 0, cy + R * 1.3);
+    grad.addColorStop(0, '#fff1d6');
+    grad.addColorStop(0.1, '#ffab4a');
+    grad.addColorStop(0.24, '#ff4d3a');
+    grad.addColorStop(0.45, '#ff5fae');
+    grad.addColorStop(0.62, '#c9a0ff');
+    grad.addColorStop(0.82, '#4f8dff');
+    grad.addColorStop(0.94, '#9fd8ff');
+    grad.addColorStop(1, '#ffffff');
+
+    /** Deslocamento "orgânico" de um ponto da superfície: soma de ondas que andam em sentidos diferentes. */
+    const onda = (th: number, fase: number, n: number) =>
+      Math.sin(th * 2 + tempo * 0.9 + fase) * 0.42 +
+      Math.sin(th * 5 - tempo * 1.7 + fase * 1.6) * 0.3 +
+      Math.sin(th * 9 + tempo * 2.6 - fase * 0.7) * (0.12 + n * 0.35) +
+      Math.sin(th * 17 - tempo * 4.3 + fase * 2.1) * n * 0.32 +
+      Math.sin(th * 29 + tempo * 6.1 + fase * 3.3) * n * 0.14;
 
     const quadro = (agora: number) => {
       const dt = Math.min(0.05, (agora - ultimo) / 1000); ultimo = agora;
       tempo += dt * lento;
       const est = estadoRef.current;
 
-      // Alvo de amplitude por estado.
-      let alvo = 0.08;
+      let alvo = 0.1;
       if (est === 'speaking') {
         const a = audioRef.current;
         const an = a && !a.paused ? analisadorDo(a) : null;
-        alvo = an ? 0.12 + nivelDo(an, buf) * 0.95 : 0.15 + falaSimulada(tempo) * 0.75;
-      } else if (est === 'listening') alvo = 0.14 + (Math.sin(tempo * 1.6) * 0.5 + 0.5) * 0.12;
-      else if (est === 'thinking') alvo = 0.22 + Math.sin(tempo * 3.1) * 0.06;
-      // Sobe rápido, desce devagar (como um medidor de áudio).
-      nivel += (alvo - nivel) * (alvo > nivel ? 0.35 : 0.08);
-      giro += dt * (est === 'thinking' ? 0.9 : 0.25) * lento;
+        alvo = an ? 0.15 + nivelDo(an, buf) * 0.9 : 0.18 + falaSimulada(tempo) * 0.7;
+      } else if (est === 'listening') alvo = 0.14 + (Math.sin(tempo * 1.4) * 0.5 + 0.5) * 0.1;
+      else if (est === 'thinking') alvo = 0.24 + Math.sin(tempo * 2.7) * 0.06;
+      nivel += (alvo - nivel) * (alvo > nivel ? 0.3 : 0.07);
+      giro += dt * (est === 'thinking' ? 0.8 : 0.22) * lento;
 
-      ctx.clearRect(0, 0, lado, lado);
+      lc.clearRect(0, 0, lado, lado);
+      lc.globalCompositeOperation = 'lighter';
+      lc.strokeStyle = grad;
 
-      // Brilho de fundo.
-      const halo = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 1.7);
-      halo.addColorStop(0, `rgba(120,90,255,${0.10 + nivel * 0.12})`);
-      halo.addColorStop(1, 'rgba(20,20,40,0)');
-      ctx.fillStyle = halo; ctx.fillRect(0, 0, lado, lado);
-
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = grad;
-      const amp = R * (0.05 + nivel * 0.26);
+      // 1. Casca: muitos contornos ondulados, mais densos e fortes na borda (como na referência).
+      const amp = R * (0.06 + nivel * 0.22);
       for (let k = 0; k < ANEIS; k++) {
         const f = k / (ANEIS - 1);
-        const raio = R * (0.8 + f * 0.24);
-        const fase = k * 0.21;
-        ctx.beginPath();
+        const raio = R * (0.82 + Math.pow(f, 0.7) * 0.2);
+        const fase = k * 0.13 + giro;
+        lc.beginPath();
         for (let i = 0; i <= PONTOS; i++) {
           const th = (i / PONTOS) * Math.PI * 2;
-          // Ondas mais fortes no alto e embaixo (como na referência), suaves nas laterais.
-          const polo = 0.55 + 0.45 * Math.abs(Math.sin(th));
-          const ruido =
-            Math.sin(th * 3 + tempo * 1.3 + fase + giro) * 0.45 +
-            Math.sin(th * 7 - tempo * 2.1 + fase * 1.7) * 0.3 +
-            Math.sin(th * 13 + tempo * 3.4 - fase * 0.9) * 0.18 * (0.4 + nivel) +
-            Math.sin(th * 23 - tempo * 5.2 + fase * 2.3) * 0.07 * nivel * 2;
-          const r = raio + amp * ruido * polo * (0.6 + f * 0.8);
-          const x = cx + Math.cos(th) * r;
-          const y = cy + Math.sin(th) * r;
-          if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+          const polo = 0.45 + 0.55 * Math.pow(Math.abs(Math.sin(th)), 1.5); // mais onda no alto e embaixo
+          const r = raio + amp * onda(th, fase, nivel) * polo * (0.5 + f);
+          const x = cx + Math.cos(th) * r; const y = cy + Math.sin(th) * r;
+          if (i) lc.lineTo(x, y); else lc.moveTo(x, y);
         }
-        ctx.globalAlpha = 0.09 + f * 0.13 + nivel * 0.1;
-        ctx.lineWidth = 0.7 + f * 0.5;
-        // Brilho (como na referência): só em alguns anéis, para não pesar no celular.
-        if (k % 8 === 7) { ctx.shadowColor = 'rgba(255,130,190,0.7)'; ctx.shadowBlur = 10 + nivel * 14; } else ctx.shadowBlur = 0;
-        ctx.stroke();
+        lc.globalAlpha = 0.035 + f * 0.09 + nivel * 0.05;
+        lc.lineWidth = 0.55 + f * 0.45;
+        lc.stroke();
       }
 
-      // Meridianos finos dentro da esfera (dão o volume da bola).
-      ctx.globalAlpha = 0.05 + nivel * 0.04;
-      ctx.lineWidth = 0.6;
-      for (let m = 0; m < 14; m++) {
-        const ang = (m / 14) * Math.PI + giro * 0.6;
-        const rx = Math.abs(Math.cos(ang)) * R * 0.92 + 1;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, rx, R * 0.92, 0, 0, Math.PI * 2);
-        ctx.stroke();
+      // 2. Meridianos (linhas verticais da bola, girando): dão o volume 3D.
+      for (let m = 0; m < MERIDIANOS; m++) {
+        const ang = (m / MERIDIANOS) * Math.PI * 2 + giro * 0.7;
+        const frente = Math.cos(ang); // >0 = lado da frente
+        const sx = Math.sin(ang);
+        lc.beginPath();
+        for (let i = 0; i <= 60; i++) {
+          const phi = -Math.PI / 2 + (i / 60) * Math.PI;
+          const w = 1 + (amp / R) * 0.6 * onda(phi * 2 + ang, m * 0.4, nivel) * Math.cos(phi);
+          const x = cx + R * 0.84 * Math.cos(phi) * sx * w;
+          const y = cy + R * 0.84 * Math.sin(phi) * w;
+          if (i) lc.lineTo(x, y); else lc.moveTo(x, y);
+        }
+        lc.globalAlpha = (frente > 0 ? 0.05 : 0.025) + nivel * 0.03;
+        lc.lineWidth = 0.5;
+        lc.stroke();
       }
-      ctx.shadowBlur = 0;
-      ctx.globalAlpha = 1;
+
+      // 3. Pontos quentes no alto (laranja/branco) e embaixo (azul/branco), que pulsam com a voz.
+      const quente = (y: number, cor: string, forca: number) => {
+        const g = lc.createRadialGradient(cx, y, 0, cx, y, R * 0.55);
+        g.addColorStop(0, cor.replace('A', String(forca)));
+        g.addColorStop(1, cor.replace('A', '0'));
+        lc.globalAlpha = 1; lc.fillStyle = g;
+        lc.fillRect(cx - R * 0.6, y - R * 0.6, R * 1.2, R * 1.2);
+      };
+      quente(cy - R * 0.98, 'rgba(255,170,90,A)', 0.22 + nivel * 0.45);
+      quente(cy + R * 0.98, 'rgba(110,170,255,A)', 0.18 + nivel * 0.4);
+
+      // Composição: fundo + brilho (camada desfocada) + linhas nítidas.
       ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, lado, lado);
+      const halo = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R * 1.75);
+      halo.addColorStop(0, `rgba(90,70,200,${0.12 + nivel * 0.1})`);
+      halo.addColorStop(1, 'rgba(10,12,30,0)');
+      ctx.fillStyle = halo; ctx.fillRect(0, 0, lado, lado);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.filter = `blur(${Math.round((7 + nivel * 6) * dpr)}px)`;
+      ctx.globalAlpha = 0.9;
+      ctx.drawImage(camada, 0, 0);
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1;
+      ctx.drawImage(camada, 0, 0);
+      ctx.restore();
       raf = requestAnimationFrame(quadro);
     };
     raf = requestAnimationFrame(quadro);

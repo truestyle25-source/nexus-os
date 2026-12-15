@@ -914,7 +914,7 @@ export default function Page() {
                 <EsferaVoz
                   estado={voiceStatus}
                   audioRef={currentAudioRef}
-                  tamanho={300}
+                  tamanho={330}
                   onClick={() => {
                     if (voiceStatus === "speaking") {
                       if (typeof window !== "undefined" && "speechSynthesis" in window) {
