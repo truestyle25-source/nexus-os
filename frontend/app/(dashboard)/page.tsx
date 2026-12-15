@@ -40,7 +40,6 @@ import {
   Panel,
   SectionTitle,
   TabsPill,
-  toneForStatus,
   type Trend,
 } from '@/components/ui';
 
@@ -140,6 +139,17 @@ function etapasFluxo(
 }
 
 /** Tom do badge conforme os valores reais de prioridade do backend. */
+const ROTULO_PRIORIDADE: Record<string, string> = { CRITICA: 'Crítica', ALTA: 'Alta', MEDIA: 'Média', BAIXA: 'Baixa' };
+
+/** Pendência da operação (GET /alertas/pendencias): calculada na hora, com atalho. */
+interface PendenciaOperacao {
+  chave: string;
+  prioridade: 'ALTA' | 'MEDIA';
+  titulo: string;
+  acao: string;
+  link: string;
+}
+
 function tomPrioridade(prioridade: string) {
   const v = (prioridade || '').toUpperCase();
   if (v === 'CRITICA' || v === 'ALTA') return 'red';
@@ -191,6 +201,7 @@ export default function Dashboard() {
   const [estoque, setEstoque] = useState<EstoqueResposta | null>(null);
   const [rh, setRh] = useState<RhResposta | null>(null);
   const [alertas, setAlertas] = useState<Alerta[] | null>(null);
+  const [pendencias, setPendencias] = useState<PendenciaOperacao[]>([]);
 
   // Defesa contra resposta fora do contrato (ex.: backend devolvendo
   // { alertas: [...] } ou qualquer objeto): mantém SEMPRE um array aqui,
@@ -198,6 +209,8 @@ export default function Dashboard() {
   const alertasSafe: Alerta[] = Array.isArray(alertas)
     ? alertas
     : ((alertas as any)?.data ?? (alertas as any)?.alertas ?? []);
+  // Só os ABERTOS contam como "exige atenção": resolvido ou dispensado sai do painel.
+  const alertasAbertos = alertasSafe.filter((a) => !a.status || a.status === 'ABERTO');
 
   const [falhas, setFalhas] = useState<Falhas>({});
   const [loading, setLoading] = useState(true);
@@ -270,6 +283,11 @@ export default function Dashboard() {
     setRh(rRh);
     setAlertas(rAlertas);
     setLoading(false);
+    // Pendências da operação: opcional (quem não vê Alertas recebe 403 e a lista fica vazia).
+    api
+      .get<{ itens?: PendenciaOperacao[] }>('/alertas/pendencias')
+      .then(({ data }) => setPendencias(Array.isArray(data?.itens) ? data.itens : []))
+      .catch(() => setPendencias([]));
   }, [periodo.inicio, periodo.fim, janelaAnterior.inicio, janelaAnterior.fim]);
 
   const [autenticado, setAutenticado] = useState(false);
@@ -908,25 +926,44 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
           kicker="Alertas"
           right={
             <span className="text-[11px] text-white/30">
-              {alertas ? `${alertasSafe.length} alerta(s) da empresa` : ''}
+              {alertas ? `${alertasAbertos.length} alerta(s) aberto(s) · ` : ''}
+              <a href="/alertas" className="hover:underline">Ver todos</a>
             </span>
           }
         >
           {traduzir('dash_requer_atencao', 'O que exige atenção agora')}
         </SectionTitle>
 
+        {pendencias.length > 0 && (
+          <ul className="mt-4 space-y-2">
+            {pendencias.map((p) => (
+              <li
+                key={p.chave}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-[#121221] border border-white/[0.05] px-3.5 py-3"
+              >
+                <div className="text-[12.5px] text-white min-w-0">{p.titulo}</div>
+                <a href={p.link} className="text-[11.5px] font-semibold text-[var(--nexus-accent,#8b7cff)] hover:underline shrink-0">
+                  {p.acao} →
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+
         {alertas === null ? (
           <p className="mt-3 text-[12px] text-white/35">{subDe('alertas', 'Carregando alertas…')}</p>
-        ) : alertasSafe.length === 0 ? (
+        ) : alertasAbertos.length === 0 ? (
+          pendencias.length > 0 ? null : (
           <EmptyState
             className="mt-4"
             icon={Bell}
             title={traduzir('dash_nenhum_alerta', 'Nenhum alerta gerado')}
             description={traduzir('dash_nenhum_alerta_desc', 'Os alertas são criados pelas regras de automação SE/ENTÃO na página Alertas. Sem regra disparada, esta lista fica vazia — nenhum alerta é inventado aqui.')}
           />
+          )
         ) : (
           <ul className="mt-4 space-y-2">
-            {alertasSafe.slice(0, 6).map((a) => (
+            {alertasAbertos.slice(0, 6).map((a) => (
               <li
                 key={a.id}
                 className="flex flex-wrap items-start justify-between gap-2 rounded-[12px] bg-[#121221] border border-white/[0.05] px-3.5 py-3"
@@ -938,10 +975,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <Badge tone={tomPrioridade(a.prioridade)}>{a.prioridade}</Badge>
-                  <Badge tone={toneForStatus(a.status)} dot>
-                    {a.status}
-                  </Badge>
+                  <Badge tone={tomPrioridade(a.prioridade)}>{ROTULO_PRIORIDADE[a.prioridade] ?? a.prioridade}</Badge>
                   <span className="text-[10.5px] text-white/25">{formatDate(a.createdAt)}</span>
                 </div>
               </li>

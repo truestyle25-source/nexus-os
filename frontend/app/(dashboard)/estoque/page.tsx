@@ -759,6 +759,13 @@ export default function EstoquePage() {
   const [filial, setFilial] = useState('ALL');
   const [categoria, setCategoria] = useState('ALL');
   const [status, setStatus] = useState('ALL');
+  // Atalhos vindos de Alertas (Pendências da operação): /estoque?status=RUPTURA|BAIXO e ?aba=inventario.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const st = q.get('status');
+    if (st === 'RUPTURA' || st === 'BAIXO') setStatus(st);
+    if (q.get('aba') === 'inventario') setTab('inventory');
+  }, []);
   const [selected, setSelected] = useState<EstoqueItem | null>(null);
   const [saving, setSaving] = useState(false);
   // Erro separado por formulrio. Com um estado nico, uma falha do ajuste

@@ -265,6 +265,85 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  // Auditoria P1-8 — pendências da operação, calculadas na hora (não viram linhas de alerta,
+  // então 100 produtos zerados aparecem como UM aviso com o número e o atalho, e somem
+  // sozinhos quando o problema é resolvido). Cada item diz o que está parado e para onde ir.
+  app.get(
+    '/alertas/pendencias',
+    { preHandler: [app.authenticate, await permissaoMiddleware('alertas', 'visualizar')] },
+    async (req: FastifyRequest) => {
+      const empresaId = (req as any).user.empresaId as string;
+      const agora = new Date();
+      const horasAtras = (h: number) => new Date(agora.getTime() - h * 3_600_000);
+      const mesAtual = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
+
+      const [estoque] = await prisma.$queryRaw<Array<{ sem: bigint; baixo: bigint }>>`
+        SELECT COUNT(*) FILTER (WHERE e.quantidade = 0) AS sem,
+               COUNT(*) FILTER (WHERE e.quantidade > 0 AND e.quantidade <= p."estoqueMinimo") AS baixo
+          FROM "Estoque" e
+          JOIN "Produto" p ON p.id = e."produtoId"
+         WHERE e."empresaId" = ${empresaId}`;
+      const [caixas, comandas, inventarios, metas, compras] = await Promise.all([
+        prisma.caixa.findMany({
+          where: { empresaId, status: 'ABERTO', abertoEm: { lt: horasAtras(16) } },
+          select: { abertoEm: true },
+          orderBy: { abertoEm: 'asc' },
+        }),
+        prisma.comanda.findMany({
+          where: { empresaId, status: { in: ['ABERTA', 'FECHANDO'] }, abertaEm: { lt: horasAtras(12) } },
+          select: { abertaEm: true },
+          orderBy: { abertaEm: 'asc' },
+        }),
+        prisma.sessaoInventario.findMany({
+          where: { empresaId, status: 'ABERTA', criadoEm: { lt: horasAtras(72) } },
+          select: { criadoEm: true },
+          orderBy: { criadoEm: 'asc' },
+        }),
+        prisma.meta.findMany({
+          where: { empresaId, status: { notIn: ['PAUSADA', 'ATINGIDA'] }, percentual: { lt: 100 } },
+          select: { periodo: true },
+        }),
+        prisma.compra.findMany({
+          where: { empresaId, status: { in: ['SOLICITADA', 'PEDIDO'] }, createdAt: { lt: horasAtras(24 * 7) } },
+          select: { createdAt: true },
+          orderBy: { createdAt: 'asc' },
+        }),
+      ]);
+      const metasVencidas = metas.filter((m) => /^\d{4}-\d{2}$/.test(m.periodo) && m.periodo < mesAtual);
+      const dias = (d: Date) => Math.max(1, Math.floor((agora.getTime() - d.getTime()) / 86_400_000));
+      const desde = (d: Date | undefined) => (d ? ` O mais antigo está assim há ${dias(d)} dia(s).` : '');
+
+      const itens: Array<{ chave: string; prioridade: 'ALTA' | 'MEDIA'; quantidade: number; titulo: string; descricao: string; acao: string; link: string }> = [];
+      const sem = Number(estoque?.sem ?? 0);
+      const baixo = Number(estoque?.baixo ?? 0);
+      if (sem > 0) itens.push({ chave: 'estoque_zerado', prioridade: 'ALTA', quantidade: sem, titulo: `${sem} produto(s) com estoque zerado`, descricao: 'Esses produtos não podem ser vendidos até receber mercadoria ou ajustar o saldo.', acao: 'Ver produtos zerados', link: '/estoque?status=RUPTURA' });
+      if (baixo > 0) itens.push({ chave: 'estoque_baixo', prioridade: 'MEDIA', quantidade: baixo, titulo: `${baixo} produto(s) abaixo do mínimo`, descricao: 'Vale incluir na próxima compra.', acao: 'Ver produtos abaixo do mínimo', link: '/estoque?status=BAIXO' });
+      if (caixas.length) itens.push({ chave: 'caixa_aberto', prioridade: 'ALTA', quantidade: caixas.length, titulo: `${caixas.length} caixa(s) aberto(s) há mais de 16 horas`, descricao: `Caixa esquecido aberto mistura o dinheiro de dias diferentes.${desde(caixas[0]?.abertoEm)}`, acao: 'Conferir e fechar o caixa', link: '/fluxo' });
+      if (comandas.length) itens.push({ chave: 'mesa_aberta', prioridade: 'ALTA', quantidade: comandas.length, titulo: `${comandas.length} mesa(s) ou comanda(s) aberta(s) há mais de 12 horas`, descricao: `Pode ser conta não cobrada ou esquecida.${desde(comandas[0]?.abertaEm)}`, acao: 'Ver mesas abertas', link: '/mesas' });
+      if (inventarios.length) itens.push({ chave: 'inventario_aberto', prioridade: 'MEDIA', quantidade: inventarios.length, titulo: `${inventarios.length} inventário(s) aberto(s) há mais de 3 dias`, descricao: `Enquanto o inventário não é concluído, o estoque não é ajustado.${desde(inventarios[0]?.criadoEm)}`, acao: 'Concluir ou cancelar o inventário', link: '/estoque?aba=inventario' });
+      if (metasVencidas.length) itens.push({ chave: 'meta_vencida', prioridade: 'MEDIA', quantidade: metasVencidas.length, titulo: `${metasVencidas.length} meta(s) de meses passados não atingida(s)`, descricao: 'O prazo acabou. Encerre, pause ou crie a meta do mês atual.', acao: 'Revisar metas', link: '/metas' });
+      if (compras.length) itens.push({ chave: 'compra_parada', prioridade: 'MEDIA', quantidade: compras.length, titulo: `${compras.length} compra(s) parada(s) há mais de 7 dias`, descricao: `Pedido sem confirmação nem recebimento.${desde(compras[0]?.createdAt)}`, acao: 'Ver compras', link: '/compras' });
+      return { geradoEm: agora.toISOString(), itens };
+    },
+  );
+
+  // Auditoria P1-8 — o alerta agora pode ser resolvido ou dispensado (antes só se lia).
+  app.patch(
+    '/alertas/:id',
+    { preHandler: [app.authenticate, await permissaoMiddleware('alertas', 'editar')] },
+    async (req: FastifyRequest, reply: FastifyReply) => {
+      const { id } = req.params as { id: string };
+      const empresaId = (req as any).user.empresaId as string;
+      const corpo = (req.body ?? {}) as { status?: string };
+      if (corpo.status !== 'LIDO' && corpo.status !== 'RESOLVIDO' && corpo.status !== 'ABERTO') {
+        return reply.code(400).send({ error: 'Status inválido. Use RESOLVIDO, LIDO ou ABERTO.' });
+      }
+      const r = await prisma.alerta.updateMany({ where: { id, empresaId }, data: { status: corpo.status } });
+      if (!r.count) return reply.code(404).send({ error: 'Alerta não encontrado.' });
+      return prisma.alerta.findFirst({ where: { id, empresaId } });
+    },
+  );
+
   // Seção 28 — Central de Notificações
   // N4 — cada usuário sempre vê as notificações endereçadas a ELE (o sininho do topo), mesmo
   // sem a permissão "notificações". Os avisos gerais (sem destinatário) continuam só para quem
