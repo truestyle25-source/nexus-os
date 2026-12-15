@@ -25,7 +25,7 @@ const SEG_A_SEX = [1, 2, 3, 4, 5];
 const jornadaComercial = (nome: string, sabado: boolean): JornadaEntrada => ({
   nome, tipo: 'SEMANAL', toleranciaMin: 10,
   dias: [
-    ...SEG_A_SEX.map((dia) => ({ dia, entrada: '08:00', saida: '17:00', intervaloMin: 60 })),
+    ...SEG_A_SEX.map((dia) => ({ dia, entrada: '08:00', saidaIntervalo: '12:00', voltaIntervalo: '13:00', saida: '17:00', intervaloMin: 60 })),
     ...(sabado ? [{ dia: 6, entrada: '08:00', saida: '12:00', intervaloMin: 0 }] : []),
   ],
 });
@@ -42,7 +42,7 @@ const SETORES_DO_RAMO: Record<RamoModelo, string[]> = { MERCADO: [], ROUPAS: [],
 const JORNADAS_DO_RAMO: Record<RamoModelo, JornadaEntrada[]> = {
   MERCADO: [jornadaComercial('Comercial 44h (seg–sáb)', true)],
   ROUPAS: [jornadaComercial('Comercial 44h (seg–sáb)', true)],
-  ALIMENTACAO: [{ nome: 'Escala 12x36', tipo: 'DOZE_TRINTA_SEIS', entrada: '07:00', saida: '19:00', intervaloMin: 60, toleranciaMin: 10, dias: [] }],
+  ALIMENTACAO: [{ nome: 'Escala 12x36', tipo: 'DOZE_TRINTA_SEIS', entrada: '07:00', saidaIntervalo: '12:00', voltaIntervalo: '13:00', saida: '19:00', intervaloMin: 60, toleranciaMin: 10, dias: [] }],
 };
 
 export function modeloDoRamo(ramo: string) {
