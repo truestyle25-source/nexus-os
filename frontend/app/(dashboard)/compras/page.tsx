@@ -91,7 +91,7 @@ export default function ComprasPage() {
         <Metrica rotulo="Valor comprado no mês" valor={ind ? brl(ind.valorNoPeriodo) : '—'} />
       </div>
       {painel?.podeAdministrar && (
-        <div><Alternador l={4} rotulo="Exigir aprovação antes do envio" ligado={!!painel.empresa?.comprasExigeAprovacao} onChange={alternarAprovacao} ajuda="Aprovação exige compras.administrar" /></div>
+        <div><Alternador l={4} rotulo="Exigir aprovação antes do envio" ligado={!!painel.empresa?.comprasExigeAprovacao} onChange={alternarAprovacao} ajuda="Configuração da empresa: quando ligada, o pedido só é enviado depois que um gerente com permissão para administrar Compras aprovar." /></div>
       )}
 
       <nav className={cx(s.abas, 'nx-abas-fixas')} role="tablist" aria-label="Seções de compras">

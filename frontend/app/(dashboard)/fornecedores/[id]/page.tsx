@@ -194,7 +194,7 @@ export default function CadastroFornecedorPage() {
       </header>
 
       {mensagem && <Aviso tom={mensagem.erro ? 'erro' : 'ok'}>{mensagem.texto}</Aviso>}
-      {!podeEditar && <Aviso>Somente leitura: {novo ? 'cadastrar exige fornecedores.criar' : 'alterar exige fornecedores.editar'}.</Aviso>}
+      {!podeEditar && <Aviso>Somente leitura: {novo ? 'sua conta não tem permissão para cadastrar fornecedores' : 'sua conta não tem permissão para alterar fornecedores'}.</Aviso>}
 
       <section className={f.cabecalhoFixo} aria-label="Identificação do fornecedor">
         <Grade>

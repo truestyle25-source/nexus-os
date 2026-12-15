@@ -18,7 +18,7 @@ import SetoresQr from '@/components/fases/mesas/SetoresQr';
  */
 interface Comanda {
   id: string; tipo: string; identificacao: string; status: string; pessoas: number | null; clienteNome: string | null;
-  taxaServicoPct: string | number; abertaEm: string; filialId: string;
+  taxaServicoPct: string | number; abertaEm: string; filialId: string; abertaPorNome?: string | null;
   totais: { subtotal: number; taxaServico: number; total: number; porPessoa: number | null; pago?: number; restante?: number };
   itens: number; prontosParaServir: number;
 }
@@ -30,6 +30,12 @@ const campo = 'h-10 rounded-[10px] bg-[#121221] border border-white/10 px-3 text
 const botao = 'h-10 px-4 rounded-[10px] bg-[#7C3AED] hover:bg-[#6B4FE0] text-white text-[13px] font-semibold disabled:opacity-40';
 const botao2 = 'h-10 px-4 rounded-[10px] border border-white/10 text-white/75 hover:text-white text-[13px]';
 const NOME_TIPO: Record<string, string> = { MESA: 'Mesa', COMANDA: 'Comanda', BALCAO: 'Balcão', ENTREGA: 'Entrega' };
+/** "há 25 min", "há 3 h", "há 9 dias" — e se passou de 12 h, o card avisa. */
+function tempoAberta(abertaEm: string): { texto: string; esquecida: boolean } {
+  const min = Math.max(0, Math.floor((Date.now() - new Date(abertaEm).getTime()) / 60_000));
+  const texto = min < 60 ? `há ${min} min` : min < 24 * 60 ? `há ${Math.floor(min / 60)} h ${min % 60 ? `${min % 60} min` : ''}`.trim() : `há ${Math.floor(min / 1440)} dia(s)`;
+  return { texto, esquecida: min >= 12 * 60 };
+}
 const COZINHA: Record<string, { r: string; t: 'amber' | 'accent' | 'emerald' | 'neutral' }> = {
   PENDENTE: { r: 'Na fila', t: 'amber' }, PREPARANDO: { r: 'Preparando', t: 'accent' }, PRONTO: { r: 'Pronto', t: 'emerald' }, ENTREGUE: { r: 'Servido', t: 'neutral' },
 };
@@ -89,9 +95,9 @@ function Salao() {
         <EmptyState title="Nenhuma mesa aberta" description="Abra uma mesa ou comanda para lançar os pedidos." />
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {lista.map((c) => (
+          {lista.map((c) => { const tempo = tempoAberta(c.abertaEm); return (
             <button key={c.id} type="button" onClick={() => setAberta(c.id)}
-              className={`text-left rounded-[16px] border p-4 transition-colors ${c.status === 'FECHANDO' ? 'border-amber-500/40 bg-amber-500/[0.07]' : 'border-white/[0.08] bg-[#1A1A2E] hover:border-[#7C3AED]/60'}`}>
+              className={`text-left rounded-[16px] border p-4 transition-colors ${c.status === 'FECHANDO' ? 'border-amber-500/40 bg-amber-500/[0.07]' : tempo.esquecida ? 'border-red-500/40 bg-red-500/[0.06]' : 'border-white/[0.08] bg-[#1A1A2E] hover:border-[#7C3AED]/60'}`}>
               <div className="text-[11px] uppercase text-white/40">{NOME_TIPO[c.tipo] ?? c.tipo}</div>
               <div className="text-[24px] font-bold text-white leading-tight">{c.identificacao}</div>
               <div className="mt-1 text-[13px] text-white/80">{formatBRL(c.totais.total)}</div>
@@ -99,10 +105,12 @@ function Salao() {
               <div className="mt-2 flex flex-wrap gap-1">
                 {c.status === 'FECHANDO' && <Badge tone="amber">No caixa</Badge>}
                 {c.prontosParaServir > 0 && <Badge tone="emerald">{c.prontosParaServir} pronto(s)</Badge>}
+                {c.status === 'ABERTA' && <Badge tone={tempo.esquecida ? 'red' : 'neutral'}>{tempo.esquecida ? `Aberta ${tempo.texto}` : 'Aberta'}</Badge>}
                 {c.pessoas ? <span className="text-[11px] text-white/40">{c.pessoas} pessoa(s)</span> : null}
               </div>
+              <div className="mt-1.5 text-[11px] text-white/45">{tempo.esquecida ? '' : `${tempo.texto} · `}{c.abertaPorNome ? `por ${c.abertaPorNome.split(' ')[0]}` : ''}</div>
             </button>
-          ))}
+          ); })}
         </div>
       )}
       {nova && <NovaComanda filialId={filialId} aoFechar={() => setNova(false)} aoCriar={(id) => { setNova(false); carregar(); setAberta(id); }} />}

@@ -50,11 +50,12 @@ import { t as traduzir, tMenu } from '@/lib/i18n';
  * 1. Nenhum numero ficticio. Metricas, abas e contadores derivam sempre dos
  *    dados reais da empresa; quando nao ha dado, a tela mostra estado vazio
  *    honesto em vez de numero inventado.
- * 2. Nenhum botao decorativo. A API ainda nao expoe
- *    PUT/DELETE /automacao/regras/:id nem PATCH /alertas/:id, entao as acoes
- *    oferecidas ao usuario sao apenas as que gravam de verdade: executar o
- *    motor, verificar compras paradas, criar regra, marcar notificacao como
- *    lida, abrir a entidade citada no alerta e copiar o identificador.
+ * 2. Nenhum botao decorativo. As acoes oferecidas sao as que gravam de
+ *    verdade: executar o motor, verificar compras paradas, criar regra,
+ *    marcar notificacao como lida, resolver/dispensar/reabrir alerta
+ *    (PATCH /alertas/:id), abrir a entidade citada e copiar o identificador.
+ *    No topo, "Pendencias da operacao" (GET /alertas/pendencias) mostra o que
+ *    esta parado agora, com atalho para resolver.
  *
  * O construtor SE/ENTAO do modal usa exatamente as cinco condicoes que
  * POST /automacao/executar ja verifica no motor, cada uma apontando para o
@@ -76,6 +77,17 @@ interface Alerta {
   entidadeId?: string | null;
   origem?: string | null;
   createdAt: string;
+}
+
+/** Pendência da operação calculada na hora pelo servidor (GET /alertas/pendencias). */
+interface Pendencia {
+  chave: string;
+  prioridade: 'ALTA' | 'MEDIA';
+  quantidade: number;
+  titulo: string;
+  descricao: string;
+  acao: string;
+  link: string;
 }
 
 interface Notificacao {
@@ -688,9 +700,9 @@ function ModalRegra({
           <div className="rounded-2xl bg-[var(--nx-surface-2)] border border-[var(--nx-border)] p-4 space-y-4">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="px-2.5 py-1 rounded-full bg-[var(--nx-accent)] text-[var(--nx-ink)] font-bold text-[10px] tracking-[0.16em]">
-                ENTAO
+                ENTÃO
               </span>
-              <span className="text-[12px] text-[var(--nx-ink-2)]">Acoes automaticas</span>
+              <span className="text-[12px] text-[var(--nx-ink-2)]">Ações automáticas</span>
               <span className="ml-auto text-[11px] text-[var(--nx-ink-3)]">
                 {form.acaoIds.length} selecionada{form.acaoIds.length === 1 ? '' : 's'}
               </span>
@@ -794,7 +806,7 @@ function ModalRegra({
               </span>
               <ArrowRight className="w-3.5 h-3.5 text-[var(--nx-ink-3)]" />
               <span className="px-2.5 py-1 rounded-full bg-[var(--nx-accent)] text-[var(--nx-ink)] font-bold text-[10px] tracking-[0.16em]">
-                ENTAO
+                ENTÃO
               </span>
               {form.acaoIds.length === 0 ? (
                 <span className="text-[11.5px] text-[var(--nx-ink-3)]">
@@ -883,6 +895,8 @@ export default function Alertas() {
   const [alertas, setAlertas] = useState<Alerta[]>([]);
   const [notificacoes, setNotificacoes] = useState<Notificacao[]>([]);
   const [regras, setRegras] = useState<Regra[]>([]);
+  const [pendencias, setPendencias] = useState<Pendencia[] | null>(null);
+  const [mudandoAlerta, setMudandoAlerta] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -945,6 +959,13 @@ export default function Alertas() {
         (err as { message?: string })?.message ||
         'Não foi possível carregar alertas e notificações.';
       setErro(mensagem);
+    }
+
+    try {
+      const { data } = await api.get<{ itens?: Pendencia[] }>('/alertas/pendencias');
+      setPendencias(Array.isArray(data?.itens) ? data.itens : []);
+    } catch {
+      // Sem a lista (ex.: servidor antigo), a seção simplesmente não aparece.
     }
 
     try {
@@ -1061,6 +1082,22 @@ export default function Alertas() {
    * sem clipboard no navegador, o botão nao fazia NADA em silencio. Agora o
    * toast so afirma copiado quando de fato copiou.
    */
+  async function mudarStatusAlerta(alerta: Alerta, status: StatusAlerta) {
+    if (mudandoAlerta) return;
+    setMudandoAlerta(alerta.id);
+    try {
+      await api.patch(`/alertas/${alerta.id}`, { status });
+      setAlertas((atual) => atual.map((a) => (a.id === alerta.id ? { ...a, status } : a)));
+      notificar(
+        status === 'RESOLVIDO' ? 'Alerta marcado como resolvido.' : status === 'LIDO' ? 'Alerta dispensado.' : 'Alerta reaberto.',
+      );
+    } catch (err) {
+      notificar((err as { message?: string })?.message || 'Não foi possível atualizar o alerta.', 'erro');
+    } finally {
+      setMudandoAlerta(null);
+    }
+  }
+
   async function copiarIdAlerta(id: string) {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
       notificar('Este navegador não permite copiar para a área de transferência.', 'erro');
@@ -1244,6 +1281,48 @@ export default function Alertas() {
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-[1px]" />
             <span>{aviso}</span>
           </div>
+        )}
+
+        {/* ------------------------- pendências da operação ------------------------- */}
+        {pendencias !== null && (
+          <section className={`${CARD} p-4`} aria-labelledby="titulo-pendencias">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 id="titulo-pendencias" className="text-[12.5px] font-semibold text-[var(--nx-ink)]">
+                Pendências da operação ({pendencias.length})
+              </h2>
+              <span className="text-[10.5px] text-[var(--nx-ink-3)]">conferidas agora, somem quando resolvidas</span>
+            </div>
+            {pendencias.length === 0 ? (
+              <p className="text-[11.5px] text-[var(--nx-ink-3)]">
+                Nada parado: sem produto zerado, caixa ou mesa esquecidos, inventário aberto, meta vencida ou compra parada.
+              </p>
+            ) : (
+              <div className="grid gap-2 md:grid-cols-2">
+                {pendencias.map((p) => {
+                  const cor = p.prioridade === 'ALTA' ? 'var(--nx-red)' : 'var(--nx-amber)';
+                  return (
+                    <div
+                      key={p.chave}
+                      className="px-4 py-3 rounded-xl bg-[var(--nx-surface-2)] border border-[var(--nx-border)] flex items-start gap-3"
+                    >
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-[2px]" style={{ color: cor }} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[12.5px] font-semibold text-[var(--nx-ink)]">{p.titulo}</p>
+                        <p className="text-[11.5px] text-[var(--nx-ink-2)] mt-0.5 leading-relaxed">{p.descricao}</p>
+                        <a
+                          href={p.link}
+                          className="inline-flex items-center gap-1 mt-1.5 text-[11.5px] font-semibold text-[var(--nx-accent)] hover:underline"
+                        >
+                          {p.acao}
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         )}
 
         {/* ------------------------------ métricas ------------------------------ */}
@@ -1442,9 +1521,9 @@ export default function Alertas() {
                             >
                               {nivel.label}
                             </span>
-                            {alerta.status === 'RESOLVIDO' && (
+                            {alerta.status !== 'ABERTO' && (
                               <span className="px-2.5 py-1 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-3)] text-[9.5px] font-bold tracking-[0.12em] text-[var(--nx-ink-3)]">
-                                RESOLVIDO
+                                {alerta.status === 'RESOLVIDO' ? 'RESOLVIDO' : 'DISPENSADO'}
                               </span>
                             )}
                           </div>
@@ -1473,7 +1552,41 @@ export default function Alertas() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                          {alerta.status === 'ABERTO' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => mudarStatusAlerta(alerta, 'RESOLVIDO')}
+                                disabled={mudandoAlerta === alerta.id}
+                                className="h-8 px-2.5 rounded-[10px] inline-flex items-center gap-1 text-[11px] font-semibold border border-[var(--nx-border)] hover:bg-[var(--nx-surface-3)] disabled:opacity-50 text-[var(--nx-green)]"
+                                title="Marcar como resolvido"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                Resolver
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => mudarStatusAlerta(alerta, 'LIDO')}
+                                disabled={mudandoAlerta === alerta.id}
+                                className="h-8 px-2.5 rounded-[10px] inline-flex items-center gap-1 text-[11px] font-semibold border border-[var(--nx-border)] hover:bg-[var(--nx-surface-3)] disabled:opacity-50 text-[var(--nx-ink-3)]"
+                                title="Dispensar sem resolver"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                Dispensar
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => mudarStatusAlerta(alerta, 'ABERTO')}
+                              disabled={mudandoAlerta === alerta.id}
+                              className="h-8 px-2.5 rounded-[10px] inline-flex items-center gap-1 text-[11px] font-semibold border border-[var(--nx-border)] hover:bg-[var(--nx-surface-3)] disabled:opacity-50 text-[var(--nx-ink-3)]"
+                              title="Voltar o alerta para aberto"
+                            >
+                              Reabrir
+                            </button>
+                          )}
                           {rota ? (
                             <a
                               href={rota}
@@ -1691,7 +1804,7 @@ export default function Alertas() {
                             </span>
                             <ArrowRight className="w-3 h-3 text-[var(--nx-ink-3)]" />
                             <span className="px-2 py-0.5 rounded-full bg-[var(--nx-accent)] text-[var(--nx-ink)] font-bold text-[9px] tracking-[0.12em]">
-                              ENTAO
+                              ENTÃO
                             </span>
                             {acoes.length === 0 ? (
                               <span className="text-[11px] text-[var(--nx-ink-3)]">

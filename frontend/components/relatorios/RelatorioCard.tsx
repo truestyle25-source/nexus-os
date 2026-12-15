@@ -602,7 +602,7 @@ export default function RelatorioCard({ relatorio }: { relatorio: RelatorioGerad
         <footer className="rc-foot">
           <div className="rc-foot-info">
             {relatorio.dados.fallback && (
-              <span className="rc-fallback">Estrutura local (Gemini indisponível)</span>
+              <span className="rc-fallback">Resumo automático (IA indisponível no momento)</span>
             )}
             {erroExport && <span className="rc-erro-export">{erroExport}</span>}
           </div>

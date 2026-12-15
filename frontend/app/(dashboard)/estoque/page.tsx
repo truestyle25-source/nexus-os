@@ -689,7 +689,7 @@ function FolhaInventario({
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-[11px] text-[var(--nexus-muted)]">{c.local || '—'}</td>
-                      {revelarSaldo && <td className="px-4 py-2.5 font-mono text-[12px]">{c.quantidadeSistema}</td>}
+                      {revelarSaldo && <td className="px-4 py-2.5 font-mono text-[12px]">{qtdBr(c.quantidadeSistema)}</td>}
                       <td className="px-4 py-2.5">
                         <input
                           type="number" min="0" step="0.001"
@@ -711,8 +711,8 @@ function FolhaInventario({
                         <td className="px-4 py-2.5 font-mono text-[12px]">
                           {c.divergencia === null ? <span className="text-[var(--nexus-muted)]">—</span>
                             : c.divergencia === 'BATEU' ? <span className="text-emerald-300">0</span>
-                            : c.divergencia === 'SOBROU' ? <span className="text-amber-300">+{Number((c.quantidadeContada! - c.quantidadeSistema).toFixed(3))}</span>
-                            : <span className="text-red-300">{Number((c.quantidadeContada! - c.quantidadeSistema).toFixed(3))}</span>}
+                            : c.divergencia === 'SOBROU' ? <span className="text-amber-300">+{qtdBr((c.quantidadeContada! - c.quantidadeSistema).toFixed(3))}</span>
+                            : <span className="text-red-300">{qtdBr((c.quantidadeContada! - c.quantidadeSistema).toFixed(3))}</span>}
                         </td>
                       )}
                       {mostrarDivergencia && (
@@ -744,6 +744,9 @@ function FolhaInventario({
   );
 }
 
+/** Quantidade no padrão brasileiro (17,5 e não 17.5). */
+const qtdBr = (n: unknown) => Number(n ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+
 export default function EstoquePage() {
 
   const [tab, setTab] = useState<'overview' | 'mov' | 'inventory' | 'transfer' | 'abc'>('overview');
@@ -759,6 +762,13 @@ export default function EstoquePage() {
   const [filial, setFilial] = useState('ALL');
   const [categoria, setCategoria] = useState('ALL');
   const [status, setStatus] = useState('ALL');
+  // Atalhos vindos de Alertas (Pendências da operação): /estoque?status=RUPTURA|BAIXO e ?aba=inventario.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const st = q.get('status');
+    if (st === 'RUPTURA' || st === 'BAIXO') setStatus(st);
+    if (q.get('aba') === 'inventario') setTab('inventory');
+  }, []);
   const [selected, setSelected] = useState<EstoqueItem | null>(null);
   const [saving, setSaving] = useState(false);
   // Erro separado por formulrio. Com um estado nico, uma falha do ajuste
@@ -1067,7 +1077,7 @@ export default function EstoquePage() {
       return;
     }
     if (qtd > Number(selected.quantidade || 0)) {
-      setTransferError(`A filial de origem tem ${selected.quantidade} ${selected.produto?.unidade || 'UN'}. Não é possível transferir ${qtd}.`);
+      setTransferError(`A filial de origem tem ${qtdBr(selected.quantidade)} ${selected.produto?.unidade || 'UN'}. Não é possível transferir ${qtd}.`);
       return;
     }
     setSaving(true); setTransferError(null);
@@ -1207,8 +1217,8 @@ export default function EstoquePage() {
                               <td className="px-4 py-3 min-w-[200px]"><div className="text-[13px] font-semibold">{item.produto?.nome || 'Produto'}</div><div className="text-[11px] text-[var(--nexus-muted)] mt-0.5">{item.produto?.categoria?.nome && item.produto.categoria.nome !== sec.nome ? item.produto.categoria.nome + ' · ' : ''}{item.produto?.fornecedor?.nome || 'Sem fornecedor'}</div></td>
                               <td className="px-4 py-3"><div className="font-mono text-[12px] text-[var(--nexus-text)]">{item.produto?.sku || '—'}</div>{item.produto?.codigoBarras && <div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-0.5">{item.produto.codigoBarras}</div>}</td>
                               <td className="px-4 py-3 whitespace-nowrap"><div className="text-[12px] font-medium">{item.filial?.nome || '—'}</div><div className="text-[11px] text-[var(--nexus-muted)] mt-0.5">{item.local || 'Sem local'}</div></td>
-                              <td className="px-4 py-3 min-w-[120px]"><div className="font-mono text-[14px] font-bold">{qty} <span className="text-[11px] font-normal text-[var(--nexus-muted)]">{item.produto?.unidade || 'UN'}</span></div><div className="h-1.5 w-24 bg-[var(--nexus-panel-2)] rounded-full overflow-hidden mt-1.5"><div className={`h-full rounded-full ${s.cls === 'red' ? 'bg-red-500' : s.cls === 'amber' ? 'bg-amber-400' : 'bg-violet-500'}`} style={{ width: `${pct}%` }} /></div></td>
-                              <td className="px-4 py-3"><div className="text-[12px]">{min}</div>{podeVerCusto && <div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-0.5">{money(Number(item.produto?.custo || 0))}</div>}</td>
+                              <td className="px-4 py-3 min-w-[120px]"><div className="font-mono text-[14px] font-bold">{qtdBr(qty)} <span className="text-[11px] font-normal text-[var(--nexus-muted)]">{item.produto?.unidade || 'UN'}</span></div><div className="h-1.5 w-24 bg-[var(--nexus-panel-2)] rounded-full overflow-hidden mt-1.5"><div className={`h-full rounded-full ${s.cls === 'red' ? 'bg-red-500' : s.cls === 'amber' ? 'bg-amber-400' : 'bg-violet-500'}`} style={{ width: `${pct}%` }} /></div></td>
+                              <td className="px-4 py-3"><div className="text-[12px]">{qtdBr(min)}</div>{podeVerCusto && <div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-0.5">{money(Number(item.produto?.custo || 0))}</div>}</td>
                               {podeVerCusto && <td className="px-4 py-3 font-mono text-[13px] font-semibold">{money(Number(item.valorTotal || 0))}</td>}
                               <td className="px-4 py-3"><span className={`inline-flex px-2.5 py-1 rounded-full border text-[10px] font-bold ${s.cls === 'red' ? 'bg-red-500/10 text-red-300 border-red-500/20' : s.cls === 'amber' ? 'bg-amber-500/10 text-amber-300 border-amber-500/20' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'}`}>{s.label}</span></td>
                               <td className="px-4 py-3"><div className={`text-[11px] font-medium ${item.produto?.validade && new Date(item.produto.validade) < new Date() ? 'text-red-300' : 'text-[var(--nexus-text)]'}`}>{item.produto?.validade ? (new Date(item.produto.validade) < new Date() ? 'VENCIDO' : date(item.produto.validade)) : <span className="text-[var(--nexus-muted)]">—</span>}</div>{item.lote && <div className="font-mono text-[11px] text-[var(--nexus-muted)] mt-0.5">{item.lote}</div>}</td>
@@ -1345,7 +1355,7 @@ export default function EstoquePage() {
       </main>
 
       {selected && <div className="fixed inset-0 z-[80] flex justify-end"><button className="absolute inset-0 bg-black/65 backdrop-blur-sm cursor-default" aria-label={traduzir('fechar', "Fechar")} onClick={() => setSelected(null)} /><aside className="relative w-full max-w-[430px] h-full bg-[var(--nexus-panel)] border-l border-[var(--nexus-border)] p-6 overflow-auto shadow-2xl"><div className="flex items-start justify-between"><div><h2 className="text-[16px] font-semibold">Ações do estoque</h2><p className="text-[12px] text-[var(--nexus-muted)] mt-1">{selected.produto?.nome} · {selected.filial?.nome}</p></div><button onClick={() => setSelected(null)} className="w-9 h-9 rounded-full bg-[var(--nexus-panel-2)] grid place-items-center"><X className="w-4 h-4" /></button></div>
-        <div className="mt-6 rounded-[16px] bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] p-4"><div className="text-[11px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]">Saldo atual</div><div className="text-3xl font-bold mt-1">{selected.quantidade} <span className="text-sm text-[var(--nexus-muted)] font-normal">{selected.produto?.unidade || 'UN'}</span></div><div className="text-[11px] text-[var(--nexus-muted)] mt-1">Mínimo: {selected.produto?.estoqueMinimo ?? 0}{podeVerCusto ? ' · Custo: ' + money(Number(selected.produto?.custo || 0)) : ''}</div></div>
+        <div className="mt-6 rounded-[16px] bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] p-4"><div className="text-[11px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]">Saldo atual</div><div className="text-3xl font-bold mt-1">{qtdBr(selected.quantidade)} <span className="text-sm text-[var(--nexus-muted)] font-normal">{selected.produto?.unidade || 'UN'}</span></div><div className="text-[11px] text-[var(--nexus-muted)] mt-1">Mínimo: {qtdBr(selected.produto?.estoqueMinimo)}{podeVerCusto ? ' · Custo: ' + money(Number(selected.produto?.custo || 0)) : ''}</div></div>
         <div className="mt-6 space-y-4"><div><label className="text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]">Tipo do movimento</label><select value={adjust.tipo} onChange={e => setAdjust(v => ({...v, tipo: e.target.value}))} className="mt-1.5 w-full h-10 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-4 text-[13px]"><option value="ENTRADA">{traduzir('entrada', "Entrada")}</option><option value="SAIDA">{traduzir('saida', "Saída")}</option><option value="AJUSTE">Ajuste (saldo final)</option><option value="INVENTARIO">Inventário (saldo final)</option><option value="PERDA">Perda</option><option value="AVARIA">Avaria</option><option value="DEVOLUCAO">Devolução</option></select></div><div className="grid grid-cols-2 gap-3"><div><label className="text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]">{tipoEhAbsoluto(adjust.tipo) ? 'Saldo final' : 'Quantidade a movimentar'}</label><input type="number" min="0" step="0.001" value={adjust.quantidade} onChange={e => setAdjust(v => ({...v, quantidade: e.target.value}))} className="mt-1.5 w-full h-10 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-4 text-[13px] font-mono" /></div><div><label className="text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]">Documento</label><input value={adjust.documento} onChange={e => setAdjust(v => ({...v, documento: e.target.value}))} placeholder="NF / pedido" className="mt-1.5 w-full h-10 rounded-full bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] px-4 text-[13px]" /></div></div>{<PreviaSaldo tipo={adjust.tipo} atual={Number(selected.quantidade || 0)} quantidade={adjust.quantidade} unidade={selected.produto?.unidade || 'UN'} />}<div><label className="text-[10px] uppercase tracking-[0.12em] text-[var(--nexus-muted)]">{traduzir('motivo', "Motivo")}</label><textarea value={adjust.motivo} onChange={e => setAdjust(v => ({...v, motivo: e.target.value}))} className="mt-1.5 w-full min-h-20 rounded-[14px] bg-[var(--nexus-panel-2)] border border-[var(--nexus-border)] p-3 text-[13px] resize-none" /></div>{ajusteError && <div className="rounded-[12px] bg-red-500/10 border border-red-500/20 p-3 text-[11px] text-red-200">{ajusteError}</div>}<button disabled={saving} onClick={submitAdjustment} className="w-full h-11 rounded-full bg-[#8b5cf6] hover:bg-[#7c4ff0] disabled:opacity-50 font-medium text-[13px]">{saving ? 'Salvando...' : 'Confirmar movimento'}</button></div>
         <div className="mt-8 pt-5 border-t border-[var(--nexus-border)]"><h3 className="text-[12px] font-medium mb-1">Transferir para outra filial</h3>
         {/* A origem é o próprio item aberto: uma transferência sai de uma
@@ -1550,7 +1560,7 @@ return (
             <div className="flex justify-between gap-3">
               <span className="text-[13px] font-medium truncate">{i.produto?.nome}</span>
               <span className="font-mono text-[11px] text-violet-300 shrink-0">
-                {i.quantidade} {i.produto?.unidade || 'UN'}
+                {qtdBr(i.quantidade)} {i.produto?.unidade || 'UN'}
               </span>
             </div>
             <div className="text-[11px] text-[var(--nexus-muted)] mt-2">{i.filial?.nome} · {i.local || 'Sem local'}</div>

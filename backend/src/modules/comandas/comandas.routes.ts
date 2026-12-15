@@ -40,8 +40,14 @@ export async function comandasRoutes(app: FastifyInstance) {
       include: { itens: { select: { quantidade: true, precoUnit: true, canceladoEm: true, statusCozinha: true, vendaId: true } } },
       orderBy: [{ tipo: 'asc' }, { abertaEm: 'asc' }], take: 300,
     });
+    // Auditoria P1 (Mesas): o card mostra quem abriu (garçom) — nome resolvido numa consulta só.
+    const idsAbertura = [...new Set(comandas.map((c) => c.abertaPorId).filter(Boolean))];
+    const nomes = idsAbertura.length
+      ? new Map((await prisma.usuario.findMany({ where: { empresaId: req.user.empresaId, id: { in: idsAbertura } }, select: { id: true, nome: true } })).map((u) => [u.id, u.nome]))
+      : new Map<string, string>();
     return comandas.map(({ itens, ...c }) => ({
-      ...c, totais: totaisDaConta(itens, Number(c.taxaServicoPct), c.pessoas), itens: itens.filter((i) => !i.canceladoEm).length,
+      ...c, abertaPorNome: nomes.get(c.abertaPorId) ?? null,
+      totais: totaisDaConta(itens, Number(c.taxaServicoPct), c.pessoas), itens: itens.filter((i) => !i.canceladoEm).length,
       prontosParaServir: itens.filter((i) => !i.canceladoEm && i.statusCozinha === 'PRONTO').length,
     }));
   });

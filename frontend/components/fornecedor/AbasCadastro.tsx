@@ -67,7 +67,7 @@ export function AbaDados({ form, set, ed, catalogos, ficha, erros }: Props) {
         <Secao titulo="Resumo do cadastro" descricao="Dados reais de Compras, Financeiro e Avaliação.">
           <div className={s.metricas}>
             <Metrica rotulo="Pedidos" valor={`${r.pedidos} pedido(s)`} ajuda={`${r.pedidosAbertos} em aberto`} />
-            <Metrica rotulo="Títulos a pagar" valor={r.titulosAPagar ? `R$ ${fmtNum(r.titulosAPagar.valor)}` : '—'} ajuda={r.titulosAPagar ? `${r.titulosAPagar.quantidade} em aberto` : 'Exige financeiro.visualizar'} />
+            <Metrica rotulo="Títulos a pagar" valor={r.titulosAPagar ? `R$ ${fmtNum(r.titulosAPagar.valor)}` : '—'} ajuda={r.titulosAPagar ? `${r.titulosAPagar.quantidade} em aberto` : 'Sua conta não tem permissão para ver o Financeiro'} />
             <Metrica rotulo={`Total comprado (${r.ano})`} valor={`R$ ${fmtNum(r.totalCompradoAno)}`} />
             <Metrica rotulo="Nota do fornecedor" valor={r.notaMedia == null ? '—' : `${fmtNum(r.notaMedia, 1)} / 5`}
               ajuda={r.notaMedia == null ? 'Sem avaliações' : <span className={f.estrelas}>{'★'.repeat(Math.round(r.notaMedia))}{'☆'.repeat(5 - Math.round(r.notaMedia))}</span>} />

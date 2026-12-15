@@ -43,7 +43,7 @@ const menuPrincipal = [
 
 const menuGestao = [
   { name: 'Financeiro', href: '/financeiro', icon: DollarSign },
-  { name: 'Fluxo de Caixa', href: '/fluxo', icon: GitBranch },
+  { name: 'Caixas e Turnos', href: '/fluxo', icon: GitBranch },
   { name: 'DRE', href: '/dre', icon: FileBarChart },
   { name: 'Metas', href: '/metas', icon: Target },
   { name: 'RH', href: '/rh', icon: UserCog },

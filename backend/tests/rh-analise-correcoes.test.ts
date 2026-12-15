@@ -72,9 +72,9 @@ test('RH: correções da análise', { skip: !BANCO_DE_TESTE && 'exige localhost:
 
     await t.test('A4: batida manual recusa desligado, dia futuro e dia passado sem horário; dia passado usa o horário informado', async () => {
       assert.equal((await app.inject({ method: 'POST', url: '/ponto/manual', headers: H, payload: { funcionarioId: bruno.id, tipo: 'ENTRADA' } })).statusCode, 409);
-      assert.equal((await app.inject({ method: 'POST', url: '/ponto/manual', headers: H, payload: { funcionarioId: ana.id, tipo: 'ENTRADA', data: '2099-01-01', hora: '08:00' } })).statusCode, 422);
+      assert.equal((await app.inject({ method: 'POST', url: '/ponto/manual', headers: H, payload: { funcionarioId: ana.id, tipo: 'ENTRADA', data: '2099-01-01', hora: '08:00', justificativa: 'Correção de teste' } })).statusCode, 422);
       assert.equal((await app.inject({ method: 'POST', url: '/ponto/manual', headers: H, payload: { funcionarioId: ana.id, tipo: 'ENTRADA', data: '2026-11-02' } })).statusCode, 422);
-      const ok = await app.inject({ method: 'POST', url: '/ponto/manual', headers: H, payload: { funcionarioId: ana.id, tipo: 'ENTRADA', data: '2026-11-02', hora: '08:05' } });
+      const ok = await app.inject({ method: 'POST', url: '/ponto/manual', headers: H, payload: { funcionarioId: ana.id, tipo: 'ENTRADA', data: '2026-11-02', hora: '08:05', justificativa: 'Correção de teste' } });
       assert.equal(ok.statusCode, 200, ok.body);
       const p = await prisma.ponto.findFirstOrThrow({ where: { funcionarioId: ana.id, data: new Date('2026-11-02T00:00:00Z') } });
       assert.equal(p.entrada!.toISOString().slice(0, 10), '2026-11-02', 'a batida fica no próprio dia, não com a data de hoje');

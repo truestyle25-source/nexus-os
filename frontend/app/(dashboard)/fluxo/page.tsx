@@ -90,7 +90,7 @@ export default function FluxoCaixaPage() {
     <main className="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
       <ModuleHeader
         kicker="Financeiro"
-        title="Fluxo de caixa"
+        title="Caixas e turnos"
         subtitle="Caixas do PDV, conferência, documentos, conciliações, aprovações e turnos — tudo com dados reais da empresa."
         action={
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Período">

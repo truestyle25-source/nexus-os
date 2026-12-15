@@ -82,6 +82,11 @@ export default function Ponto() {
   /** Integração REAL do relógio, lida de GET /rh/relogio. */
   const [relogio, setRelogio] = useState<any>(null);
   const [sincronizando, setSincronizando] = useState(false);
+  // Auditoria P1-12: lançamento manual com horário + justificativa (fica na auditoria).
+  const [comHorario, setComHorario] = useState(false);
+  const [dataCorr, setDataCorr] = useState('');
+  const [horaCorr, setHoraCorr] = useState('');
+  const [justificativa, setJustificativa] = useState('');
 
   async function load() {
     try {
@@ -142,19 +147,29 @@ export default function Ponto() {
     void load();
   }, [router]);
 
+  // Mesmo funcionário vindo duas vezes não aparece duplicado; nomes iguais ganham um detalhe para diferenciar.
+  const funcsUnicos = [...new Map(funcs.map((f: any) => [f.id, f])).values()] as any[];
+  const contagemNomes = funcsUnicos.reduce((m: Map<string, number>, f: any) => m.set(f.nome, (m.get(f.nome) ?? 0) + 1), new Map<string, number>());
+  const nomesRepetidos = new Set([...contagemNomes].filter(([, n]) => n > 1).map(([nome]) => nome));
+
   async function bater() {
     setError(null); setNotice(null);
     try {
       // Só o funcionário e o TIPO vão. Data e horário saem do servidor: o
       // relógio do navegador pode estar errado, e a marcação é o fato do
       // instante em que aconteceu.
-      const r = await api.post('/ponto/manual', { funcionarioId: funcId, tipo });
+      const r = await api.post('/ponto/manual', comHorario
+        ? { funcionarioId: funcId, tipo, data: dataCorr || data, hora: horaCorr, justificativa: justificativa.trim() }
+        : { funcionarioId: funcId, tipo });
       const p = r.data;
       // A data exibida é a que o SERVIDOR gravou, não a do navegador: é a única
       // forma de a tela e o banco concordarem sobre o dia.
       setData(p.dataMarcacao || '');
       setFuso(p.fuso || '');
-      setNotice(`${TIPOS[tipo]} registrada em ${p.dataMarcacao}.`);
+      setNotice(comHorario
+        ? `${TIPOS[tipo]} lançada em ${String(p.dataMarcacao).split('-').reverse().join('/')} às ${horaCorr}, com justificativa registrada na auditoria.`
+        : `${TIPOS[tipo]} registrada em ${String(p.dataMarcacao).split('-').reverse().join('/')}.`);
+      if (comHorario) { setHoraCorr(''); setJustificativa(''); }
       await load();
     } catch (err: any) {
       // P10: o cliente da API lança ApiHttpError (sem `response`); a mensagem do
@@ -217,7 +232,7 @@ export default function Ponto() {
 
       <section className="admin-panel admin-wide">
         <div className="admin-inline">
-          <label>{traduzir('funcionario', "Funcionário")}<select value={funcId} onChange={(e) => setFuncId(e.target.value)}><option value="">Selecione</option>{funcs.map((f: any) => <option key={f.id} value={f.id}>{f.nome}{f.idExternoPonto ? ` — ID ${f.idExternoPonto}` : ''}</option>)}</select></label>
+          <label>{traduzir('funcionario', "Funcionário")}<select value={funcId} onChange={(e) => setFuncId(e.target.value)}><option value="">Selecione</option>{funcsUnicos.map((f: any) => <option key={f.id} value={f.id}>{f.nome}{nomesRepetidos.has(f.nome) ? ` (${[f.cargo, f.cpf ? `CPF final ${String(f.cpf).replace(/\D/g, '').slice(-2)}` : null].filter(Boolean).join(' · ') || `cadastro ${String(f.id).slice(-4)}`})` : ''}{f.idExternoPonto ? ` — ID ${f.idExternoPonto}` : ''}</option>)}</select></label>
           {/*
             Tipo da marcação. Antes não existia: a tela enviava só `entrada`, e
             intervalo/retorno/saída nunca eram gravados. Registrar a jornada
@@ -234,9 +249,21 @@ export default function Ponto() {
             o servidor carimba o instante real e devolve o dia que gravou, que é
             o que aparece aqui — no fuso da empresa, não no do navegador.
           */}
-          <label>{traduzir('data', "Data")}<input type="date" value={data} readOnly title={fuso ? `Fuso da empresa: ${fuso}` : undefined} /></label>
-          <button className="admin-primary" type="button" onClick={bater} disabled={!funcId}>Registrar {TIPOS[tipo].toLowerCase()}</button>
-          <button className="admin-secondary auth-secondary" type="button" onClick={sincronizar} disabled={sincronizando}>
+          {comHorario ? (
+            <>
+              <label>{traduzir('data', "Data")}<input type="date" value={dataCorr || data} max={data || undefined} onChange={(e) => setDataCorr(e.target.value)} /></label>
+              <label>Horário<input type="time" value={horaCorr} onChange={(e) => setHoraCorr(e.target.value)} /></label>
+              <label style={{ minWidth: 260 }}>Justificativa<input value={justificativa} onChange={(e) => setJustificativa(e.target.value)} maxLength={300} placeholder="Ex.: esqueceu de bater, relógio parado" /></label>
+            </>
+          ) : (
+            <label>{traduzir('data', "Data")}<input type="date" value={data} readOnly title={fuso ? `Fuso da empresa: ${fuso}` : undefined} /></label>
+          )}
+          <button className="admin-primary" type="button" onClick={bater} disabled={!funcId || (comHorario && (!horaCorr || justificativa.trim().length < 5))}>{comHorario ? `Lançar ${TIPOS[tipo].toLowerCase()}` : `Registrar ${TIPOS[tipo].toLowerCase()} agora`}</button>
+          <label style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', fontSize: 12 }}>
+            <input type="checkbox" checked={comHorario} onChange={(e) => setComHorario(e.target.checked)} style={{ width: 'auto' }} />
+            Lançar com horário (esqueceu de bater ou correção)
+          </label>
+          <button className="admin-secondary auth-secondary" type="button" onClick={sincronizar} disabled={sincronizando || !relogio?.configurado} title={relogio?.configurado ? undefined : 'Cadastre o relógio de ponto em Integrações para sincronizar'}>
             {sincronizando ? 'Sincronizando…' : 'Sincronizar ControlID'}
           </button>
           {/* Status real do equipamento, lido de GET /rh/relogio. Antes a tela

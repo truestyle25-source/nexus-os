@@ -41,7 +41,7 @@ export function AbaDados({ form, set, ed, edValores, painel, ficha, avisar, aoAt
   const anexos = ficha?.documentos.filter((d) => d.entidadeTipo === 'Compra') ?? [];
   const proximo: Record<string, string> = {
     RASCUNHO: ficha?.exigeAprovacao ? 'enviar para aprovação.' : 'aprovar o pedido e enviá-lo ao fornecedor.', SOLICITADA: 'aprovar/enviar ao fornecedor ou registrar a confirmação.',
-    AGUARDANDO_APROVACAO: 'aprovação por quem tem compras.administrar.', APROVADA: 'enviar o pedido ao fornecedor (aba Fornecedor).', ENVIADA: 'registrar a confirmação do fornecedor.',
+    AGUARDANDO_APROVACAO: 'aprovação de um gerente com permissão para administrar Compras.', APROVADA: 'enviar o pedido ao fornecedor (aba Fornecedor).', ENVIADA: 'registrar a confirmação do fornecedor.',
     PEDIDO: 'conferir a mercadoria e confirmar o recebimento (aba Recebimento).', PARCIAL: 'receber o saldo pendente ou concluir o pedido.', RECEBIDA: 'concluir o pedido.',
   };
   return (
@@ -83,7 +83,7 @@ export function AbaDados({ form, set, ed, edValores, painel, ficha, avisar, aoAt
           {anexos.length > 0 && <div className={s.espaco3}>{anexos.map((d) => <div key={d.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{d.nome}</span><Botao pequeno onClick={() => baixar(d.id)}>Baixar</Botao></div>)}</div>}
         </Secao>
         <Secao titulo="Aprovação">
-          {c?.aprovadoEm ? <Aviso tom="ok">Aprovado por {c.aprovadoPor ?? '—'} em {fmtData(c.aprovadoEm)}.</Aviso> : <Aviso>{ficha?.exigeAprovacao ? 'A empresa exige aprovação antes do envio (compras.administrar).' : 'A empresa não exige aprovação: o pedido pode ser aprovado por quem o edita.'}</Aviso>}
+          {c?.aprovadoEm ? <Aviso tom="ok">Aprovado por {c.aprovadoPor ?? '—'} em {fmtData(c.aprovadoEm)}.</Aviso> : <Aviso>{ficha?.exigeAprovacao ? 'A empresa exige aprovação de um gerente antes do envio.' : 'A empresa não exige aprovação: o pedido pode ser aprovado por quem o edita.'}</Aviso>}
         </Secao>
         <Secao titulo="Informações adicionais">
           <Aviso>{c ? `Próximo passo: ${proximo[c.status] ?? (c.status === 'CANCELADA' ? `pedido cancelado${c.motivoCancelamento ? ` (${c.motivoCancelamento})` : ''}.` : 'nenhum — pedido encerrado.')}` : 'Preencha os dados, adicione os produtos e salve.'}</Aviso>
@@ -99,7 +99,8 @@ export function AbaProdutos({ form, set, edValores, painel, ficha, avisar }: Pro
   const [buscando, setBuscando] = useState(false);
   const [termo, setTermo] = useState('');
   const [categoria, setCategoria] = useState('');
-  const [candidatos, setCandidatos] = useState<any[]>([]);
+  // null = ainda carregando (antes a janela abria dizendo "Nenhum produto encontrado" até a busca voltar).
+  const [candidatos, setCandidatos] = useState<any[] | null>(null);
   const [categorias, setCategorias] = useState<Array<{ id: string; nome: string }>>([]);
   const [filtro, setFiltro] = useState('');
   const tot = useTotais(form);
@@ -109,8 +110,12 @@ export function AbaProdutos({ form, set, edValores, painel, ficha, avisar }: Pro
       try {
         const r = await api.get<{ produtos: any[] }>('/produtos', { params: { search: termo || undefined, categoriaId: categoria || undefined, status: 'ATIVO', take: 30, sortBy: 'nome', sortOrder: 'asc' } });
         setCandidatos(r.data.produtos);
-        if (!categorias.length) setCategorias([...new Map(r.data.produtos.filter((p) => p.categoria).map((p) => [p.categoria.id, p.categoria])).values()]);
-      } catch (e) { avisar(mensagemDeErro(e), true); }
+        if (!categorias.length) {
+          // Todas as categorias do cadastro, não só as dos 30 primeiros produtos.
+          const cats = await api.get<any>('/categorias').then((x) => (Array.isArray(x.data) ? x.data : x.data?.categorias ?? [])).catch(() => []);
+          setCategorias(cats.length ? cats : [...new Map(r.data.produtos.filter((p) => p.categoria).map((p) => [p.categoria.id, p.categoria])).values()]);
+        }
+      } catch (e) { setCandidatos([]); avisar(mensagemDeErro(e), true); }
     }, 250);
     return () => clearTimeout(h);
   }, [buscando, termo, categoria, avisar, categorias.length]);
@@ -127,11 +132,11 @@ export function AbaProdutos({ form, set, edValores, painel, ficha, avisar }: Pro
     <>
       <Secao titulo="Produtos da compra" descricao="Produtos do cadastro central (nenhum catálogo paralelo). A quantidade é na unidade de compra; a entrada no estoque é convertida para a unidade do produto."
         acoes={<>
-          <input className={s.entrada} style={{ width: 220 }} placeholder="Pesquisar produto…" value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Filtrar itens" />
-          {edValores && <Botao primario onClick={() => { setTermo(''); setBuscando(true); }}>+ Adicionar produto</Botao>}
+          {form.itens.length > 0 && <input className={s.entrada} style={{ width: 220 }} placeholder="Filtrar itens do pedido…" value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Filtrar itens do pedido" />}
+          {edValores && <Botao primario onClick={() => { setTermo(''); setCandidatos(null); setBuscando(true); }}>+ Adicionar produto</Botao>}
         </>}>
         {!edValores && ficha && <div className={s.espacoAbaixo}><Aviso>Itens e valores ficam travados depois da aprovação ({ROTULO_STATUS[ficha.compra.status]}).</Aviso></div>}
-        <Tabela linhas={visiveis} chave={(i) => i.produtoId} vazio={edValores ? 'Nenhum produto. Use “+ Adicionar produto”.' : 'Nenhum produto.'}
+        <Tabela linhas={visiveis} chave={(i) => i.produtoId} vazio={filtro && form.itens.length ? 'Nenhum item do pedido com esse nome.' : edValores ? 'O pedido ainda não tem produtos. Clique em “+ Adicionar produto” para escolher no cadastro.' : 'Nenhum produto no pedido.'}
           colunas={[
             { chave: 'c', titulo: 'Código', render: (i) => <span className={s.nowrap}>{t(i.codigo)}</span> },
             { chave: 'p', titulo: 'Produto', render: (i) => <div style={{ minWidth: 180 }}><div>{i.nome}</div>{i.custoAtual != null && <div className={s.ajuda}>Custo atual {brl(i.custoAtual, 4)}{i.ultimoPreco != null ? ` · último do fornecedor ${brl(i.ultimoPreco, 4)}` : ''}</div>}</div> },
@@ -158,7 +163,7 @@ export function AbaProdutos({ form, set, edValores, painel, ficha, avisar }: Pro
             <CampoSelecao l={4} rotulo="Categoria" valor={categoria} onChange={setCategoria} vazio="Todas" opcoes={categorias.map((c) => ({ valor: c.id, texto: c.nome }))} />
           </Grade>
           <div className={s.espaco4}>
-            <Tabela linhas={candidatos} chave={(p: any) => p.id} vazio="Nenhum produto encontrado."
+            <Tabela linhas={candidatos ?? []} carregando={candidatos === null} chave={(p: any) => p.id} vazio={termo || categoria ? 'Nenhum produto ativo com essa busca.' : 'Nenhum produto ativo no cadastro.'}
               colunas={[
                 { chave: 'p', titulo: 'Produto', render: (p: any) => <div><div>{p.nome}</div><div className={s.ajuda}>{[p.sku, p.categoria?.nome, p.unidade].filter(Boolean).join(' · ')}</div></div> },
                 { chave: 'a', titulo: '', render: (p: any) => (form.itens.some((i) => i.produtoId === p.id) ? <Selo tom="ok">No pedido</Selo> : <Botao pequeno onClick={() => adicionar(p)}>Adicionar</Botao>) },
