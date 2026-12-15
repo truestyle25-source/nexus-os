@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="theme-color" content="#0b0b12" />
 <title>NEXUS OS | O sistema que roda a sua loja inteira</title>
-<meta name="description" content="NEXUS OS: PDV que vende sem internet, estoque, compras com XML, financeiro, notas fiscais, RH, clube de fidelidade, loja online e IA. Para mercados, lojas de roupa e restaurantes." />
+<meta name="description" content="NEXUS OS: PDV que vende sem internet, estoque, compras com XML, financeiro, RH com ponto e mapa comportamental, clube de fidelidade, loja online e IA. Para mercados, lojas de roupa e restaurantes." />
 <meta property="og:title" content="NEXUS OS | O sistema que roda a sua loja inteira" />
-<meta property="og:description" content="Caixa, estoque, financeiro, notas fiscais, equipe, clube de fidelidade e IA em um só sistema. Teste grátis." />
+<meta property="og:description" content="Caixa, estoque, financeiro, equipe, clube de fidelidade e IA em um só sistema. Teste grátis de 7 dias." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://www.nexusos.app.br/" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237C3AED'/%3E%3Cpath d='M18 5 8 18h7l-1 9 10-13h-7z' fill='white'/%3E%3C/svg%3E" />
@@ -311,6 +311,39 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
 .copy{display:flex;justify-content:space-between;gap:20px;margin-top:40px;padding-top:22px;border-top:1px solid var(--border);font-size:12.5px;color:var(--ink-3)}
 
 /* revelar ao rolar */
+/* em ação */
+.vids{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:40px}
+.vid{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px;display:flex;flex-direction:column;transition:border-color .2s}
+.vid:hover{border-color:var(--border-2)}
+.vid video{display:block;width:100%;aspect-ratio:9/16;border-radius:14px;background:#0a0a12;object-fit:cover}
+.vid-info{display:flex;gap:12px;padding:14px 6px 6px}
+.vid-info .n{flex:none;width:30px;height:30px;border-radius:9px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px}
+.vid-info b{display:block;font-size:16px;margin-bottom:4px}.vid-info small{display:block;color:var(--ink-3);font-size:13.5px;line-height:1.45}
+.vid-info em{display:inline-block;margin-top:8px;font-style:normal;font-size:11.5px;font-weight:700;color:var(--accent-3);background:rgba(124,58,237,.14);padding:3px 9px;border-radius:999px}
+@keyframes grow{from{width:0}}
+.tag.r{background:rgba(248,113,113,.16);color:#fca5a5}
+/* RH */
+.rh-grid{display:grid;grid-template-columns:1fr 1.1fr;gap:20px;margin-top:34px}
+.rh-h{margin:0 0 14px;font-size:19px;display:flex;align-items:center;gap:10px}.rh-h .tag{font-size:11px;padding:3px 9px;letter-spacing:.04em}
+.radar-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.radar-kpis div{background:var(--surface-3);border:1px solid var(--border);border-radius:14px;padding:12px}
+.radar-kpis small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3)}.radar-kpis b{font-size:22px;display:block;margin:2px 0}.radar-kpis em{font-style:normal;font-size:12px;color:var(--ink-3)}
+.disc{margin-top:16px}.disc div{display:grid;grid-template-columns:130px 1fr 42px;gap:10px;align-items:center;font-size:13px;margin:8px 0;color:var(--ink-2)}
+.disc i{height:10px;border-radius:99px;background:linear-gradient(90deg,#7C3AED,#c4b5fd);width:var(--w)}
+.radar-note{font-size:13px;color:var(--ink-3);margin:12px 0 0}
+.rh-plan{margin-top:20px;color:var(--ink-2);font-size:14.5px}
+/* como começar */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:36px}
+.step{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:24px}
+.step .num{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:rgba(124,58,237,.2);color:var(--accent-3);font-weight:850;font-size:18px;margin-bottom:14px}
+.step h4{margin:0 0 6px;font-size:17px}.step p{margin:0;color:var(--ink-3);font-size:14px}
+/* em desenvolvimento */
+em.dev{font-style:normal;font-weight:700;color:var(--amber)}
+.plan.dev{background:rgba(251,191,36,.14);color:#fde68a}
+.plan-card li.soon{opacity:.65}
+@media (max-width:1060px){.rh-grid{grid-template-columns:1fr}.vids{grid-template-columns:repeat(3,minmax(240px,1fr));overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}.vid{scroll-snap-align:start}.steps{grid-template-columns:1fr}}
+@media (max-width:620px){.vids{grid-template-columns:repeat(3,82%)}.radar-kpis{grid-template-columns:1fr 1fr}.disc div{grid-template-columns:96px 1fr 36px}}
+
 .rv{opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .7s ease}
 .rv.in{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}.btn:hover,.mod:hover{transform:none}html{scroll-behavior:auto}}
@@ -409,7 +442,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5z"/></symbol>
     <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></symbol>
-    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.7-4 3-9 3s-9-1.3-9-3M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6"/></symbol><symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.7-4 3-9 3s-9-1.3-9-3M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/></symbol>
   </defs>
 </svg>
 
@@ -420,12 +453,13 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <span>NEXUS OS<small>CENTRAL DE COMANDO</small></span>
     </a>
     <nav class="nav-links" aria-label="Seções">
+      <a href="#em-acao">Em ação</a>
       <a href="#ramos">Para o seu negócio</a>
       <a href="#recursos">Recursos</a>
+      <a href="#rh">RH</a>
       <a href="#club">Clube e IA</a>
       <a href="#planos">Planos</a>
       <a href="#duvidas">Dúvidas</a>
-      <a href="#contato">Contato</a>
     </nav>
     <div class="nav-actions">
       <a class="btn btn-ghost" data-app href="https://app.nexusos.app.br/login">Entrar</a>
@@ -434,8 +468,10 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     </div>
   </div>
   <div class="mobile-menu" id="mobileMenu">
+    <a href="#em-acao">Veja em ação</a>
     <a href="#ramos">Para o seu negócio</a>
     <a href="#recursos">Recursos</a>
+    <a href="#rh">RH e Radar</a>
     <a href="#club">Clube e IA</a>
     <a href="#planos">Planos</a>
     <a href="#duvidas">Dúvidas</a>
@@ -451,12 +487,12 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
   <div class="glow a"></div><div class="glow b"></div>
   <div class="container hero-grid">
     <div class="rv">
-      <span class="pill"><b>NOVO</b> PDV que continua vendendo sem internet</span>
+      <span class="pill"><b>NOVO</b> PDV sem internet + RH com mapa comportamental</span>
       <h1>O sistema que roda a sua loja <span class="grad">inteira.</span></h1>
-      <p class="lead">Caixa, estoque, compras, financeiro, notas fiscais, equipe, clube de fidelidade e IA conversando entre si. Feito para mercados, lojas de roupa e restaurantes, do primeiro caixa à rede com várias lojas.</p>
+      <p class="lead">Caixa, estoque, compras, financeiro, RH com ponto e mapa comportamental, clube de fidelidade e IA conversando entre si. Feito para mercados, lojas de roupa e restaurantes, do primeiro caixa à rede com várias lojas.</p>
       <div class="hero-ctas">
         <a class="btn btn-primary btn-lg" data-app href="https://app.nexusos.app.br/login">Criar minha empresa grátis <svg class="i"><use href="#i-arrow"/></svg></a>
-        <a class="btn btn-ghost btn-lg" href="#contato"><svg class="i"><use href="#i-chat"/></svg>Agendar demonstração</a>
+        <a class="btn btn-ghost btn-lg" href="#em-acao"><svg class="i"><use href="#i-play"/></svg>Ver em ação</a>
       </div>
       <div class="hero-checks">
         <span><svg class="i"><use href="#i-check"/></svg>7 dias grátis</span>
@@ -479,7 +515,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
             <a><svg class="i"><use href="#i-layers"/></svg>Estoque</a>
             <h6>GESTÃO</h6>
             <a><svg class="i"><use href="#i-dollar"/></svg>Financeiro</a>
-            <a><svg class="i"><use href="#i-receipt"/></svg>Fiscal Brasil</a>
+            <a><svg class="i"><use href="#i-clock"/></svg>RH e ponto</a>
             <a><svg class="i"><use href="#i-spark"/></svg>IA NEXUS</a>
           </div>
           <div class="mock-main">
@@ -496,7 +532,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
                 <div class="li">Estoque baixo <span class="tag a">6 itens</span></div>
                 <div class="li">Contas hoje <span class="tag v">3</span></div>
                 <div class="li">Caixa 02 <span class="tag g">aberto</span></div>
-                <div class="li">NFC-e <span class="tag g">em dia</span></div>
+                <div class="li">Equipe presente <span class="tag g">14/15</span></div>
               </div>
             </div>
           </div>
@@ -513,10 +549,35 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
   <div class="container strip-grid">
     <div class="stat"><b>30+</b><span>telas em um só sistema</span></div>
     <div class="stat"><b>3 ramos</b><span>mercado, moda e alimentação</span></div>
-    <div class="stat"><b>2 etapas</b><span>login com código para gerentes</span></div>
+    <div class="stat"><b>7 dias</b><span>de teste grátis, sem cartão</span></div>
     <div class="stat"><b>100% online</b><span>computador, tablet e celular</span></div>
   </div>
 </div>
+
+<!-- EM AÇÃO -->
+<section class="sec" id="em-acao">
+  <div class="container">
+    <div class="head-center rv">
+      <span class="eyebrow">NEXUS em ação</span>
+      <h2>Veja o NEXUS trabalhando pela sua loja.</h2>
+      <p class="sub">Três vídeos curtos, com narração. Aperte o play e veja o que acontece no caixa, na equipe e no dia a dia de cada ramo.</p>
+    </div>
+    <div class="vids">
+      <article class="vid rv">
+        <video controls playsinline preload="none" poster="/videos/nexus-em-acao-1.jpg" aria-label="Vídeo: O caixa que não para"><source src="/videos/nexus-em-acao-1.mp4" type="video/mp4">Seu navegador não toca vídeos.</video>
+        <div class="vid-info"><span class="n">1</span><div><b>O caixa que não para</b><small>Vende sem internet, envia tudo quando ela volta, aceita PIX, dinheiro ou misto e mostra o dia da loja.</small><em>0:52 · com narração</em></div></div>
+      </article>
+      <article class="vid rv">
+        <video controls playsinline preload="none" poster="/videos/nexus-em-acao-2.jpg" aria-label="Vídeo: Equipe sob controle"><source src="/videos/nexus-em-acao-2.mp4" type="video/mp4">Seu navegador não toca vídeos.</video>
+        <div class="vid-info"><span class="n">2</span><div><b>Equipe sob controle</b><small>Ponto, banco de horas, escala, folha calculada, metas e o Radar com o perfil da equipe.</small><em>0:55 · com narração</em></div></div>
+      </article>
+      <article class="vid rv">
+        <video controls playsinline preload="none" poster="/videos/nexus-em-acao-3.jpg" aria-label="Vídeo: Do jeito do seu ramo"><source src="/videos/nexus-em-acao-3.mp4" type="video/mp4">Seu navegador não toca vídeos.</video>
+        <div class="vid-info"><span class="n">3</span><div><b>Do jeito do seu ramo</b><small>Mercado, moda e restaurante com o que cada um precisa, o NEXUS CLUB e a IA que responde por voz.</small><em>0:55 · com narração</em></div></div>
+      </article>
+    </div>
+  </div>
+</section>
 
 <!-- RAMOS -->
 <section class="sec" id="ramos">
@@ -576,13 +637,13 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
         <div class="feat"><svg class="i"><use href="#i-store"/></svg><div><b>Mesas e comandas</b><span>Abre a mesa, lança os pedidos, divide e fecha a conta.</span></div></div>
         <div class="feat"><svg class="i"><use href="#i-chef"/></svg><div><b>Tela da cozinha</b><span>Pedido aparece na cozinha na hora, na ordem certa.</span></div></div>
         <div class="feat"><svg class="i"><use href="#i-pin"/></svg><div><b>Delivery com taxa por bairro ou por km</b><span>Loja online do clube com entrega e taxa calculada pela rua.</span></div></div>
-        <div class="feat"><svg class="i"><use href="#i-receipt"/></svg><div><b>Nota fiscal certa</b><span>Taxa de entrega no frete e gorjeta separada na NFC-e.</span></div></div>
+        <div class="feat"><svg class="i"><use href="#i-receipt"/></svg><div><b>Gorjeta e taxa de entrega separadas</b><span>Cada valor no seu lugar, na conta e no fechamento do caixa.</span></div></div>
       </div>
       <div class="ramo-visual">
         <div class="ticket"><div>Mesa 07 · 4 pessoas<small>3 pedidos · conta dividida em 4</small></div><span class="val">R$ 236,00</span></div>
         <div class="ticket hl"><div>Cozinha · Pedido #128<small>2× Burger da casa · sem cebola</small></div><span class="tag a">Preparando</span></div>
         <div class="ticket"><div>Delivery · Jardim Europa<small>3,2 km pela rua</small></div><span class="val">R$ 8,00</span></div>
-        <div class="ticket"><div>Gorjeta 10%<small>Item separado na nota</small></div><span class="tag g">NFC-e ok</span></div>
+        <div class="ticket"><div>Gorjeta 10%<small>Separada na conta</small></div><span class="tag g">Fechado</span></div>
       </div>
     </div>
 
@@ -616,7 +677,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <div class="item"><div>Arroz tipo 1 5kg<small>7891234500098</small></div><span class="q">1×</span><b>R$ 27,90</b></div>
       <div class="item"><div>Água mineral 500ml · caixa<small>Código da caixa · 12 un</small></div><span class="q">1×</span><b>R$ 18,00</b></div>
       <div class="total"><div><small style="color:var(--ink-3)">Total</small><br><b>R$ 65,70</b></div><span class="tag g">★ Preço de clube aplicado</span></div>
-      <div class="pays"><span class="on">PIX</span><span>Cartão</span><span>Dinheiro</span><span>Misto</span></div>
+      <div class="pays"><span class="on">PIX</span><span>Dinheiro</span><span>Misto</span></div>
     </div>
     <div class="rv">
       <span class="eyebrow">PDV</span>
@@ -624,8 +685,8 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <p class="sub">O PDV guarda as vendas no próprio aparelho e manda tudo para o sistema quando a conexão volta. Nenhuma venda se perde e a fila não espera.</p>
       <ul class="checks">
         <li><svg class="i"><use href="#i-check"/></svg><span><b>Vende sem internet</b> e sincroniza sozinho depois.</span></li>
-        <li><svg class="i"><use href="#i-check"/></svg><span><b>PIX, cartão, dinheiro e pagamento misto</b>, com troco calculado. Cartão integrado pela maquininha Mercado Pago Point.</span></li>
-        <li><svg class="i"><use href="#i-check"/></svg><span><b>NFC-e e NF-e</b> emitidas na hora da venda, pela Focus NFe, com o certificado A1 da sua empresa.</span></li>
+        <li><svg class="i"><use href="#i-check"/></svg><span><b>PIX, dinheiro e pagamento misto</b>, com troco calculado. Cartão integrado à maquininha (TEF) <em class="dev">em desenvolvimento</em>.</span></li>
+        <li><svg class="i"><use href="#i-check"/></svg><span><b>NFC-e e NF-e</b> direto da venda <em class="dev">em desenvolvimento</em>.</span></li>
         <li><svg class="i"><use href="#i-check"/></svg><span><b>Abertura, sangria e fechamento</b> de caixa com conferência.</span></li>
         <li><svg class="i"><use href="#i-check"/></svg><span><b>Impressora térmica, leitor de código de barras e etiqueta da balança</b> ligados ao caixa.</span></li>
       </ul>
@@ -639,24 +700,24 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     <div class="rv">
       <span class="eyebrow">Tudo em um lugar</span>
       <h2>Chega de um sistema para cada coisa.</h2>
-      <p class="sub">Uma venda no caixa baixa o estoque, entra no financeiro, gera a nota, aplica o preço do clube e aparece no seu painel. Sem digitar duas vezes.</p>
+      <p class="sub">Uma venda no caixa baixa o estoque, entra no financeiro, aplica o preço do clube e aparece no seu painel. Sem digitar duas vezes.</p>
     </div>
     <div class="mods">
-      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-cart"/></svg></div><h4>PDV</h4><p>Caixa rápido, offline, com PIX, cartão (Mercado Pago Point) e caixa fechada.</p><span class="plan">Todos os planos</span></div>
+      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-cart"/></svg></div><h4>PDV</h4><p>Caixa rápido, offline, com PIX, dinheiro, pagamento misto e caixa fechada.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-trend"/></svg></div><h4>Vendas</h4><p>Histórico, devoluções, trocas e desempenho por vendedor.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-box"/></svg></div><h4>Produtos</h4><p>Cadastro com grade, kits, preços por loja e fotos.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-layers"/></svg></div><h4>Estoque</h4><p>Saldo por loja, mínimo, inventário por grupo e alertas.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-bag"/></svg></div><h4>Compras e fornecedores</h4><p>Pedido de compra e entrada pelo XML da nota.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-users"/></svg></div><h4>Clientes</h4><p>Cadastro completo e histórico de compras de cada cliente.</p><span class="plan">Todos os planos</span></div>
-      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-dollar"/></svg></div><h4>Financeiro</h4><p>Contas a pagar e receber, conciliação e boletos pelo Asaas.</p><span class="plan">Todos os planos</span></div>
+      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-dollar"/></svg></div><h4>Financeiro</h4><p>Contas a pagar e receber, conciliação e alertas de vencimento.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-flow"/></svg></div><h4>Fluxo de caixa e DRE</h4><p>Quanto entra, quanto sai e quanto sobra de verdade.</p><span class="plan">Todos os planos</span></div>
-      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-receipt"/></svg></div><h4>Fiscal Brasil</h4><p>NFC-e e NF-e pela Focus NFe, regras por produto e XML guardado.</p><span class="plan">Todos os planos</span></div>
+      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-receipt"/></svg></div><h4>Fiscal Brasil</h4><p>Regras fiscais por produto. Emissão de NFC-e e NF-e em desenvolvimento.</p><span class="plan dev">Em desenvolvimento</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-file"/></svg></div><h4>Relatórios</h4><p>Vendas, margem, curva ABC e muito mais, com impressão.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-upload"/></svg></div><h4>Importação</h4><p>Traga produtos e clientes de planilha ou de outro sistema.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-bell"/></svg></div><h4>Alertas</h4><p>Estoque baixo, contas vencendo e caixas abertos.</p><span class="plan">Todos os planos</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-target"/></svg></div><h4>Metas e indicadores</h4><p>Metas por loja e vendedor, acompanhadas no dia a dia.</p><span class="plan c">Completo e Rede</span></div>
-      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-clock"/></svg></div><h4>RH e ponto</h4><p>Funcionários, ponto eletrônico, férias e folha.</p><span class="plan c">Completo e Rede</span></div>
-      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-radar"/></svg></div><h4>Radar organizacional</h4><p>Feedback do gestor e clima da equipe.</p><span class="plan c">Completo e Rede</span></div>
+      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-clock"/></svg></div><h4>RH e ponto</h4><p>Ponto, escala, banco de horas, férias e folha calculada.</p><span class="plan c">Completo e Rede</span></div>
+      <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-radar"/></svg></div><h4>Radar organizacional</h4><p>Mapa comportamental DISC, clima e risco de saída da equipe.</p><span class="plan c">Completo e Rede</span></div>
       <div class="mod rv"><div class="ic"><svg class="i"><use href="#i-plug"/></svg></div><h4>Central de Integrações</h4><p>Lojas online, WhatsApp, frete e pagamentos.</p><span class="plan c">Completo e Rede</span></div>
     </div>
   </div>
@@ -690,6 +751,44 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
   </div>
 </section>
 
+<!-- RH E RADAR -->
+<section class="sec" id="rh" style="padding-top:40px">
+  <div class="container">
+    <div class="rv">
+      <span class="eyebrow">RH completo · Radar Organizacional</span>
+      <h2>Você conhece o seu estoque.<br>E conhece a sua equipe?</h2>
+      <p class="sub">O NEXUS cuida de quem faz a loja funcionar: ponto, escala, folha e desempenho. E vai além, com um mapa comportamental que mostra o perfil de cada pessoa e a saúde da equipe antes de o problema virar pedido de demissão.</p>
+    </div>
+    <div class="rh-grid">
+      <div class="panel rv">
+        <h3 class="rh-h">Gestão de pessoas</h3>
+        <div class="mini-list">
+          <div class="mini"><svg class="i"><use href="#i-clock"/></svg>Ponto pelo celular ou pelo relógio de ponto, com espelho e justificativa.</div>
+          <div class="mini"><svg class="i"><use href="#i-layers"/></svg>Escala da semana, banco de horas e férias.</div>
+          <div class="mini"><svg class="i"><use href="#i-dollar"/></svg>Folha calculada: bruto, INSS, IRRF, FGTS e líquido.</div>
+          <div class="mini"><svg class="i"><use href="#i-file"/></svg>Avaliações, advertências e desligamento com as verbas calculadas.</div>
+        </div>
+      </div>
+      <div class="panel rv radar-card">
+        <h3 class="rh-h">Radar Organizacional <span class="tag v">ilustrativo</span></h3>
+        <div class="radar-kpis">
+          <div><small>Saúde da equipe</small><b>82</b><em>clima bom</em></div>
+          <div><small>Absenteísmo</small><b>2,8%</b><em>no mês</em></div>
+          <div><small>Atenção</small><b>2 pessoas</b><em>risco de saída</em></div>
+        </div>
+        <div class="disc">
+          <div><span>D · Dominância</span><i style="--w:24%"></i><b>24%</b></div>
+          <div><span>I · Influência</span><i style="--w:34%"></i><b>34%</b></div>
+          <div><span>S · Estabilidade</span><i style="--w:27%"></i><b>27%</b></div>
+          <div><span>C · Conformidade</span><i style="--w:15%"></i><b>15%</b></div>
+        </div>
+        <p class="radar-note">Perfil DISC de cada pessoa e da equipe, clima, absenteísmo e alertas de quem precisa de conversa.</p>
+      </div>
+    </div>
+    <p class="rh-plan rv">RH com ponto e Radar estão nos planos <b>Completo</b> e <b>Rede</b>, com 7 dias grátis para testar com a sua equipe.</p>
+  </div>
+</section>
+
 <!-- INTEGRAÇÕES -->
 <section class="sec" style="padding-top:40px">
   <div class="container head-center rv">
@@ -704,7 +803,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <span><i style="background:#00b1ea"></i>Mercado Pago</span>
       <span><i style="background:#32bcad"></i>PIX</span>
       <span><i style="background:#1f6feb"></i>Asaas</span>
-      <span><i style="background:#f97316"></i>Focus NFe</span>
+      <span class="soon"><i style="background:#f97316"></i>Focus NFe · em desenvolvimento</span>
       <span><i style="background:#7C3AED"></i>Melhor Envio</span>
             <span><i style="background:#ea4335"></i>Google Maps</span>
       <span><i style="background:#a78bfa"></i>Impressora térmica</span>
@@ -726,8 +825,23 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
       <div class="tr rv"><div class="ic"><svg class="i"><use href="#i-lock"/></svg></div><div><h4>Perfis e permissões</h4><p>Cada pessoa vê e faz só o que é da função dela.</p></div></div>
       <div class="tr rv"><div class="ic"><svg class="i"><use href="#i-db"/></svg></div><div><h4>Backup todo dia</h4><p>Seus dados guardados com cópia diária e auditoria.</p></div></div>
       <div class="tr rv"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><div><h4>No bolso do dono</h4><p>Painel completo no celular, sem instalar app.</p></div></div>
-      <div class="tr rv"><div class="ic"><svg class="i"><use href="#i-globe"/></svg></div><div><h4>Feito para o Brasil</h4><p>Português, real, fuso de cada loja e as regras fiscais daqui.</p></div></div>
+      <div class="tr rv"><div class="ic"><svg class="i"><use href="#i-globe"/></svg></div><div><h4>Feito para o Brasil</h4><p>Em português, em reais, no horário de Brasília e com PIX.</p></div></div>
       <div class="tr rv"><div class="ic"><svg class="i"><use href="#i-building"/></svg></div><div><h4>Uma loja ou cem</h4><p>Comece com uma e adicione filiais quando crescer.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- COMO COMEÇAR -->
+<section class="sec" id="comecar" style="padding-top:30px">
+  <div class="container">
+    <div class="head-center rv">
+      <span class="eyebrow">Como começar</span>
+      <h2>Do cadastro à primeira venda,<br>sem projeto de implantação.</h2>
+    </div>
+    <div class="steps">
+      <div class="step rv"><span class="num">1</span><h4>Crie a empresa</h4><p>Escolha o ramo (mercado, moda ou alimentação) e o sistema já vem configurado. Poucos minutos e sem cartão.</p></div>
+      <div class="step rv"><span class="num">2</span><h4>Traga seus dados</h4><p>Importe produtos e clientes de planilha, ou dê entrada nas compras pelo XML do fornecedor.</p></div>
+      <div class="step rv"><span class="num">3</span><h4>Abra o caixa e venda</h4><p>Convide a equipe com as permissões certas e faça a primeira venda, mesmo se a internet cair.</p></div>
     </div>
   </div>
 </section>
@@ -752,7 +866,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
         <div class="price-note" data-note></div>
         <ul>
           <li><svg class="i"><use href="#i-check"/></svg>PDV que vende sem internet</li>
-          <li><svg class="i"><use href="#i-check"/></svg>NFC-e e NF-e</li>
+          <li class="soon"><svg class="i"><use href="#i-clock"/></svg>NFC-e e NF-e · em desenvolvimento</li>
           <li><svg class="i"><use href="#i-check"/></svg>Estoque e compras com XML</li>
           <li><svg class="i"><use href="#i-check"/></svg>Financeiro, fluxo de caixa e DRE</li>
           <li><svg class="i"><use href="#i-check"/></svg>1 loja incluída · 5 usuários</li>
@@ -769,7 +883,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
           <li><svg class="i"><use href="#i-check"/></svg>Tudo do Essencial</li>
           <li><svg class="i"><use href="#i-check"/></svg>NEXUS CLUB com loja e entrega</li>
           <li><svg class="i"><use href="#i-check"/></svg>IA NEXUS</li>
-          <li><svg class="i"><use href="#i-check"/></svg>Metas, RH e ponto</li>
+          <li><svg class="i"><use href="#i-check"/></svg>Metas, RH, ponto e Radar DISC</li>
           <li><svg class="i"><use href="#i-check"/></svg>Nuvemshop, Shopify e WooCommerce</li>
           <li><svg class="i"><use href="#i-check"/></svg>1 loja incluída · 15 usuários</li>
         </ul>
@@ -851,7 +965,7 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     <div class="rv">
       <details open><summary>Preciso instalar alguma coisa?</summary><p>Não. O NEXUS OS abre no navegador do computador, do tablet ou do celular. No caixa, você liga o leitor, a impressora e a balança que já usa.</p></details>
       <details><summary>E se a internet cair no meio do expediente?</summary><p>O PDV continua vendendo. As vendas ficam guardadas no aparelho e são enviadas sozinhas quando a conexão volta.</p></details>
-      <details><summary>Emite nota fiscal?</summary><p>Sim, NFC-e e NF-e, emitidas pela Focus NFe. Você precisa do certificado digital A1 da empresa e de uma conta na Focus NFe, e liga a emissão na Central de Integrações.</p></details>
+      <details><summary>Emite nota fiscal e recebe cartão na maquininha?</summary><p>Ainda não. A emissão de NFC-e e NF-e e o cartão integrado à maquininha (TEF) estão em desenvolvimento e vão entrar nos planos quando forem liberados. Hoje o caixa vende com PIX, dinheiro e pagamento misto. Se a nota fiscal pelo sistema é indispensável para você agora, leve isso em conta antes de assinar.</p></details>
       <details><summary>Serve para mais de uma loja?</summary><p>Sim. Todo plano inclui 1 loja e você soma as lojas a mais. No Rede não há limite de lojas e o preço por loja cai conforme a rede cresce. Depósito não é cobrado como loja.</p></details>
       <details><summary>Consigo trazer meus produtos de outro sistema?</summary><p>Sim. A tela de Importação lê planilhas de produtos e clientes, e as notas de compra entram pelo XML do fornecedor.</p></details>
       <details><summary>Tem fidelidade ou multa para cancelar?</summary><p>No mensal, não: você cancela quando quiser, sem multa, e usa até o fim do mês pago. O anual é um compromisso de 12 meses (paga 10, usa 12): você pode pedir a não renovação sem multa, mas não há reembolso do período restante por desistência ou não uso, e o acesso segue até o fim dos 12 meses. Depois que o acesso termina, seus dados ficam 30 dias para consulta e exportação. Veja a <a href="/cancelamento" style="color:var(--accent-2)">Política de Cancelamento</a>.</p></details>
@@ -949,6 +1063,10 @@ footer{border-top:1px solid var(--border);padding:56px 0 30px;margin-top:100px;b
     var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }); }, { threshold: .12 });
     document.querySelectorAll('.rv').forEach(function (el) { io.observe(el); });
   } else { document.querySelectorAll('.rv').forEach(function (el) { el.classList.add('in'); }); }
+  // NEXUS em ação: só um vídeo tocando por vez
+  var vids = document.querySelectorAll('.vid video');
+  vids.forEach(function (v) { v.addEventListener('play', function () { vids.forEach(function (o) { if (o !== v) o.pause(); }); }); });
+
 </script>
 </body>
 </html>
