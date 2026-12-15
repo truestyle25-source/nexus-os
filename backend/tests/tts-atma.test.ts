@@ -5,10 +5,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { textoParaFala, VOZ_NEXUS } from '../src/modules/tts/tts.service.js';
 
-test('Voz do NEXUS: Antonio, um pouco mais lenta e mais grave (escolha do responsável)', () => {
-  assert.equal(VOZ_NEXUS.voz, process.env.NEXUS_TTS_VOZ || 'pt-BR-AntonioNeural');
-  assert.equal(VOZ_NEXUS.velocidade, process.env.NEXUS_TTS_VELOCIDADE || '-4%');
-  assert.equal(VOZ_NEXUS.tom, process.env.NEXUS_TTS_TOM || '-3Hz');
+test('Voz do NEXUS: Andrew multilíngue falando português, ritmo natural (escolha do responsável)', () => {
+  assert.equal(VOZ_NEXUS.voz, process.env.NEXUS_TTS_VOZ || 'en-US-AndrewMultilingualNeural');
+  assert.equal(VOZ_NEXUS.velocidade, process.env.NEXUS_TTS_VELOCIDADE || '+0%');
+  assert.equal(VOZ_NEXUS.tom, process.env.NEXUS_TTS_TOM || '+0Hz');
 });
 
 test('Texto para fala: sem ids, sem marcação, listas viram frases, valores intactos', () => {

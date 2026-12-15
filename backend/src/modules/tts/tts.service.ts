@@ -8,16 +8,17 @@ import crypto from 'node:crypto';
  * Voz do NEXUS — a inteligência do NEXUS OS.
  *
  * Identidade vocal (15/12/2026, escolha do Samuel, "estilo Jarvis"): homem adulto, calmo,
- * formal e seguro, português brasileiro neutro — voz neural pt-BR-AntonioNeural, um pouco
- * mais lenta (-4%) e mais grave (-3 Hz) que o padrão. Antes (24/11) era a ATMA, voz Thalita.
+ * formal e seguro. Voz neural multilíngue en-US-AndrewMultilingualNeural falando português
+ * (xml:lang pt-BR), no ritmo e tom naturais: a pt-BR-AntonioNeural soava robótica, com pausa de
+ * quase 1 s a cada ponto final. Antes (24/11) era a ATMA, voz Thalita.
  *
  * Síntese: Microsoft Edge TTS (neural, sem custo). Ajustável sem mudar código por
  * NEXUS_TTS_VOZ, NEXUS_TTS_VELOCIDADE e NEXUS_TTS_TOM.
  */
 export const VOZ_NEXUS = {
-  voz: process.env.NEXUS_TTS_VOZ || 'pt-BR-AntonioNeural',
-  velocidade: process.env.NEXUS_TTS_VELOCIDADE || '-4%',
-  tom: process.env.NEXUS_TTS_TOM || '-3Hz',
+  voz: process.env.NEXUS_TTS_VOZ || 'en-US-AndrewMultilingualNeural',
+  velocidade: process.env.NEXUS_TTS_VELOCIDADE || '+0%',
+  tom: process.env.NEXUS_TTS_TOM || '+0Hz',
 } as const;
 
 /**

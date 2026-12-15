@@ -77,7 +77,7 @@ const CUMPRIMENTO_NEXUS = "Olá! Que bom ter você por aqui. Eu sou o NEXUS. O q
 
 /**
  * Voz reserva (quando a voz neural do servidor não responde): prefere uma voz MASCULINA em
- * português do Brasil disponível no aparelho, para combinar com a voz principal do NEXUS (Antonio).
+ * português do Brasil disponível no aparelho, para combinar com a voz principal do NEXUS (Andrew).
  */
 const VOZES_MASCULINAS_PT = /antonio|ant[oô]nio|daniel|ricardo|felipe|fabio|f[aá]bio|julio|j[uú]lio|donato|humberto|nicolau|valerio|val[eé]rio|male|masculin/i;
 function vozReservaDoNexus(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
@@ -230,7 +230,7 @@ export default function Page() {
     void audio.play().catch(() => undefined);
   };
 
-  // Voz do NEXUS: voz neural do servidor (Edge TTS, Antonio); reserva: voz masculina do navegador
+  // Voz do NEXUS: voz neural do servidor (Edge TTS, Andrew); reserva: voz masculina do navegador
   const speak = async (texto: string) => {
     if (!texto) return;
 
