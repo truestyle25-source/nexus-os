@@ -36,6 +36,7 @@ import { nexusAi, NOME_FERRAMENTA, novaChaveIA, limparTextoIA, type ResultadoIA 
 import { DocumentosEmpresa, MemoriaEmpresa } from "@/components/nexus-ai/Conhecimento";
 import { Aprovacoes, Automacoes, Inteligencia } from "@/components/nexus-ai/Automacoes";
 import { AvaliarResposta } from "@/components/nexus-ai/AvaliarResposta";
+import EsferaVoz from "@/components/nexus-ai/EsferaVoz";
 
 type Message = { id: string; role: "user" | "assistant"; text: string; erro?: boolean; detalhes?: ResultadoIA["detalhes"]; execucaoId?: string | null; status?: string };
 type Painel = null | "historico" | "memoria" | "documentos" | "inteligencia" | "aprovacoes" | "automacoes";
@@ -910,11 +911,10 @@ export default function Page() {
 
             <div className="voice-center">
               <div className="wave-orb-container">
-                <div className="wave-ring wave-ring-1" />
-                <div className="wave-ring wave-ring-2" />
-                <div className="wave-ring wave-ring-3" />
-                <div
-                  className={`wave-core ${voiceStatus}`}
+                <EsferaVoz
+                  estado={voiceStatus}
+                  audioRef={currentAudioRef}
+                  tamanho={300}
                   onClick={() => {
                     if (voiceStatus === "speaking") {
                       if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -929,10 +929,8 @@ export default function Page() {
                       startListening();
                     }
                   }}
-                  title={voiceStatus === "speaking" ? "Pausar fala" : "Falar agora"}
-                >
-                  <Waves size={48} />
-                </div>
+                  titulo={voiceStatus === "speaking" ? "Pausar fala" : "Falar agora"}
+                />
               </div>
 
               <div className="voice-status-title">
