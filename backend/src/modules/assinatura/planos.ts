@@ -44,14 +44,14 @@ export interface DefinicaoPlano {
 
 export const CATALOGO_PLANOS: Record<Plano, DefinicaoPlano> = {
   ESSENCIAL: {
-    id: 'ESSENCIAL', nome: 'Essencial', resumo: 'Uma loja: caixa, estoque, compras, financeiro e notas fiscais.',
+    id: 'ESSENCIAL', nome: 'Essencial', resumo: 'Uma loja: caixa, estoque, compras e financeiro. Notas fiscais em desenvolvimento.',
     precoPadrao: 149.9, limiteFiliais: 3, limiteUsuarios: 5, modulos: MODULOS_ESSENCIAL,
-    destaques: ['PDV que vende sem internet', 'NFC-e e NF-e (com o certificado digital A1 da loja)', 'Estoque e compras (com XML do fornecedor)', 'Financeiro e DRE'],
+    destaques: ['PDV que vende sem internet', 'NFC-e e NF-e: em desenvolvimento', 'Estoque e compras (com XML do fornecedor)', 'Financeiro e DRE'],
   },
   COMPLETO: {
     id: 'COMPLETO', nome: 'Completo', resumo: 'Tudo do Essencial + Clube de fidelidade, IA, metas, RH e integrações.',
     precoPadrao: 249.9, limiteFiliais: 5, limiteUsuarios: 15, modulos: MODULOS_COMPLETO,
-    destaques: ['NEXUS CLUB com loja e entrega', 'IA NEXUS', 'Metas, RH e ponto', 'Mercado Livre, Shopee e WooCommerce'],
+    destaques: ['NEXUS CLUB com loja e entrega', 'IA NEXUS', 'Metas, RH e ponto', 'Nuvemshop, Shopify e WooCommerce'],
   },
   REDE: {
     id: 'REDE', nome: 'Rede', resumo: 'Tudo do Completo para redes com várias lojas.',
