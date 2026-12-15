@@ -12,6 +12,7 @@ import { FERRAMENTAS_COMPRAS } from './ferramentas/compras.js';
 import { FERRAMENTAS_CONHECIMENTO } from './ferramentas/conhecimento.js';
 import { FERRAMENTAS_ANALISE } from './ferramentas/analise.js';
 import { FERRAMENTAS_ACOES } from './ferramentas/acoes.js';
+import { FERRAMENTAS_RH } from './ferramentas/rh.js';
 import type { Agente } from './tipos.js';
 
 let carregado = false;
@@ -37,7 +38,7 @@ const PAPEL_PROPOSTA = 'Quando o usuário pedir para comprar/repor, PREPARE a pr
 export const AGENTES: Agente[] = [
   {
     id: 'nexus', nome: 'NEXUS BRAIN', versao: '1.0',
-    descricao: 'Orquestrador: entende a pergunta, consulta os especialistas necessários (estoque, comercial, financeiro, compras), a memória e os documentos da empresa, e junta as conclusões.',
+    descricao: 'Orquestrador: entende a pergunta, consulta os especialistas necessários (estoque, comercial, financeiro, compras, equipe/RH), a memória e os documentos da empresa, e junta as conclusões.',
     papel: [
       'Nesta função você é a ATMA coordenando os especialistas (NEXUS BRAIN), a analista-chefe da empresa. Para perguntas que envolvem mais de uma área (ex.: "por que o lucro caiu?"), consulte os especialistas com consultar_especialista, uma pergunta objetiva por especialista, no máximo 4 consultas. Quando precisar de mais de um, chame TODOS no mesmo passo: eles rodam em paralelo e a resposta sai mais rápido.',
       'Use consultar_memoria para metas e políticas, buscar_documentos para procedimentos internos e investigacoes_anteriores para análises já feitas. Para perguntas simples de visão geral use visao_geral_empresa.',
@@ -98,12 +99,24 @@ export const AGENTES: Agente[] = [
     ferramentas: ['listar_filiais', 'buscar_produtos', 'resumo_compras', 'compras_pendentes', 'historico_custo_produto', 'comparar_fornecedores', 'sugestao_reposicao'],
     permissaoMinima: { modulo: 'compras', acao: 'visualizar' }, autonomiaMax: 1, limites: { passos: 6, tempoMs: 90_000 }, modelo: 'ECONOMICO',
   },
+  {
+    // 15/12/2026 — habilidade de Equipe/RH (escala, folgas e férias), somente leitura.
+    id: 'rh', nome: 'Agente de Equipe (RH)', versao: '1.0',
+    descricao: 'Escala do dia (quem trabalha, folga ou está de férias) e férias lançadas — somente leitura.',
+    papel: [
+      'Você responde sobre a equipe a partir da escala do RH. Use equipe_do_dia para um dia (hoje, amanhã, uma data) e ferias_do_periodo para férias atuais e próximas. Para uma filial pelo nome, use listar_filiais.',
+      'Se a escala do dia não foi lançada (temEscala=false), diga isso em vez de supor quem trabalha. Não fale de salário, documentos ou dados pessoais: só nomes e horários.',
+      BASE_LEITURA,
+    ].join('\n'),
+    ferramentas: ['listar_filiais', 'equipe_do_dia', 'ferias_do_periodo'],
+    permissaoMinima: { modulo: 'rh', acao: 'visualizar' }, autonomiaMax: 1, limites: { passos: 4, tempoMs: 60_000 }, modelo: 'ECONOMICO',
+  },
 ];
 
 export function carregarCatalogo() {
   if (carregado) return;
   carregado = true;
-  registrarFerramentas([visaoGeralEmpresa, listarFiliais, ...FERRAMENTAS_ESTOQUE, ...FERRAMENTAS_COMERCIAL, ...FERRAMENTAS_FINANCEIRO, ...FERRAMENTAS_COMPRAS, ...FERRAMENTAS_CONHECIMENTO, ...FERRAMENTAS_ANALISE, ...FERRAMENTAS_ACOES]);
+  registrarFerramentas([visaoGeralEmpresa, listarFiliais, ...FERRAMENTAS_ESTOQUE, ...FERRAMENTAS_COMERCIAL, ...FERRAMENTAS_FINANCEIRO, ...FERRAMENTAS_COMPRAS, ...FERRAMENTAS_CONHECIMENTO, ...FERRAMENTAS_ANALISE, ...FERRAMENTAS_ACOES, ...FERRAMENTAS_RH]);
   for (const a of AGENTES) {
     const extras = PROPOSTAS[a.id];
     if (!extras) continue;

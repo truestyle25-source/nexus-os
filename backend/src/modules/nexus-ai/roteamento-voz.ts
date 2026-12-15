@@ -15,6 +15,7 @@ const AREAS: { agente: string; termos: RegExp }[] = [
   { agente: 'estoque', termos: /\b(estoques?|saldos?|repor|reposi[cç][aã]o|ruptur\w*|parad[oa]s?|m[ií]nimo|invent[aá]rio|validade|falt(a|ando|ar)|ficha t[eé]cnica|kit)\b/i },
   { agente: 'financeiro', termos: /\b(caixa|fluxo|contas?|despesas?|receitas?|lucro|preju[ií]zo|resultado|dre|pagar|receber|vencid\w*|financeir\w*)\b/i },
   { agente: 'compras', termos: /\b(compras?|comprei|fornecedor(es)?|pedidos? de compra|cota[cç][aã]o|recebimento)\b/i },
+  { agente: 'rh', termos: /\b(escala|folgas?|f[ée]rias|funcion[aá]rios?|equipe|quem (trabalha|est[aá] trabalhando|entra))\b/i },
 ];
 
 /** Perguntas que pedem explicação de causa costumam precisar de mais de uma área. */

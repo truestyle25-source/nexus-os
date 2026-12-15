@@ -11,6 +11,7 @@ import {
   whereVendasPeriodo,
 } from './relatorios.service.js';
 import { centavos, filtroCreatedAt, lerPeriodo, STATUS_VENDA_FATURADA } from '../../lib/periodo-relatorio.js';
+import { registrarConsumoDaResposta } from '../nexus-ai/consumo.js';
 
 export type FonteInterpretada = 'vendas' | 'financeiro' | 'estoque';
 export type AgrupamentoIA = 'porForma' | 'porProduto' | 'porDia';
@@ -354,6 +355,7 @@ Pergunta do usuário: ${pergunta}`;
     const data = (await r.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
+    await registrarConsumoDaResposta(data);
     const texto = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
     if (!texto) return null;
 
