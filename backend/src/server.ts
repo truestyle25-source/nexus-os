@@ -225,6 +225,27 @@ app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: Fastif
 // `ambiente` só aparece na homologação, para o monitor e as pessoas saberem onde estão.
 app.get('/health', async () => ({ status: 'ok', service: 'NEXUS OS', ...(ehHomologacao() ? { ambiente: 'homologacao' } : {}) }));
 
+/**
+ * RLS de verdade só vale se (1) o papel que o servidor usa NÃO ignora RLS
+ * (superusuário ou BYPASSRLS ignoram) e (2) toda tabela com `empresaId` tem RLS ligado.
+ */
+async function situacaoRls(): Promise<{ rls: 'ativo' | 'desligado'; tabelasSemRls: number }> {
+  return comoSistema('health:rls', async () => {
+    const papel = await prisma.$queryRaw<Array<{ ignora: boolean }>>`
+      SELECT (r.rolsuper OR r.rolbypassrls) AS ignora FROM pg_roles r WHERE r.rolname = current_user`;
+    const sem = await prisma.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*)::bigint AS n
+        FROM pg_class c
+        JOIN pg_namespace ns ON ns.oid = c.relnamespace
+       WHERE ns.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
+         AND EXISTS (SELECT 1 FROM information_schema.columns col
+                      WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'empresaId')`;
+    const tabelasSemRls = Number(sem[0]?.n ?? 0);
+    const ignora = papel[0]?.ignora !== false;
+    return { rls: !ignora && tabelasSemRls === 0 ? 'ativo' : 'desligado', tabelasSemRls };
+  });
+}
+
 // Prontidão (readiness): o processo consegue falar com o banco. 503 quando não.
 // Não expõe host, versão nem mensagem de erro do banco — só o estado e a latência.
 app.get('/health/ready', async (request, reply) => {
@@ -237,7 +258,11 @@ app.get('/health/ready', async (request, reply) => {
     const latenciaBancoMs = Date.now() - inicio;
     // Tarefas diárias sem sucesso há mais de 26 h (o monitor externo alerta). Não derruba a prontidão.
     const atrasadas = await tarefasAtrasadas([...TAREFAS_DIARIAS]).catch(() => [] as string[]);
-    return { status: 'ok', banco: 'ok', latenciaBancoMs, tarefasAtrasadas: atrasadas, uptimeS: Math.round(process.uptime()) };
+    // 16/12/2026: confirmação do RLS (isolamento entre empresas no banco). Diz só
+    // "ativo"/"desligado" e quantas tabelas com empresaId estão sem RLS; o monitor
+    // externo alerta quando não está "ativo". Não expõe nome de papel nem de tabela.
+    const rls = await situacaoRls().catch(() => ({ rls: 'desconhecido' as const, tabelasSemRls: null }));
+    return { status: 'ok', banco: 'ok', latenciaBancoMs, tarefasAtrasadas: atrasadas, ...rls, uptimeS: Math.round(process.uptime()) };
   } catch (err) {
     request.log.error({ err, evento: 'banco_indisponivel' }, 'health/ready: banco indisponível');
     return reply.status(503).send({ status: 'indisponivel', banco: 'falha', uptimeS: Math.round(process.uptime()) });
