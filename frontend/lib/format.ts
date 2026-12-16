@@ -36,13 +36,14 @@ function prefs(): Prefs {
 }
 
 /**
- * Locale base para números/moeda.
+ * Locale base para números/moeda: sempre pt-BR.
  *
- * A opção "Idioma" da aba não é decorativa: trocar para English/español troca
- * o separador de milhar e a posição do símbolo — 1.234,56 vira 1,234.56.
+ * O sistema trabalha em reais. Mesmo com a interface em inglês ou espanhol,
+ * valores continuam como R$ 1.234,56 — igual ao cupom, à nota e ao banco.
+ * (Antes o idioma trocava o formato e a tela misturava "R$0.00" e "0,00 BRL".)
  */
 function locale(): string {
-  return prefs().idioma || 'pt-BR';
+  return 'pt-BR';
 }
 
 /** `hour12` derivado da preferência "Formato hora" (12h / 24h). */

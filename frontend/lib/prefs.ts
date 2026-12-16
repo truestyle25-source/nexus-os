@@ -29,13 +29,12 @@ export const PREFS_PADRAO: Prefs = {
   formatoHora: '24h',
 };
 
-// Inglês/espanhol e outras moedas ficam DESLIGADOS até todas as telas estarem
-// traduzidas (teste de 04/12/2026: só 1% a 55% do texto de cada módulo mudava,
-// e a moeda trocava o símbolo sem converter o valor — R$ virava US$).
-// Quem já tinha escolhido en-US/es-ES/USD/EUR volta sozinho para pt-BR/BRL,
-// porque `normalizarPrefs` descarta valor fora desta lista.
-// As tabelas de `lib/i18n.ts` continuam no código para a tradução futura.
-export const IDIOMAS_DISPONIVEIS = ['pt-BR'];
+// Inglês e espanhol: a interface inteira é traduzida pela camada de
+// `lib/traducao` (dicionário + motor no DOM, ligado pelo componente Tradutor).
+// A moeda continua só BRL: trocar o idioma NÃO converte valores nem troca o
+// símbolo (teste de 04/12/2026: USD trocava R$ por US$ sem converter).
+// Quem tinha USD/EUR salvo volta sozinho para BRL (`normalizarPrefs`).
+export const IDIOMAS_DISPONIVEIS = ['pt-BR', 'en-US', 'es-ES'];
 export const MOEDAS_DISPONIVEIS = ['BRL'];
 const IDIOMAS = IDIOMAS_DISPONIVEIS;
 const MOEDAS = MOEDAS_DISPONIVEIS;

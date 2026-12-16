@@ -410,7 +410,7 @@ export default function TreinamentoModal({ aoFechar, aoSalvar, sugestao, context
               <label className={rotulo} htmlFor="tr-descricao">Descrição</label>
               <textarea id="tr-descricao" className="w-full rounded-[10px] border border-[var(--nx-border)] bg-[var(--nx-surface-2)] p-3 text-[13px] text-[var(--nx-ink)] outline-none focus:border-[var(--nx-accent)]"
                 rows={2} maxLength={2000} value={descricao} onChange={(e) => setDescricao(e.target.value)}
-                placeholder="O que será trabajado e para quem." />
+                placeholder="O que será trabalhado e para quem." />
             </div>
             <div>
               <label className={rotulo} htmlFor="tr-objetivo">Objetivo</label>

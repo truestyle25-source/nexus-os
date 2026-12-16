@@ -1236,6 +1236,14 @@ export function definirIdioma(novo: string): void {
   gravarPrefs({ ...lerPrefs(), idioma: novo });
 }
 
+/**
+ * As telas sempre desenham em português; a tradução para inglês/espanhol é
+ * feita depois, no navegador, pela camada de `lib/traducao` (componente
+ * Tradutor). Assim o HTML do servidor e o do navegador são iguais (sem o
+ * "hydration error" de antes) e há um único dicionário para manter.
+ */
+const IDIOMA_DO_TEXTO: Idioma = 'pt-BR';
+
 type Valor = string | ((a: Record<string, string | number>) => string);
 
 function aplicar(valor: Valor, args?: Record<string, string | number>): string {
@@ -1255,7 +1263,7 @@ function aplicar(valor: Valor, args?: Record<string, string | number>): string {
  * mantém o português nas chaves ainda não traduzidas.
  */
 export function t(chave: Chave, fallback: string, args?: Record<string, string | number>): string {
-  const valor = TRADUCOES[getIdioma()][chave];
+  const valor = TRADUCOES[IDIOMA_DO_TEXTO][chave];
   // Sem tradução (o caso do português), o texto de reserva também recebe os
   // valores: antes ele voltava cru e a tela mostrava "vs. {a} → {b}".
   if (valor === undefined) return aplicar(fallback, args);
@@ -1331,7 +1339,7 @@ const CHAVE_GRUPO: Record<string, Chave> = {
 
 function resolve(tabela: Record<string, Chave>, nomePt: string, prefixo: string): string {
   const chave = tabela[nomePt] ?? `${prefixo}${slug(nomePt)}`;
-  const valor = TRADUCOES[getIdioma()][chave];
+  const valor = TRADUCOES[IDIOMA_DO_TEXTO][chave];
   return typeof valor === 'string' ? valor : nomePt;
 }
 

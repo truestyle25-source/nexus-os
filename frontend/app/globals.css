@@ -16,6 +16,10 @@ html, body {
   transition: background-color 0.18s ease, color 0.18s ease;
 }
 
+/* Inglês/espanhol: esconde a página até o Tradutor trocar os textos
+   (o ThemeScript liga o atributo; some sozinho em no máximo 4 s). */
+html[data-traduzindo] body { visibility: hidden; }
+
 body {
   background:
     radial-gradient(ellipse 85% 48% at 50% -5%, var(--nx-glow-top), transparent),
