@@ -243,6 +243,14 @@ export type Coleta = {
   }>;
 };
 
+/**
+ * Quem entra no Radar: só quem está na empresa (ativo, de férias ou afastado).
+ * O questionário DISC usa a MESMA lista: antes ele mostrava também os
+ * desligados, e uma avaliação aplicada no cadastro antigo (desligado) de alguém
+ * que tem outro cadastro ativo com o mesmo nome nunca aparecia no Radar.
+ */
+export const STATUS_NO_RADAR = ['ATIVO', 'FERIAS', 'AFASTADO'] as const;
+
 export const num = (v: unknown): number => {
   if (v === null || v === undefined) return 0;
   const n = typeof v === 'number' ? v : Number(v);
@@ -261,7 +269,7 @@ export async function coletarRadar(empresaId: string, janela: Janela): Promise<C
   const [funcionarios, pontos, advertencias, suspensoes, desligamentos, vendas, metas, estoques, clientes, avaliacoes, pesquisas, gamificacao, acoes, planosDesenvolvimento] =
     await Promise.all([
       prisma.funcionario.findMany({
-        where: { empresaId, status: { in: ['ATIVO', 'FERIAS', 'AFASTADO'] } },
+        where: { empresaId, status: { in: [...STATUS_NO_RADAR] } },
         select: {
           id: true, nome: true, status: true, departamentoId: true, cargoId: true, usuarioId: true,
           horarioEntradaPrevisto: true, horarioSaidaPrevisto: true, jornada: true, cargaHoraria: true,
@@ -381,7 +389,11 @@ function montarColeta(c: {
 
   // DISC: é a avaliação vigente mais recente de cada pessoa.
   const avaliacoesDisc = new Map<string, { id: string; perfil: string | null; scores: Record<string, number> | null; dataAvaliacao: Date; observacoes: string | null }>();
+  // Só conta avaliação de quem está no Radar: a de um desligado fazia o Radar
+  // dizer que "há DISC" e, ao mesmo tempo, mostrar o gráfico vazio.
+  const idsNoRadar = new Set(funcionarios.map((f) => f.id));
   for (const a of avaliacoes as Array<{ id: string; funcionarioId: string; perfil: string | null; scores: unknown; dataAvaliacao: Date; observacoes: string | null }>) {
+    if (!idsNoRadar.has(a.funcionarioId)) continue;
     if (avaliacoesDisc.has(a.funcionarioId)) continue;
     avaliacoesDisc.set(a.funcionarioId, {
       // `id` da avaliação vigente: o Plano de Desenvolvimento se ancora nela.

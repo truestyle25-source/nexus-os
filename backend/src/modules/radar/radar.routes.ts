@@ -48,7 +48,7 @@ import {
   montarFaltando, montarEquipes, montarColaboradores, riscoDePessoa,
   montarNivelSimulacao,
 } from './radar.resumo.js';
-import { gerarSinais, gerarSinaisArea, LIMITES } from './radar.regras.js';
+import { gerarSinais, gerarSinaisArea, LIMITES, STATUS_NO_RADAR } from './radar.regras.js';
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -414,7 +414,8 @@ export async function radarRoutes(app: FastifyInstance) {
   // nível real atual e aplicamos o efeito marginal que o histórico recente
   // mostra. Quando nem o nível atual existe (sem ponto, sem quadro), devolvemos
   // `suficiente: false` com o motivo, e a interface diz "Dados insuficientes
-  // para análise" em vez de projetar sobre o vazio.  // ═════════════════════════════════════════════════════════════════════
+  // para análise" em vez de projetar sobre o vazio.
+  // ═════════════════════════════════════════════════════════════════════
   const simSchema = z.object({
     periodoInicio: z.string().optional(),
     periodoFim: z.string().optional(),
@@ -560,7 +561,8 @@ export async function radarRoutes(app: FastifyInstance) {
       req.log.error(erro, 'Falha ao simular');
       return reply.status(500).send({ error: 'Não foi possível rodar a simulação.' });
     }
-  });  // ═════════════════════════════════════════════════════════════════════
+  });
+  // ═════════════════════════════════════════════════════════════════════
   // EXPORTAÇÃO — PDF e CSV de verdade
   //
   // Reusa o que o projeto já tem:
@@ -568,7 +570,8 @@ export async function radarRoutes(app: FastifyInstance) {
   //   - CSV → `relatorios/export.service.ts :: montarPlanilha` (exceljs)
   //
   // O conteúdo é o MESMO read model da tela. Um relatório que não bate com o
-  // que o gestor viu é pior do que não ter relatório.  // ═════════════════════════════════════════════════════════════════════
+  // que o gestor viu é pior do que não ter relatório.
+  // ═════════════════════════════════════════════════════════════════════
   const exportSchema = z.object({
     formato: z.enum(['pdf', 'csv']),
     periodoInicio: z.string().optional(),
@@ -690,7 +693,8 @@ export async function radarRoutes(app: FastifyInstance) {
       req.log.error(erro, 'Falha ao exportar relatorio do Radar');
       return reply.status(500).send({ error: 'Não foi possível gerar o relatório.' });
     }
-  });  // ═════════════════════════════════════════════════════════════════════
+  });
+  // ═════════════════════════════════════════════════════════════════════
   // IA DO RADAR
   //
   // O modelo de linguagem NÃO recebe os dados: ele recebe um RESUMO já
@@ -699,7 +703,8 @@ export async function radarRoutes(app: FastifyInstance) {
   //
   // Por que não passamos o JSON bruto: o modelo veria employees de empresas
   // que o usuário não pode ver se o filtro fosse feito depois. O filtro é
-  // feito AQUI, antes, e é o mesmo `montarResumo` que a tela usa.  // ═════════════════════════════════════════════════════════════════════
+  // feito AQUI, antes, e é o mesmo `montarResumo` que a tela usa.
+  // ═════════════════════════════════════════════════════════════════════
   const iaSchema = z.object({
     pergunta: z.string().min(3).max(1000),
     periodoInicio: z.string().optional(),
@@ -778,12 +783,14 @@ export async function radarRoutes(app: FastifyInstance) {
       req.log.error(erro, 'Falha na IA do Radar');
       return reply.status(500).send({ error: 'Não foi possível consultar a IA do Radar.' });
     }
-  });  // ═════════════════════════════════════════════════════════════════════
+  });
+  // ═════════════════════════════════════════════════════════════════════
   // ESCRITA — tudo que o gestor produz a partir do Radar
   //
   // São exatamente as ações que antes mostravam um toast de sucesso sem
   // gravar nada. Agora persistem, e todos exigem `rh:editar` + empresa do
-  // usuário no filtro — escrever para outra empresa não é possível.  // ═════════════════════════════════════════════════════════════════════
+  // usuário no filtro — escrever para outra empresa não é possível.
+  // ═════════════════════════════════════════════════════════════════════
 
   /** Plano de ação a partir de um alerta. */
   const planoSchema = z.object({
@@ -926,8 +933,10 @@ export async function radarRoutes(app: FastifyInstance) {
   app.get('/disc/funcionarios', discLeitura, async (req: any, reply) => {
     try {
       const empresaId = empresaDoRequisicao(req);
+      // Só quem está no Radar (ver STATUS_NO_RADAR). Desligado fora: avaliá-lo
+      // grava um perfil que o Radar nunca mostra.
       const lista = await prisma.funcionario.findMany({
-        where: { empresaId },
+        where: { empresaId, status: { in: [...STATUS_NO_RADAR] } },
         select: { id: true, nome: true, departamento: { select: { nome: true } } },
         orderBy: { nome: 'asc' },
       });
@@ -1028,9 +1037,14 @@ export async function radarRoutes(app: FastifyInstance) {
       const b = discAvaliacaoSchema.parse(req.body ?? {});
       const func = await prisma.funcionario.findFirst({
         where: { id: b.funcionarioId, empresaId },
-        select: { id: true, nome: true },
+        select: { id: true, nome: true, status: true },
       });
       if (!func) return reply.status(404).send({ error: 'Funcionário não encontrado nesta empresa.' });
+      if (!(STATUS_NO_RADAR as readonly string[]).includes(func.status)) {
+        return reply.status(400).send({
+          error: `${func.nome} não está mais na empresa (situação: ${func.status}). A avaliação DISC só vale para quem aparece no Radar.`,
+        });
+      }
 
       const resultado = calcularDisc(b.respostas);
       if (resultado.answered < resultado.total) {
