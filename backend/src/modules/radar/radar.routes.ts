@@ -41,6 +41,11 @@ import {
   NOMES_FATOR,
   DESCRICAO_FATOR,
   calcularDisc,
+  alternativasEmOrdemDeExibicao,
+  perguntaParaRamo,
+  normalizarRamoDisc,
+  PERFIS_DISC,
+  METODO_DISC,
   definirVigenciasDisc,
 } from './radar.disc.js';
 import {
@@ -956,18 +961,31 @@ export async function radarRoutes(app: FastifyInstance) {
 
   app.get('/disc/questionario', discLeitura, async (req: any, reply) => {
     try {
+      // O texto acompanha o ramo da empresa (mercado, roupas, alimentação):
+      // quem trabalha com roupas não responde sobre comanda e cozinha.
+      const empresa = await prisma.empresa.findFirst({
+        where: { id: empresaDoRequisicao(req) },
+        select: { ramo: true },
+      });
+      const ramo = normalizarRamoDisc(empresa?.ramo);
       return reply.send({
+        ramo,
         total: TOTAL_PERGUNTAS_DISC,
         fatores: FATORES_DISC.map((f) => ({ fator: f, nome: NOMES_FATOR[f], descricao: DESCRICAO_FATOR[f] })),
-        perguntas: QUESTIONARIO_DISC.map((p) => ({
+        perguntas: QUESTIONARIO_DISC.map((original) => perguntaParaRamo(original, ramo)).map((p) => ({
           id: p.id,
           texto: p.texto,
-          // Só id e texto: o mapeamento alternativa → fator é interno.
-          alternativas: p.alternativas.map((a) => ({ id: a.id, texto: a.texto })),
+          // Só id e texto: o mapeamento alternativa → fator é interno. A ordem é
+          // embaralhada por pergunta, para a posição não denunciar o fator.
+          alternativas: alternativasEmOrdemDeExibicao(p).map((a) => ({ id: a.id, texto: a.texto })),
         })),
+        metodo: METODO_DISC,
+        // Textos do relatório por fator (pontos fortes, atenção, como liderar).
+        perfis: PERFIS_DISC,
         regras: [
-          'Responda escolhendo a alternativa que melhor descreve você, não a que parece correta.',
-          'Não existe resposta certa ou errada.',
+          'Em cada situação, marque a opção MAIS parecida com você e a opção MENOS parecida com você.',
+          'Responda pensando em como você age de verdade no trabalho, não em como acha que deveria agir.',
+          'Não existe resposta certa ou errada. Responda rápido, a primeira impressão costuma ser a mais verdadeira.',
           'Este questionário não mede desempenho, capacidade nem adequação a cargo.',
         ],
         aviso: 'O resultado descreve o estilo de comportamento observado nas respostas. Não é diagnóstico psicológico e não deve ser usado isoladamente para decisão sobre a pessoa.',
@@ -989,7 +1007,10 @@ export async function radarRoutes(app: FastifyInstance) {
   const discCalculoSchema = z.object({
     respostas: z.array(z.object({
       perguntaId: z.string().min(1),
+      /** Alternativa MAIS parecida com a pessoa. */
       alternativaId: z.string().min(1),
+      /** Alternativa MENOS parecida com a pessoa. */
+      menosId: z.string().min(1).optional().nullable(),
     })).min(1, 'Responda ao menos uma pergunta.'),
   });
 
@@ -1018,7 +1039,10 @@ export async function radarRoutes(app: FastifyInstance) {
     funcionarioId: z.string().min(1),
     respostas: z.array(z.object({
       perguntaId: z.string().min(1),
+      /** Alternativa MAIS parecida com a pessoa. */
       alternativaId: z.string().min(1),
+      /** Alternativa MENOS parecida com a pessoa. */
+      menosId: z.string().min(1).optional().nullable(),
     })).min(1, 'Responda ao menos uma pergunta.'),
     observacoes: z.string().max(2000).optional().nullable(),
     /**
@@ -1051,7 +1075,7 @@ export async function radarRoutes(app: FastifyInstance) {
         return reply.status(400).send({
           error: `Avaliação incompleta: ${resultado.answered} de ${resultado.total} perguntas respondidas.`,
           pendentes: QUESTIONARIO_DISC
-            .filter((p) => !b.respostas.some((r) => r.perguntaId === p.id))
+            .filter((p) => !b.respostas.some((r) => r.perguntaId === p.id && r.menosId && r.menosId !== r.alternativaId))
             .map((p) => p.id),
         });
       }
@@ -1092,7 +1116,8 @@ export async function radarRoutes(app: FastifyInstance) {
           D: resultado.D, I: resultado.I, S: resultado.S, C: resultado.C,
           pontos: resultado.pontos,
           respostas: b.respostas,
-          metodo: 'forced-choice-12',
+          metodo: METODO_DISC,
+          secundario: resultado.secundario,
         } as any,
         observacoes: b.observacoes ?? null,
         aplicadoPorId: req.user?.id ?? null,
@@ -1108,13 +1133,14 @@ export async function radarRoutes(app: FastifyInstance) {
           scores: { D: resultado.D, I: resultado.I, S: resultado.S, C: resultado.C },
         },
         origem: 'MANUAL', ip: req.ip,
-        contexto: `Avaliação DISC (${resultado.answered}/${resultado.total} perguntas) aplicada a ${func.nome}`,
+        contexto: `Avaliação DISC ${METODO_DISC} (${resultado.answered}/${resultado.total} perguntas) aplicada a ${func.nome}`,
       });
 
       return reply.status(201).send({
         id: salva.id,
         funcionarioId: b.funcionarioId,
         perfil: resultado.predominante,
+        secundario: resultado.secundario,
         resultado: { D: resultado.D, I: resultado.I, S: resultado.S, C: resultado.C },
         pontos: resultado.pontos,
         dataAvaliacao: dataInformada,

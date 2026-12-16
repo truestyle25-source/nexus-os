@@ -402,7 +402,8 @@ async function main() {
   });
   ok('Busca questionário DISC com 200', rQuest.statusCode === 200);
   const jsonQuest = rQuest.json();
-  ok('Questionário possui 12 perguntas estruturadas', jsonQuest.total === 12 && jsonQuest.perguntas.length === 12);
+  ok('Questionário possui 24 perguntas estruturadas', jsonQuest.total === 24 && jsonQuest.perguntas.length === 24);
+  ok('Questionário traz os textos do relatório por perfil', ['D', 'I', 'S', 'C'].every((f) => jsonQuest.perfis?.[f]?.pontosFortes?.length > 0));
   ok('Cada pergunta possui 4 alternativas', jsonQuest.perguntas.every((p: any) => p.alternativas.length === 4));
 
   // 12. Listagem de funcionários para DISC
@@ -416,10 +417,11 @@ async function main() {
   ok('Retorna funcionário Carlos Silva', jsonFuncsDisc.some((f: any) => f.id === funcA.id));
   ok('Não vaza funcionário da Empresa B', !jsonFuncsDisc.some((f: any) => f.id === funcB.id));
 
-  // Prepara 12 respostas para o cálculo
+  // Prepara as respostas: MAIS parecida = 1ª exibida, MENOS parecida = última.
   const respostas = jsonQuest.perguntas.map((p: any) => ({
     perguntaId: p.id,
     alternativaId: p.alternativas[0].id,
+    menosId: p.alternativas[3].id,
   }));
 
   // 13. Cálculo prévio do resultado (POST /radar/disc/calcular)
