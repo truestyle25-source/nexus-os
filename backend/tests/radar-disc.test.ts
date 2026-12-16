@@ -13,23 +13,55 @@ import {
   TOTAL_PERGUNTAS_DISC,
   FATORES_DISC,
   definirVigenciasDisc,
+  alternativasEmOrdemDeExibicao,
+  PERFIS_DISC,
+  perguntaParaRamo,
+  type RamoDisc,
   type FatorDisc,
 } from '../src/modules/radar/radar.disc.ts';
 
-/** Monta respostas escolhendo a alternativa pelo FATOR desejado. */
-function responder(comPorFator: FatorDisc[]): Array<{ perguntaId: string; alternativaId: string }> {
+/**
+ * Monta respostas: MAIS parecida = fator desejado; MENOS parecida = o fator
+ * indicado em `menos` (ou o "oposto" clássico do mais, quando omitido).
+ */
+const OPOSTO: Record<FatorDisc, FatorDisc> = { D: 'S', I: 'C', S: 'D', C: 'I' };
+function responder(comPorFator: FatorDisc[], menos?: FatorDisc[]) {
   return QUESTIONARIO_DISC.map((p, i) => {
     const alvo = comPorFator[i % comPorFator.length];
-    return { perguntaId: p.id, alternativaId: p.alternativas.find((a) => a.fator === alvo)!.id };
+    const baixo = menos ? menos[i % menos.length] : OPOSTO[alvo];
+    return {
+      perguntaId: p.id,
+      alternativaId: p.alternativas.find((a) => a.fator === alvo)!.id,
+      menosId: p.alternativas.find((a) => a.fator === baixo)!.id,
+    };
   });
 }
 
-test('questionário: 12 perguntas, 4 alternativas, um fator por alternativa', () => {
-  assert.equal(TOTAL_PERGUNTAS_DISC, 12);
+test('questionário: 24 perguntas, 4 alternativas, um fator por alternativa, ids novos', () => {
+  assert.equal(TOTAL_PERGUNTAS_DISC, 24);
+  const ids = new Set<string>();
   for (const p of QUESTIONARIO_DISC) {
+    assert.ok(!/^q\d+$/.test(p.id), `${p.id} não pode reaproveitar id da versão antiga`);
+    ids.add(p.id);
     assert.equal(p.alternativas.length, 4, `${p.id} deve ter 4 alternativas`);
     const fatores = p.alternativas.map((a) => a.fator).sort();
     assert.deepEqual(fatores, ['C', 'D', 'I', 'S'], `${p.id} deve cobrir os 4 fatores uma vez`);
+  }
+  assert.equal(ids.size, 24, 'ids únicos');
+});
+
+test('ordem exibida: embaralhada, estável e sem padrão de letra', () => {
+  const primeiraPorFator: Record<FatorDisc, number> = { D: 0, I: 0, S: 0, C: 0 };
+  for (const p of QUESTIONARIO_DISC) {
+    const a = alternativasEmOrdemDeExibicao(p);
+    const b = alternativasEmOrdemDeExibicao(p);
+    assert.deepEqual(a.map((x) => x.id), b.map((x) => x.id), 'mesma pergunta, mesma ordem');
+    assert.deepEqual(a.map((x) => x.id).sort(), ['a', 'b', 'c', 'd'], 'não perde alternativa');
+    primeiraPorFator[a[0].fator]++;
+  }
+  // Nenhum fator ocupa a primeira posição em mais da metade das perguntas.
+  for (const f of FATORES_DISC) {
+    assert.ok(primeiraPorFator[f] <= 12, `${f} aparece primeiro em ${primeiraPorFator[f]} de 24`);
   }
 });
 
@@ -38,89 +70,89 @@ test('soma sempre 100 com respostas completas', () => {
     const r = calcularDisc(responder(padrao as FatorDisc[]));
     const soma = r.D + r.I + r.S + r.C;
     assert.equal(soma, 100, `padrão ${padrao} somou ${soma}`);
-    assert.equal(r.answered, 12);
+    assert.equal(r.answered, 24);
   }
 });
 
-test('quem responde D em tudo obtém 100% D', () => {
-  const r = calcularDisc(responder(['D']));
-  assert.equal(r.D, 100);
-  assert.equal(r.I, 0);
-  assert.equal(r.S, 0);
-  assert.equal(r.C, 0);
+test('D em tudo como mais e S como menos: D 50%, I 25%, S 0%, C 25%', () => {
+  const r = calcularDisc(responder(['D'], ['S']));
+  assert.deepEqual([r.D, r.I, r.S, r.C], [50, 25, 0, 25]);
   assert.equal(r.predominante, 'D');
+  assert.equal(r.secundario, 'I', 'empate I/C desempata na ordem clássica');
 });
 
-test('distribuição 5D/4I/2S/1C produz os percentuais esperados', () => {
-  // 12 perguntas: D nas 5 primeiras, I nas 4 seguintes, S nas 2 últimas
-  // (índice 10) e C na 11ª.
-  const respostas = QUESTIONARIO_DISC.map((p, i) => {
-    const fator = i < 5 ? 'D' : i < 9 ? 'I' : i < 11 ? 'S' : 'C';
-    return { perguntaId: p.id, alternativaId: p.alternativas.find((a) => a.fator === fator)!.id };
-  });
-  const r = calcularDisc(respostas);
-  assert.equal(r.D, 42);   // 5/12 = 41.67 -> 42
-  assert.equal(r.I, 33);   // 4/12 = 33.33 -> 33
-  assert.equal(r.S, 17);   // 2/12 = 16.67 -> 17
-  assert.equal(r.C, 8);    // 1/12 =  8.33 ->  8
-  assert.equal(r.D + r.I + r.S + r.C, 100);
-  assert.equal(r.predominante, 'D');
+test('pergunta sem a marcação de MENOS não conta como respondida', () => {
+  const r = calcularDisc(QUESTIONARIO_DISC.map((p) => ({ perguntaId: p.id, alternativaId: 'a' })));
+  assert.equal(r.answered, 0);
 });
 
-test('empate desempata na ordem clássica D > I > S > C', () => {
-  // 3 respostas de cada fator: 12 perguntas, D=3 I=3 S=3 C=3, tudo 25%.
-  const r = calcularDisc(responder(['D', 'I', 'S', 'C']));
-  assert.equal(r.D, 25);
-  assert.equal(r.I, 25);
-  assert.equal(r.S, 25);
-  assert.equal(r.C, 25);
-  assert.equal(r.predominante, 'D', 'empate_total deve resolver para D');
+test('mais e menos na mesma alternativa não contam', () => {
+  const r = calcularDisc(QUESTIONARIO_DISC.map((p) => ({ perguntaId: p.id, alternativaId: 'a', menosId: 'a' })));
+  assert.equal(r.answered, 0);
 });
 
-test('respostas repetidas da mesma pergunta contam uma vez', () => {
+test('resposta da versão antiga (q1..q12) é ignorada', () => {
+  const r = calcularDisc([{ perguntaId: 'q1', alternativaId: 'a', menosId: 'b' }]);
+  assert.equal(r.answered, 0);
+  assert.equal(r.total, 24);
+});
+
+test('última resposta da mesma pergunta vence', () => {
+  const p = QUESTIONARIO_DISC[0];
+  const idDe = (f: FatorDisc) => p.alternativas.find((a) => a.fator === f)!.id;
   const r = calcularDisc([
-    { perguntaId: 'q1', alternativaId: 'a' },
-    { perguntaId: 'q1', alternativaId: 'a' },
-    { perguntaId: 'q1', alternativaId: 'a' },
-  ]);
-  assert.equal(r.answered, 1, 'a mesma pergunta não pode contar três vezes');
-  assert.equal(r.D, 100);
-  assert.equal(r.D + r.I + r.S + r.C, 100);
-});
-
-test('pergunta inexistente ou alternativa inválida é ignorada', () => {
-  const r = calcularDisc([
-    { perguntaId: 'q1', alternativaId: 'a' },
-    { perguntaId: 'inexistente', alternativaId: 'a' },
-    { perguntaId: 'q2', alternativaId: 'z' },
+    { perguntaId: p.id, alternativaId: idDe('D'), menosId: idDe('S') },
+    { perguntaId: p.id, alternativaId: idDe('C'), menosId: idDe('I') },
   ]);
   assert.equal(r.answered, 1);
-  assert.equal(r.D, 100);
+  assert.deepEqual(r.pontos, { D: 1, I: 0, S: 1, C: 2 });
 });
 
-test('nenhuma resposta não quebra e devolve soma 100', () => {
+test('nenhuma resposta não quebra', () => {
   const r = calcularDisc([]);
   assert.equal(r.answered, 0);
   assert.equal(r.D + r.I + r.S + r.C, 0);
-  assert.equal(r.total, 12);
+  assert.equal(r.total, 24);
 });
 
-test('percentual nunca sai negativo nem acima de 100', () => {
-  // Todas as distribuições possíveis de 12 pontos entre 4 fatores.
-  function* combs(rest: number, acc: number[]): Generator<number[]> {
-    if (acc.length === 4) { if (rest === 0) yield acc; return; }
-    for (let i = 0; i <= rest; i++) yield* combs(rest - i, [...acc, i]);
-  }
+test('percentual nunca sai negativo nem acima de 100 e sempre soma 100', () => {
   let conferidas = 0;
-  for (const combo of combs(12, [])) {
-    const r = calcularDisc(responder(combo.map((n, f) => FATORES_DISC[f % 4])));
-    for (const f of FATORES_DISC) {
-      assert.ok(r[f] >= 0 && r[f] <= 100, `${f} = ${r[f]} fora de 0..100 (combo ${combo})`);
-    }
-    assert.equal(r.D + r.I + r.S + r.C, 100, `combo ${combo} nao somou 100`);
+  for (const mais of FATORES_DISC) for (const menos of FATORES_DISC) for (const mais2 of FATORES_DISC) {
+    if (mais === menos) continue;
+    const menos2 = OPOSTO[mais2];
+    const r = calcularDisc(responder([mais, mais, mais2], [menos, menos, menos2]));
+    for (const f of FATORES_DISC) assert.ok(r[f] >= 0 && r[f] <= 100);
+    assert.equal(r.D + r.I + r.S + r.C, 100);
     conferidas++;
   }
-  assert.ok(conferidas > 100, 'a varredura deve cobrir muitas distribuicoes');
+  assert.ok(conferidas >= 48);
+});
+
+test('ramo: ninguém recebe pergunta do dia a dia de outro ramo', () => {
+  const proibido: Record<RamoDisc, RegExp> = {
+    ROUPAS: /pedido|prato|card[aá]pio|comanda|cozinha|insumo|ingrediente|gôndola|por quilo/i,
+    ALIMENTACAO: /peça|provador|tamanho|look|coleção|etiqueta|gôndola|por quilo/i,
+    MERCADO: /peça|provador|look|coleção|prato|card[aá]pio|comanda|cozinha|insumo/i,
+    OUTRO: /peça|provador|look|coleção|prato|card[aá]pio|comanda|cozinha|insumo|gôndola/i,
+  };
+  for (const ramo of Object.keys(proibido) as RamoDisc[]) {
+    for (const original of QUESTIONARIO_DISC) {
+      const p = perguntaParaRamo(original, ramo);
+      const textos = [p.texto, ...p.alternativas.map((a) => a.texto)].join(' | ');
+      assert.ok(!proibido[ramo].test(textos), `${ramo} ${p.id}: ${textos}`);
+      // O fator de cada letra é o mesmo em todos os ramos.
+      assert.deepEqual(p.alternativas.map((a) => [a.id, a.fator]), original.alternativas.map((a) => [a.id, a.fator]));
+    }
+    for (const f of FATORES_DISC) assert.ok(PERFIS_DISC[f].ondeRende[ramo], `${f} sem onde rende para ${ramo}`);
+  }
+});
+
+test('relatório: todo fator tem textos completos', () => {
+  for (const f of FATORES_DISC) {
+    const t = PERFIS_DISC[f];
+    assert.ok(t.titulo && t.resumo && t.comoComunicar && t.ondeRende.OUTRO);
+    assert.ok(t.pontosFortes.length >= 3 && t.pontosAtencao.length >= 3 && t.comoLiderar.length >= 3);
+  }
 });
 
 // ===========================================================================

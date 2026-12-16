@@ -23,8 +23,10 @@ import api from '@/lib/api';
 // Ciclo 1 — mesmo modal usado no Radar. Um componente só, para as duas telas
 // não divergirem no que exigem e no que permitem.
 import PlanoDesenvolvimentoModal from '@/components/rh/PlanoDesenvolvimentoModal';
+import RelatorioDisc, { type FatorDisc, type PerfilTextoDisc, type RamoDisc } from '@/components/relatorios/RelatorioDisc';
 
-type FatorDisc = 'D' | 'I' | 'S' | 'C';
+/** Marcações de uma pergunta: a alternativa MAIS e a MENOS parecida com a pessoa. */
+type Marcacao = { mais?: string; menos?: string };
 
 type Pergunta = {
   id: string;
@@ -37,6 +39,10 @@ type Questionario = {
   total: number;
   fatores: Array<{ fator: FatorDisc; nome: string; descricao: string }>;
   perguntas: Pergunta[];
+  /** Ramo da empresa: o texto das perguntas e o "onde rende" já vêm adaptados. */
+  ramo?: RamoDisc;
+  /** Textos do relatório por fator (vêm do servidor). */
+  perfis?: Record<FatorDisc, PerfilTextoDisc>;
   regras: string[];
   aviso: string;
 };
@@ -47,6 +53,7 @@ type Resultado = {
   S: number;
   C: number;
   predominante: FatorDisc;
+  secundario?: FatorDisc;
   pontos: Record<FatorDisc, number>;
   answered: number;
   total: number;
@@ -80,17 +87,19 @@ type LinhaHistorico = {
 };
 
 const CORES: Record<FatorDisc, string> = {
-  D: 'var(--body-red)',
-  I: 'var(--body-amber)',
-  S: 'var(--body-green)',
-  C: 'var(--body-blue)',
+  D: '#ef4444',
+  I: '#f59e0b',
+  S: '#22c55e',
+  C: '#3b82f6',
 };
 
 export default function FormularioDisc() {
   const [questionario, setQuestionario] = useState<Questionario | null>(null);
   const [funcionarios, setFuncionarios] = useState<Array<{ id: string; nome: string; departamento: string | null }>>([]);
   const [funcionarioId, setFuncionarioId] = useState('');
-  const [respostas, setRespostas] = useState<Record<string, string>>({});
+  const [respostas, setRespostas] = useState<Record<string, Marcacao>>({});
+  /** Avaliação do histórico com o relatório aberto (id), ou null. */
+  const [relatorioAberto, setRelatorioAberto] = useState<string | null>(null);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [confirmando, setConfirmando] = useState(false);
   const [salvo, setSalvo] = useState<AvaliacaoSalva | null>(null);
@@ -156,7 +165,22 @@ export default function FormularioDisc() {
     return () => { vivo = false; };
   }, []);
 
-  const respondidas = Object.keys(respostas).length;
+  // Pergunta respondida = MAIS e MENOS marcados (o servidor exige os dois).
+  const respondidas = Object.values(respostas).filter((m) => m.mais && m.menos && m.mais !== m.menos).length;
+  const payloadRespostas = useCallback(
+    () => Object.entries(respostas).map(([perguntaId, m]) => ({ perguntaId, alternativaId: m.mais ?? '', menosId: m.menos ?? null })),
+    [respostas],
+  );
+  /** Marca MAIS ou MENOS; a mesma alternativa não pode ser as duas coisas. */
+  const marcar = useCallback((perguntaId: string, tipo: 'mais' | 'menos', alternativaId: string) => {
+    setRespostas((r) => {
+      const atual = { ...(r[perguntaId] ?? {}) };
+      atual[tipo] = alternativaId;
+      const outro = tipo === 'mais' ? 'menos' : 'mais';
+      if (atual[outro] === alternativaId) delete atual[outro];
+      return { ...r, [perguntaId]: atual };
+    });
+  }, []);
   const total = questionario?.total ?? 0;
   const completo = total > 0 && respondidas === total;
 
@@ -203,7 +227,7 @@ export default function FormularioDisc() {
     setErro(null);
     try {
       const r = await api.post<{ resultado: Resultado; completo: boolean }>('/radar/disc/calcular', {
-        respostas: Object.entries(respostas).map(([perguntaId, alternativaId]) => ({ perguntaId, alternativaId })),
+        respostas: payloadRespostas(),
       });
       if (r.data.resultado.D + r.data.resultado.I + r.data.resultado.S + r.data.resultado.C !== 100) {
         setErro('O servidor devolveu um resultado que não fecha 100%. Avaliação cancelada.');
@@ -214,7 +238,7 @@ export default function FormularioDisc() {
     } catch (e) {
       setErro((e as Error)?.message ?? 'Não foi possível calcular o resultado.');
     }
-  }, [funcionarioId, completo, respostas]);
+  }, [funcionarioId, completo, payloadRespostas]);
 
   const confirmar = useCallback(async () => {
     if (!funcionarioId || !resultado) return;
@@ -226,7 +250,7 @@ export default function FormularioDisc() {
       // está em outro fuso, e a data é o que decide a vigência.
       const r = await api.post<AvaliacaoSalva>('/radar/disc/avaliar', {
         funcionarioId,
-        respostas: Object.entries(respostas).map(([perguntaId, alternativaId]) => ({ perguntaId, alternativaId })),
+        respostas: payloadRespostas(),
         observacoes: observacoes.trim() || null,
       });
       setSalvo(r.data);
@@ -241,7 +265,7 @@ export default function FormularioDisc() {
     } finally {
       setSalvando(false);
     }
-  }, [funcionarioId, resultado, respostas, observacoes, carregarHistorico]);
+  }, [funcionarioId, resultado, payloadRespostas, observacoes, carregarHistorico]);
 
   if (carregando) {
     return <p className="mt-4 text-[12px] text-white/50">Carregando questionário…</p>;
@@ -269,10 +293,11 @@ export default function FormularioDisc() {
             onChange={(e) => {
               setFuncionarioId(e.target.value);
               // Zerar TUDO ao trocar de funcionário. Sem `setRespostas({})` as
-              // 12 respostas do funcionário anterior continuavam marcadas e o
+              // respostas do funcionário anterior continuavam marcadas e o
               // cálculo misturava dois perfis — o novo recebia um resultado
               // baseado nas respostas de quem o gestor acabara de entrevistar.
               setRespostas({});
+              setRelatorioAberto(null);
               setSalvo(null);
               setResultado(null);
               setErro(null);
@@ -326,6 +351,20 @@ export default function FormularioDisc() {
         </div>
       )}
 
+      {salvo && questionario.perfis && (
+        <RelatorioDisc
+          dados={{
+            nome: funcionarios.find((f) => f.id === funcionarioId)?.nome ?? 'Funcionário',
+            data: salvo.dataAvaliacao,
+            scores: salvo.resultado,
+          }}
+          perfis={questionario.perfis}
+          nomes={rotulos}
+          ramo={questionario.ramo ?? 'OUTRO'}
+          aviso={questionario.aviso}
+        />
+      )}
+
       {planoAberto && salvo && (
         <PlanoDesenvolvimentoModal
           funcionarioId={funcionarioId}
@@ -356,27 +395,56 @@ export default function FormularioDisc() {
             </div>
           </div>
 
+          {funcionarioId && (
+            <div className="rounded-[12px] border border-[#7C3AED]/40 bg-[#7C3AED]/8 p-3 text-[12px] text-white/80">
+              <p className="font-bold text-white">Como responder</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {questionario.regras.map((r) => <li key={r}>{r}</li>)}
+              </ul>
+            </div>
+          )}
+
           {funcionarioId ? questionario.perguntas.map((p, i) => (
             <div key={p.id} className="rounded-[12px] border border-[var(--nx-border)] bg-[var(--card2,var(--nx-surface-2))] p-4">
               <p className="text-[10px] font-bold text-[var(--label2)]">{i + 1} de {total}</p>
               <p className="mt-1 text-[13px] font-bold text-white">{p.texto}</p>
               <div className="mt-3 space-y-2">
-                {p.alternativas.map((a) => (
-                  <label
-                    key={a.id}
-                    className="flex cursor-pointer items-start gap-2.5 rounded-[10px] border border-[var(--border3)] bg-[var(--card3)] p-2.5 text-[12px] transition hover:border-[#3a3a6a]"
-                    style={respostas[p.id] === a.id ? { borderColor: '#7C3AED', background: '#7C3AED14' } : undefined}
-                  >
-                    <input
-                      type="radio"
-                      name={p.id}
-                      checked={respostas[p.id] === a.id}
-                      onChange={() => setRespostas((r) => ({ ...r, [p.id]: a.id }))}
-                      className="mt-[3px] accent-[#7C3AED]"
-                    />
-                    <span className="text-[#d0d0e0]">{a.texto}</span>
-                  </label>
-                ))}
+                <div className="flex items-center justify-end gap-2 pr-1 text-[10px] font-bold uppercase tracking-[0.6px] text-[var(--label2)]">
+                  <span className="w-[64px] text-center">Mais</span>
+                  <span className="w-[64px] text-center">Menos</span>
+                </div>
+                {p.alternativas.map((a) => {
+                  const m = respostas[p.id] ?? {};
+                  const ehMais = m.mais === a.id;
+                  const ehMenos = m.menos === a.id;
+                  return (
+                    <div
+                      key={a.id}
+                      className="flex items-center gap-2.5 rounded-[10px] border border-[var(--border3)] bg-[var(--card3)] p-2.5 text-[12px] transition"
+                      style={ehMais ? { borderColor: '#22c55e', background: '#22c55e14' } : ehMenos ? { borderColor: '#ef4444', background: '#ef444410' } : undefined}
+                    >
+                      <span className="flex-1 text-[#d0d0e0]">{a.texto}</span>
+                      <button
+                        type="button"
+                        aria-pressed={ehMais}
+                        aria-label={`Mais parecido comigo: ${a.texto}`}
+                        onClick={() => marcar(p.id, 'mais', a.id)}
+                        className={`h-[30px] w-[64px] rounded-[8px] border text-[11px] font-bold transition ${ehMais ? 'border-[#22c55e] bg-[#22c55e] text-[#0b1a10]' : 'border-[var(--border3)] text-white/60 hover:border-[#22c55e] hover:text-white'}`}
+                      >
+                        {ehMais ? '✓ Mais' : 'Mais'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={ehMenos}
+                        aria-label={`Menos parecido comigo: ${a.texto}`}
+                        onClick={() => marcar(p.id, 'menos', a.id)}
+                        className={`h-[30px] w-[64px] rounded-[8px] border text-[11px] font-bold transition ${ehMenos ? 'border-[#ef4444] bg-[#ef4444] text-white' : 'border-[var(--border3)] text-white/60 hover:border-[#ef4444] hover:text-white'}`}
+                      >
+                        {ehMenos ? '✓ Menos' : 'Menos'}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )) : (
@@ -533,6 +601,32 @@ export default function FormularioDisc() {
                   )}
                   {h.observacoes && (
                     <span className="w-full text-white/45">{h.observacoes}</span>
+                  )}
+                  {h.scores && h.scores.D !== undefined && questionario.perfis && (
+                    <button
+                      type="button"
+                      onClick={() => setRelatorioAberto((atual) => (atual === h.id ? null : h.id))}
+                      className="ml-auto rounded-[8px] border border-[var(--border3)] px-2.5 py-1 text-[11px] font-bold text-white/80 hover:border-[#7C3AED] hover:text-white"
+                    >
+                      {relatorioAberto === h.id ? 'Fechar relatório' : 'Ver relatório'}
+                    </button>
+                  )}
+                  {relatorioAberto === h.id && h.scores && questionario.perfis && (
+                    <div className="w-full pt-2">
+                      <RelatorioDisc
+                        dados={{
+                          nome: funcionarios.find((f) => f.id === funcionarioId)?.nome ?? 'Funcionário',
+                          data: h.dataAvaliacao,
+                          scores: { D: h.scores.D ?? 0, I: h.scores.I ?? 0, S: h.scores.S ?? 0, C: h.scores.C ?? 0 },
+                          observacoes: h.observacoes,
+                          aplicadoPor: h.aplicadoPor,
+                        }}
+                        perfis={questionario.perfis}
+                        nomes={rotulos}
+                        ramo={questionario.ramo ?? 'OUTRO'}
+                        aviso={questionario.aviso}
+                      />
+                    </div>
                   )}
                 </li>
               ))}
