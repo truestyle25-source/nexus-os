@@ -49,6 +49,7 @@ import { montarVerbas, devePagarMulta, diasDeContrato, TIPOS_DESLIGAMENTO } from
 import { dataBr, valorBr, empresaDoUsuario } from './rh.utils.js';
 import { gerarPdf, type Bloco } from '../../lib/pdf.js';
 import type { TipoAviso } from './verbas.js';
+import { apurarFgtsDaFolha, apurarFgtsRescisao, enquadrarFgts, estimarDepositosFgts, fgtsSobreValor } from '../../lib/fgts.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 
 /**
@@ -1657,7 +1658,45 @@ export async function rhRoutes(app: FastifyInstance) {
     alineas: z.array(z.string()).default([]),
     observacoes: z.string().optional(),
     documentos: z.array(z.string()).default([]),
+    /** Saldo do FGTS para fins rescisórios, do extrato da Caixa. Vazio = estimar. */
+    saldoFgtsExtrato: z.number().min(0).nullable().optional(),
   });
+
+  /**
+   * Depósitos de FGTS do contrato, estimados pelo histórico do NEXUS (folhas
+   * processadas e 13º) e, nos meses sem folha no sistema, pelo salário do cadastro.
+   */
+  async function estimarDepositosDoContrato(
+    empresaId: string,
+    func: { id: string; salario: any; dataAdmissao: Date | null; tipoContrato: string | null },
+    dataDesligamento: Date,
+  ) {
+    const [lancamentos, decimos] = await Promise.all([
+      prisma.lancamentoFolha.findMany({
+        where: { empresaId, funcionarioId: func.id },
+        select: { codigo: true, descricao: true, tipo: true, valor: true, observacoes: true, folha: { select: { competencia: true } } },
+      }),
+      prisma.decimoTerceiro.findMany({ where: { empresaId, funcionarioId: func.id }, select: { ano: true, valorBruto: true } }),
+    ]);
+    const porComp = new Map<string, typeof lancamentos>();
+    for (const l of lancamentos) {
+      const lista = porComp.get(l.folha.competencia) ?? [];
+      lista.push(l);
+      porComp.set(l.folha.competencia, lista);
+    }
+    const fgtsPorCompetencia = new Map<string, number>();
+    for (const [comp, lista] of porComp) fgtsPorCompetencia.set(comp, apurarFgtsDaFolha(lista as any, func.tipoContrato).valor);
+    const { aliquota } = enquadrarFgts(func.tipoContrato);
+    const fgts13PorAno = new Map<number, number>(decimos.map((d) => [d.ano, fgtsSobreValor(Number(d.valorBruto), aliquota)]));
+    return estimarDepositosFgts({
+      dataAdmissao: func.dataAdmissao,
+      dataDesligamento,
+      salario: Number(func.salario ?? 0),
+      tipoContrato: func.tipoContrato,
+      fgtsPorCompetencia,
+      fgts13PorAno,
+    });
+  }
 
   /**
    *
@@ -1668,10 +1707,11 @@ export async function rhRoutes(app: FastifyInstance) {
    */
   async function apurarVerbas(req: any, entrada: {
     funcionarioId: string; data: string; tipo: string; aviso: TipoAviso; saldoDias: number;
+    saldoFgtsExtrato?: number | null;
   }) {
     const funcionario = await prisma.funcionario.findFirst({
       where: { id: entrada.funcionarioId, empresaId: req.user.empresaId },
-      select: { id: true, nome: true, salario: true, dataAdmissao: true, dataDesligamento: true },
+      select: { id: true, nome: true, salario: true, dataAdmissao: true, dataDesligamento: true, tipoContrato: true },
     });
     if (!funcionario) throw new ErroDeNegocio('Funcionário não encontrado nesta empresa.', 404);
     if (funcionario.dataDesligamento) throw new ErroDeNegocio('Este funcionário já possui desligamento registrado.', 409);
@@ -1692,7 +1732,39 @@ export async function rhRoutes(app: FastifyInstance) {
       aviso: entrada.aviso,
       saldoDias: entrada.saldoDias,
     });
-    return { funcionario, dataDesligamento, verbas };
+    const estimativa = await estimarDepositosDoContrato(req.user.empresaId, funcionario, dataDesligamento);
+    const fgts = {
+      ...apurarFgtsRescisao({
+        tipo: entrada.tipo,
+        tipoContrato: funcionario.tipoContrato,
+        saldoSalario: verbas.saldoSalario,
+        avisoPrevio: verbas.avisoPrevio,
+        decimoTerceiro: verbas.decimoTerceiro,
+        saldoExtrato: entrada.saldoFgtsExtrato,
+        depositosEstimados: estimativa.total,
+      }),
+      mesesNexus: estimativa.mesesNexus,
+      mesesCadastro: estimativa.mesesCadastro,
+    };
+    return { funcionario, dataDesligamento, verbas, fgts };
+  }
+
+  /**
+   * FGTS de um desligamento já gravado, a partir do SNAPSHOT das verbas: o FGTS
+   * do mês da rescisão (saldo + aviso + 13º) e a multa sobre `saldoFgts`.
+   */
+  function fgtsDoDesligamento(d: any, tipoContrato: string | null | undefined, saldoExtrato?: number | null) {
+    const usarExtrato = saldoExtrato !== undefined && saldoExtrato !== null;
+    const r = apurarFgtsRescisao({
+      tipo: d.tipo,
+      tipoContrato,
+      saldoSalario: Number(d.verbasSaldo ?? 0),
+      avisoPrevio: Number(d.verbasAviso ?? 0),
+      decimoTerceiro: Number(d.verbas13 ?? 0),
+      saldoExtrato: usarExtrato ? saldoExtrato : (d.fgtsApurado ? Number(d.saldoFgts ?? 0) : null),
+      depositosEstimados: Number(d.saldoFgts ?? 0),
+    });
+    return r;
   }
 
   /** Lista os desligamentos da empresa, com o funcionário embutido. */
@@ -1701,11 +1773,11 @@ export async function rhRoutes(app: FastifyInstance) {
       where: { empresaId: req.user.empresaId },
       include: {
         funcionario: {
-          select: { id: true, nome: true, matricula: true, cpf: true, salario: true, cargo: { select: { nome: true } } },
+          select: { id: true, nome: true, matricula: true, cpf: true, salario: true, tipoContrato: true, cargo: { select: { nome: true } } },
         },
       },
       orderBy: { createdAt: 'desc' },
-    });
+    }).then((lista) => lista.map((d) => ({ ...d, fgts: fgtsDoDesligamento(d, d.funcionario?.tipoContrato) })));
   });
 
   /**
@@ -1722,15 +1794,17 @@ export async function rhRoutes(app: FastifyInstance) {
     if (!d.funcionarioId || !d.data || !d.tipo) {
       throw new ErroDeNegocio('Informe funcionário, data e tipo para apurar as verbas.');
     }
-    const { funcionario, dataDesligamento, verbas } = await apurarVerbas(req, {
+    const { funcionario, dataDesligamento, verbas, fgts } = await apurarVerbas(req, {
       funcionarioId: d.funcionarioId,
       data: d.data,
       tipo: d.tipo,
       aviso: d.aviso ?? 'indenizado',
       saldoDias: d.saldoDias ?? 0,
+      saldoFgtsExtrato: d.saldoFgtsExtrato ?? null,
     });
     return {
       verbas,
+      fgts,
       apuracao: {
         salario: Number(funcionario.salario ?? 0),
         dataAdmissao: funcionario.dataAdmissao,
@@ -1744,7 +1818,7 @@ export async function rhRoutes(app: FastifyInstance) {
   /** Registra um desligamento. 409 se o funcionário já estiver desligado. */
   app.post('/rh/desligamentos', { preHandler: [(app as any).authenticate, await permissaoMiddleware('rh', 'criar')] }, async (req:any) => {
     const d = desligamentoSchema.parse(req.body);
-    const { funcionario, dataDesligamento, verbas } = await apurarVerbas(req, d);
+    const { funcionario, dataDesligamento, verbas, fgts } = await apurarVerbas(req, d);
 
     // Rótulo e enquadramento legal saem do TIPO, não do cliente: antes a tela
     // mandava `tipoLabel`/`art` e o banco guardava o que o navegador enviou.
@@ -1775,10 +1849,13 @@ export async function rhRoutes(app: FastifyInstance) {
           anosCompletos: verbas.anosCompletos,
           diasAviso: verbas.diasAviso,
           verbasTotal: verbas.total,
-          // FGTS e multa: nulos de propósito (ver `montarVerbas`).
-          saldoFgts: verbas.saldoFgts,
-          multaFgts: verbas.multaFgts,
-          fgtsApurado: verbas.fgtsApurado,
+          // FGTS: `saldoFgts` = depósitos do contrato usados na multa. Com o
+          // extrato da Caixa, `fgtsApurado` = true; sem ele, é estimativa pelo
+          // histórico e o termo diz isso. O FGTS do mês da rescisão sai das
+          // verbas gravadas acima (saldo + aviso + 13º), ver `fgtsDoDesligamento`.
+          saldoFgts: fgts.depositosContrato,
+          multaFgts: fgts.multa,
+          fgtsApurado: fgts.origemSaldo === 'EXTRATO',
           alineas: d.alineas,
           observacoes: d.observacoes || null,
           documentos: d.documentos,
@@ -1819,7 +1896,7 @@ export async function rhRoutes(app: FastifyInstance) {
     });
     if (loginDesl.v) await auditarLoginDesativado(req, loginDesl.v.usuarioId, loginDesl.v.nome);
 
-    return desligamento;
+    return { ...desligamento, fgts: fgtsDoDesligamento(desligamento, funcionario.tipoContrato) };
   });
 
   /**
@@ -1837,17 +1914,37 @@ export async function rhRoutes(app: FastifyInstance) {
       observacoes: z.string().nullable().optional(),
       documentos: z.array(z.string()).optional(),
       alineas: z.array(z.string()).optional(),
+      /** Saldo para fins rescisórios do extrato da Caixa; `null` volta para a estimativa. */
+      saldoFgtsExtrato: z.number().min(0).nullable().optional(),
     }).parse(req.body ?? {});
 
-    const anterior = await prisma.desligamento.findFirst({ where: { id, empresaId: req.user.empresaId } });
+    const anterior = await prisma.desligamento.findFirst({
+      where: { id, empresaId: req.user.empresaId },
+      include: { funcionario: { select: { id: true, salario: true, dataAdmissao: true, tipoContrato: true } } },
+    });
     if (!anterior) throw new ErroDeNegocio('Desligamento não encontrado nesta empresa.', 404);
     if (anterior.status === 'CANCELADO') {
       throw new ErroDeNegocio('Desligamento cancelado não pode ser alterado. Registre um novo desligamento se necessário.', 409);
     }
 
+    // Saldo do FGTS: informar o extrato troca a estimativa pelo valor real e
+    // recalcula a multa. Mandar `null` volta para a estimativa pelo histórico.
+    let dadosFgts: { saldoFgts: number; multaFgts: number; fgtsApurado: boolean } | null = null;
+    if (d.saldoFgtsExtrato !== undefined) {
+      if (d.saldoFgtsExtrato === null) {
+        const est = await estimarDepositosDoContrato(req.user.empresaId, anterior.funcionario as any, anterior.data);
+        const r = fgtsDoDesligamento({ ...anterior, fgtsApurado: false, saldoFgts: est.total }, anterior.funcionario?.tipoContrato);
+        dadosFgts = { saldoFgts: r.depositosContrato, multaFgts: r.multa, fgtsApurado: false };
+      } else {
+        const r = fgtsDoDesligamento(anterior, anterior.funcionario?.tipoContrato, d.saldoFgtsExtrato);
+        dadosFgts = { saldoFgts: r.depositosContrato, multaFgts: r.multa, fgtsApurado: true };
+      }
+    }
+
     const atualizado = await prisma.desligamento.update({
       where: { id },
       data: {
+        ...(dadosFgts ?? {}),
         ...(d.status !== undefined ? { status: d.status } : {}),
         ...(d.observacoes !== undefined ? { observacoes: d.observacoes } : {}),
         ...(d.documentos !== undefined ? { documentos: d.documentos } : {}),
@@ -1858,13 +1955,13 @@ export async function rhRoutes(app: FastifyInstance) {
     await registrarAuditoria({
       usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR',
       entidade: 'Desligamento', entidadeId: id,
-      valorAnterior: { status: anterior.status, observacoes: anterior.observacoes, documentos: anterior.documentos },
-      valorNovo: { status: atualizado.status, observacoes: atualizado.observacoes, documentos: atualizado.documentos },
+      valorAnterior: { status: anterior.status, observacoes: anterior.observacoes, documentos: anterior.documentos, saldoFgts: anterior.saldoFgts === null ? null : String(anterior.saldoFgts), multaFgts: anterior.multaFgts === null ? null : String(anterior.multaFgts) },
+      valorNovo: { status: atualizado.status, observacoes: atualizado.observacoes, documentos: atualizado.documentos, saldoFgts: atualizado.saldoFgts === null ? null : String(atualizado.saldoFgts), multaFgts: atualizado.multaFgts === null ? null : String(atualizado.multaFgts) },
       origem: 'MANUAL', ip: req.ip,
       contexto: `Desligamento ${id} atualizado.`,
     });
 
-    return atualizado;
+    return { ...atualizado, fgts: fgtsDoDesligamento(atualizado, anterior.funcionario?.tipoContrato) };
   });
 
   /**
@@ -2106,6 +2203,36 @@ export async function rhRoutes(app: FastifyInstance) {
     return { arquivados: candidatos.length };
   });
 
+  /** Linhas de FGTS do termo de rescisão (depósito da empresa, fora do total). */
+  function blocosFgtsDoTermo(d: any, tipoContrato: string | null | undefined): Bloco[] {
+    if (enquadrarFgts(tipoContrato).aliquota === 0) {
+      return [{ texto: 'FGTS: não se aplica a este tipo de contrato (estágio/PJ).', espacoAntes: 10, tamanho: 9 }];
+    }
+    // Desligamento gravado antes do cálculo do FGTS: não há saldo guardado.
+    if (d.saldoFgts === null || d.saldoFgts === undefined) {
+      return [{ texto: 'FGTS e multa rescisória: não apurados neste registro (gravado antes do cálculo de FGTS). Informe o saldo do extrato no desligamento para apurar.', espacoAntes: 10, tamanho: 9 }];
+    }
+    const f = fgtsDoDesligamento(d, tipoContrato);
+    const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
+    const blocos: Bloco[] = [
+      { texto: 'FGTS (depósito da empresa na conta vinculada — não integra o total acima)', negrito: true, espacoAntes: 12 },
+      { texto: `FGTS do mês da rescisão (${pct(f.aliquota)} sobre saldo de salário, aviso prévio e 13º = ${valorBr(f.baseMes)}): ${valorBr(f.fgtsMes)}`, espacoAntes: 4, tamanho: 9 },
+      {
+        texto: `Depósitos do contrato (${f.origemSaldo === 'EXTRATO' ? 'saldo para fins rescisórios informado do extrato da Caixa' : 'ESTIMATIVA pelo histórico do NEXUS, sem a correção da Caixa — confira no extrato'}): ${valorBr(f.depositosContrato)}`,
+        espacoAntes: 4, tamanho: 9,
+      },
+    ];
+    if (f.percentualMulta > 0) {
+      blocos.push(
+        { texto: `Multa rescisória do FGTS (${pct(f.percentualMulta)} sobre ${valorBr(f.baseMulta)}): ${valorBr(f.multa)}${f.origemSaldo === 'ESTIMADO' ? ' (estimada)' : ''}`, espacoAntes: 4, tamanho: 9 },
+        { texto: `Total a recolher na guia rescisória do FGTS Digital: ${valorBr(f.totalGuia)}`, negrito: true, espacoAntes: 4, tamanho: 9 },
+      );
+    } else {
+      blocos.push({ texto: `Multa rescisória do FGTS: não devida neste tipo de desligamento (${d.tipoLabel}).`, espacoAntes: 4, tamanho: 9 });
+    }
+    return blocos;
+  }
+
   app.post('/rh/desligamentos/:id/documento', { preHandler: [(app as any).authenticate, await permissaoMiddleware('rh', 'editar')] }, async (req:any, reply:any) => {
     const d = await prisma.desligamento.findFirst({
       where: { id: req.params.id, empresaId: req.user.empresaId },
@@ -2135,9 +2262,7 @@ export async function rhRoutes(app: FastifyInstance) {
         { texto: `Saldo de salário (${d.saldoDias} dia(s)): ${valorBr(d.verbasSaldo)}`, espacoAntes: 4 },
         { texto: `Aviso prévio ${d.aviso === 'trabalhado' ? 'trabalhado' : d.aviso === 'dispensado' ? 'dispensado' : `indenizado (${d.diasAviso ?? 0} dias)`}: ${valorBr(d.verbasAviso)}`, espacoAntes: 4 },
         { texto: 'TOTAL DAS VERBAS APURADAS: ' + valorBr(d.verbasTotal), negrito: true, espacoAntes: 8 },
-        // FGTS e multa dependem do saldo DEPOSITADO, que o NEXUS não tem.
-        // Escrever 8% ou 40% aqui seria inventar número em documento legal.
-        { texto: 'FGTS e multa rescisória: não apurados nesta etapa — dependem do saldo depositado do FGTS, que deve ser verificado no extrato da conta vinculada.', espacoAntes: 10, tamanho: 9 },
+        ...blocosFgtsDoTermo(d, func?.tipoContrato),
         ...(d.observacoes ? [{ texto: d.observacoes, espacoAntes: 14 }] : []),
         {
           texto:
