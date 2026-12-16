@@ -5,7 +5,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import { barramento, eventosRecentes, estatisticas, percentil, registrar, zerarEventos } from './lib/eventos.mjs';
 import { controle, Encerrado } from './lib/controle.mjs';
 import { resumoEmpresas, conexoesBanco } from './lib/banco.mjs';
@@ -69,7 +69,8 @@ async function rodar() {
 async function reiniciar() {
   if (['RODANDO', 'PAUSADA', 'ENCERRANDO'].includes(controle.estado)) return { erro: 'Encerre a simulação antes de reiniciar.' };
   const script = path.join(RAIZ, 'scripts', 'reiniciar-banco.sh');
-  execFileSync('bash', [script], { stdio: 'pipe' });
+  const codigo = await new Promise((ok) => spawn('bash', [script], { stdio: 'ignore', detached: true }).on('exit', ok));
+  if (codigo !== 0) return { erro: `Falha ao recriar o banco (código ${codigo}).` };
   zerarEventos(); reiniciarSemente(); limparNomes();
   Object.assign(estado, { empresas: {}, diaAtual: null, diasConcluidos: [], inicio: null, fim: null });
   controle.estado = 'PARADA';

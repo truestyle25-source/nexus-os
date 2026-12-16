@@ -73,10 +73,10 @@ async function abrirEmpresa(def, estado) {
       const codigoBarras = ean13(`789${idxEmpresa}${String(seqProduto).padStart(8, '0')}`);
       const r = await chamar(dono, 'POST', '/produtos', {
         nome, sku: `${def.chave.slice(0, 3)}-${String(seqProduto).padStart(4, '0')}`, codigoBarras, categoriaId: categorias[cat], fornecedorId: emp.fornecedores[seqProduto % Math.max(1, emp.fornecedores.length)]?.id,
-        custo, precoVenda: preco, unidade: /kg/i.test(nome) ? 'KG' : 'UN', estoqueMinimo: 10, estoqueMaximo: 500,
+        custo, precoVenda: preco, unidade: / kg\b/i.test(nome) ? 'KG' : 'UN', vendaFracionada: / kg\b/i.test(nome), estoqueMinimo: 10, estoqueMaximo: 500,
       }, { ...ctx, modulo: 'produtos', operacao: `Cadastrar produto ${nome}` });
       if (!r.ok) continue;
-      const produto = { id: r.dados.id, nome, preco, custo, categoria: cat, unidade: /kg/i.test(nome) ? 'KG' : 'UN' };
+      const produto = { id: r.dados.id, nome, preco, custo, categoria: cat, unidade: / kg\b/i.test(nome) ? 'KG' : 'UN' };
       if (def.grade) {
         const g = await chamar(dono, 'POST', `/produtos/${produto.id}/grade`, { tamanhos: def.grade.tamanhos, cores: def.grade.cores, gerarCodigos: true }, { ...ctx, modulo: 'produtos', operacao: `Gerar grade de ${nome}` });
         const filhos = g.dados?.variacoes ?? [];
