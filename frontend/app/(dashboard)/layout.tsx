@@ -510,7 +510,7 @@ export default function DashboardLayout({
             </div>
           </div>
           <div className="flex items-center gap-3">
-            {/* Busca global — GET /pesquisa-global (mesmo endpoint do módulo Pesquisa) */}
+            {/* Busca global — GET /pesquisa-global (a antiga tela /pesquisa foi retirada em 15/12/2026) */}
             <div className="relative" ref={buscaRef}>
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--nx-ink-3)]" />
               <input
@@ -545,7 +545,7 @@ export default function DashboardLayout({
                 <div className="absolute right-0 top-full mt-2 w-[26rem] rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-border)] shadow-[0_20px_60px_var(--nx-shadow-pop)] overflow-hidden z-50">
                   <div className="px-4 py-2.5 border-b border-[var(--nx-border)] flex items-center justify-between">
                     <span className="text-[11px] text-[var(--nx-ink-2)]">
-                      {traduzir('busca_titulo', 'Pesquisa global — produtos, clientes, RH, fornecedores e vendas')}
+                      {traduzir('busca_titulo', 'Resultados da busca')}
                     </span>
                     {buscando && <span className="text-[10px] text-[var(--nx-accent-2)]">Buscando…</span>}
                   </div>
@@ -583,14 +583,6 @@ export default function DashboardLayout({
                       })}
                     </div>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={() => abrirResultado(`/pesquisa`)}
-                    className="w-full text-center text-[11.5px] text-[var(--nx-accent-2)] hover:text-[var(--nx-ink)] border-t border-[var(--nx-border)] py-2.5 transition-colors"
-                  >
-                    {traduzir('busca_completa', 'Abrir pesquisa completa')}
-                  </button>
                 </div>
               )}
             </div>
