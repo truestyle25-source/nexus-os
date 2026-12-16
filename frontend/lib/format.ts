@@ -114,8 +114,12 @@ function paraData(iso: string | Date | null | undefined): Date | null {
   // Data sem hora ("2025-09-22") é interpretada como UTC pelo navegador e,
   // em fusos negativos, voltaria um dia. Ancorar no meio-dia local elimina
   // esse deslocamento — vale para TODA tela que mostra data vinda do backend.
-  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso)
-    ? new Date(`${iso}T12:00:00`)
+  // O mesmo vale para a data que o servidor devolve como meia-noite UTC
+  // ("2026-01-10T00:00:00.000Z" — colunas só de data, como a admissão): em
+  // Brasília virava 21h do dia 09 e a tela mostrava 09/01.
+  const soData = /^(\d{4}-\d{2}-\d{2})(T00:00:00(\.000)?Z)?$/.exec(iso);
+  const d = soData
+    ? new Date(`${soData[1]}T12:00:00`)
     : new Date(iso);
   return Number.isNaN(d.getTime()) ? null : d;
 }
