@@ -29,11 +29,12 @@ for (const e of Object.values(est.empresas)) {
   // estoque: inicial − vendido, produto a produto, filial a filial
   let difs = 0; const exemplos = [];
   for (const p of e.produtos.filter((x) => !x.ajustado)) for (const [filialId, ini] of Object.entries(p.estoqueInicial ?? {})) {
-    const esperado = Math.round((ini - (vendidoPorProdutoFilial.get(`${p.id}|${filialId}`) ?? 0)) * 1000) / 1000;
+    const comprado = Number((await db.query(`select coalesce(sum(coalesce(i."quantidadeBase", i.quantidade)),0) n from "CompraItem" i join "Compra" c on c.id=i."compraId" where i."produtoId"=$1 and c."filialId"=$2 and c.status::text='RECEBIDA'`, [p.id, filialId])).rows[0].n);
+    const esperado = Math.round((ini + comprado - (vendidoPorProdutoFilial.get(`${p.id}|${filialId}`) ?? 0)) * 1000) / 1000;
     const q = Number((await db.query('select quantidade from "Estoque" where "produtoId"=$1 and "filialId"=$2', [p.id, filialId])).rows[0]?.quantidade);
     if (Math.abs(q - esperado) > 0.0005) { difs++; if (exemplos.length < 3) exemplos.push(`${p.nome}: esperado ${esperado}, banco ${q}`); }
   }
-  conf(e.chave, 'produtos com saldo ≠ inicial − vendido', 0, difs + (exemplos.length ? ` (${exemplos.join('; ')})` : ''));
+  conf(e.chave, 'produtos com saldo ≠ inicial + comprado − vendido', 0, difs + (exemplos.length ? ` (${exemplos.join('; ')})` : ''));
   conf(e.chave, 'vendas duplicadas pela mesma chave de idempotência', 0, Number((await db.query('select count(*) n from (select "key" from "IdempotencyKey" where "empresaId"=$1 group by "key" having count(*)>1) x', [e.empresaId]).catch(() => ({ rows: [{ n: 'tabela sem coluna chave' }] }))).rows[0].n));
   conf(e.chave, 'vendas sem baixa de estoque (sem movimentação VENDA)', 0, Number((await db.query(`select count(*) n from "Venda" v where v."empresaId"=$1 and not exists (select 1 from "EstoqueMovimentacao" m where m."empresaId"=v."empresaId" and m.documento=v.id)`, [e.empresaId]).catch((x) => ({ rows: [{ n: 'consulta: ' + x.message.slice(0, 60) }] }))).rows[0].n));
   conf(e.chave, 'saldos negativos', 0, Number((await db.query('select count(*) n from "Estoque" where "empresaId"=$1 and quantidade<0', [e.empresaId])).rows[0].n));
