@@ -12,7 +12,7 @@ import { comoSistema } from '../../lib/tenant-context.js';
 import { enviarEmail } from '../../lib/email.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { ehAdminPlataforma, emailsAdminPlataforma } from '../assinatura/acesso.service.js';
+import { emailsAdminPlataforma, papelNaPlataforma } from '../assinatura/acesso.service.js';
 
 export const CATEGORIAS_CHAMADO = ['DUVIDA', 'PROBLEMA', 'FISCAL', 'COBRANCA', 'SUGESTAO'] as const;
 const HORA = 3_600_000;
@@ -48,8 +48,13 @@ export async function suporteRoutes(app: FastifyInstance) {
   });
 
   // Cada pessoa vê os próprios chamados (a mensagem pode ter detalhe que só ela deve ver).
-  app.get('/suporte/chamados', autenticado, async (req: any) =>
-    prisma.chamadoSuporte.findMany({ where: { empresaId: req.user.empresaId, usuarioId: req.user.id }, orderBy: { createdAt: 'desc' }, take: 50 }));
+  // naoLidas = mensagens da equipe que a pessoa ainda não abriu (conversa de 16/12/2026).
+  app.get('/suporte/chamados', autenticado, async (req: any) => {
+    const lista = await prisma.chamadoSuporte.findMany({ where: { empresaId: req.user.empresaId, usuarioId: req.user.id }, orderBy: { createdAt: 'desc' }, take: 50 });
+    const naoLidas = await prisma.mensagemChamado.groupBy({ by: ['chamadoId'], where: { empresaId: req.user.empresaId, chamadoId: { in: lista.map((c) => c.id) }, autor: 'SUPORTE', lidaEm: null }, _count: { _all: true } });
+    const mapa = new Map(naoLidas.map((n) => [n.chamadoId, n._count._all]));
+    return lista.map((c) => ({ ...c, naoLidas: mapa.get(c.id) ?? 0 }));
+  });
 
   app.post('/suporte/chamados/:id/fechar', autenticado, async (req: any) => {
     const r = await prisma.chamadoSuporte.updateMany({ where: { id: id.parse(req.params).id, empresaId: req.user.empresaId, usuarioId: req.user.id }, data: { status: 'FECHADO' } });
@@ -57,9 +62,9 @@ export async function suporteRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // ---- Painel da plataforma ----
+  // ---- Painel da plataforma (dono e equipe de suporte) ----
   const soAdmin = async (req: any, reply: any) => {
-    const r = await ehAdminPlataforma(req.user.id);
+    const r = await papelNaPlataforma(req.user.id);
     if (!r.ok) return reply.status(403).send({ error: r.motivo });
   };
   const admin = { preHandler: [(app as any).authenticate, soAdmin] };
@@ -72,8 +77,21 @@ export async function suporteRoutes(app: FastifyInstance) {
         include: { empresa: { select: { nome: true } } },
       });
       const usuarios = new Map((await prisma.usuario.findMany({ where: { id: { in: [...new Set(chamados.map((c) => c.usuarioId))] } }, select: { id: true, nome: true } })).map((u) => [u.id, u.nome]));
+      const contagem = await prisma.mensagemChamado.groupBy({ by: ['chamadoId', 'autor'], where: { chamadoId: { in: chamados.map((c) => c.id) } }, _count: { _all: true }, _max: { createdAt: true } });
+      const naoLidas = await prisma.mensagemChamado.groupBy({ by: ['chamadoId'], where: { chamadoId: { in: chamados.map((c) => c.id) }, autor: 'CLIENTE', lidaEm: null }, _count: { _all: true } });
+      const nl = new Map(naoLidas.map((n) => [n.chamadoId, n._count._all]));
+      const ultima = new Map<string, Date>();
+      const total = new Map<string, number>();
+      for (const g of contagem) {
+        total.set(g.chamadoId, (total.get(g.chamadoId) ?? 0) + g._count._all);
+        const d = g._max.createdAt;
+        if (d && (!ultima.get(g.chamadoId) || d > ultima.get(g.chamadoId)!)) ultima.set(g.chamadoId, d);
+      }
       const agora = Date.now();
-      return chamados.map(({ empresa, ...c }) => ({ ...c, empresaNome: empresa.nome, usuarioNome: usuarios.get(c.usuarioId) ?? '—', atrasado: c.status === 'ABERTO' && c.prazo.getTime() < agora }));
+      return chamados.map(({ empresa, ...c }) => ({
+        ...c, empresaNome: empresa.nome, usuarioNome: usuarios.get(c.usuarioId) ?? '—', atrasado: c.status === 'ABERTO' && c.prazo.getTime() < agora,
+        mensagens: total.get(c.id) ?? 0, naoLidas: nl.get(c.id) ?? 0, ultimaMensagemEm: ultima.get(c.id) ?? c.respondidoEm ?? c.createdAt,
+      }));
     });
   });
 

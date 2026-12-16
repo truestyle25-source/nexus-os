@@ -8,6 +8,7 @@ import ListaClientes, { type Indicadores, type LinhaCliente } from '@/components
 import FichaCliente from '@/components/plataforma/FichaCliente';
 import { VisaoGeral, Cobrancas, TabelaPrecos, Avisos, Historico } from '@/components/plataforma/AbasAdmin';
 import Chamados from '@/components/plataforma/Chamados';
+import AcessosClientes from '@/components/plataforma/AcessosClientes';
 
 /**
  * NEXUS Admin — painel do dono da plataforma (etapa B · S2, ampliado em 04/12/2026).
@@ -30,9 +31,12 @@ const ABAS = [
   { id: 'precos', rotulo: 'Tabela de preços' },
   { id: 'avisos', rotulo: 'Avisos aos clientes' },
   { id: 'chamados', rotulo: 'Chamados' },
+  { id: 'acessos', rotulo: 'Acesso às contas' },
   { id: 'historico', rotulo: 'Histórico' },
 ] as const;
 type Aba = (typeof ABAS)[number]['id'];
+/** 16/12/2026: a equipe de suporte (PLATAFORMA_SUPORTE_EMAILS) vê só estas abas. */
+const ABAS_DA_EQUIPE: Aba[] = ['chamados', 'acessos'];
 
 export default function PlataformaPage() {
   const [resumo, setResumo] = useState<Resumo | null>(null);
@@ -40,8 +44,12 @@ export default function PlataformaPage() {
   const [aba, setAba] = useState<Aba>('clientes');
   const [cliente, setCliente] = useState<string | null>(null);
   const [mensagem, setMensagem] = useState<{ texto: string; ok: boolean } | null>(null);
+  const [soEquipe, setSoEquipe] = useState(false);
 
   const carregar = useCallback(() => {
+    api.get<{ ok: boolean; admin?: boolean }>('/plataforma/acesso').then(({ data }) => {
+      if (data?.ok && data.admin === false) { setSoEquipe(true); setAba((a) => (ABAS_DA_EQUIPE.includes(a) ? a : 'chamados')); }
+    }).catch(() => undefined);
     api.get<Resumo>('/plataforma/resumo')
       .then(({ data }) => { setResumo(data); setErro(null); })
       .catch((e: any) => setErro(e?.message || 'Não foi possível carregar.'));
@@ -66,7 +74,7 @@ export default function PlataformaPage() {
     window.setTimeout(() => setMensagem((m) => (m?.texto === texto ? null : m)), 6000);
   }, []);
 
-  if (erro && !resumo) {
+  if (erro && !resumo && !soEquipe) {
     return (
       <main className="p-6 md:p-8 space-y-5 max-w-[1400px] mx-auto">
         <ModuleHeader kicker="Sistema" title="NEXUS Admin" />
@@ -85,7 +93,7 @@ export default function PlataformaPage() {
       />
 
       <nav className="flex flex-wrap gap-2" aria-label="Seções do NEXUS Admin">
-        {ABAS.map((a) => (
+        {ABAS.filter((a) => !soEquipe || ABAS_DA_EQUIPE.includes(a.id)).map((a) => (
           <button key={a.id} type="button" onClick={() => { setAba(a.id); if (a.id !== 'clientes') abrirCliente(null); else if (aba === 'clientes') abrirCliente(null); }}
             aria-current={aba === a.id ? 'page' : undefined}
             className={`h-9 px-4 rounded-[10px] border text-[12.5px] ${aba === a.id ? 'border-white bg-white text-black font-medium' : 'border-white/[0.06] bg-[#1A1A2E] text-white/55 hover:text-white'}`}>
@@ -99,7 +107,11 @@ export default function PlataformaPage() {
         <div role="status" className={`rounded-[12px] border px-4 py-2.5 text-[13px] ${mensagem.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-red-500/30 bg-red-500/10 text-red-200'}`}>{mensagem.texto}</div>
       )}
 
-      {!resumo ? (
+      {aba === 'acessos' ? (
+        <AcessosClientes />
+      ) : aba === 'chamados' && soEquipe ? (
+        <Chamados abertos={0} />
+      ) : !resumo ? (
         <div className="h-64 bg-[#1A1A2E] border border-white/[0.06] rounded-[16px] animate-pulse" />
       ) : aba === 'clientes' ? (
         cliente

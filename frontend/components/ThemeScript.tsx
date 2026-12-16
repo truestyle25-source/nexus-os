@@ -38,6 +38,9 @@ const CODIGO = `
     raiz.setAttribute('data-theme', theme);
     raiz.setAttribute('data-densidade', densidade);
     raiz.style.setProperty('--nx-accent', cor);
+    var c = String(cor).toUpperCase();
+    raiz.style.setProperty('--nx-accent-rgb', parseInt(c.slice(1, 3), 16) + ' ' + parseInt(c.slice(3, 5), 16) + ' ' + parseInt(c.slice(5, 7), 16));
+    if (c !== '#7C3AED' && c !== '#9F8CF5') raiz.setAttribute('data-cor', 'personalizada');
     raiz.style.colorScheme = theme === 'claro' ? 'light' : 'dark';
 
     // Idioma da interface. Em inglês/espanhol a página fica escondida até o

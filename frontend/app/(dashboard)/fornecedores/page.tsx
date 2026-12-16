@@ -596,21 +596,23 @@ function listaCondicoes(valor?: string) {
       <style>{`
         /* Design system "nexus-fornecedores-add-v2" — cores exatas do artefato. */
         @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .72; transform: scale(1.05); } }
-        .nx-card { background: var(--nx-surface); border: 1px solid var(--nx-border); border-radius: 16px; padding: 18px; }
+        .nx-card { background: var(--nx-surface); border: 1px solid var(--nx-border); border-radius: 14px; padding: 14px; }
         .nx-input { background: var(--nx-surface-3); border: 1px solid var(--nx-border); border-radius: 8px; height: 42px; color: var(--nx-ink); font-size: 13px; padding: 0 12px; outline: none; width: 100%; transition: border-color .15s; box-sizing: border-box; }
         .nx-input:focus { border-color: var(--nx-accent); }
         .nx-back { background: var(--nx-surface-2); border: 1px solid var(--nx-border); border-radius: 20px; padding: 6px 14px; font-size: 12px; color: var(--nx-ink-2); margin-bottom: 16px; cursor: pointer; }
         .nx-back:hover { color: var(--nx-ink); }
-        .nx-ia { position: relative; background: var(--nx-surface-2); border: 1px solid var(--nx-border); border-radius: 16px; padding: 16px 18px; display: flex; align-items: center; gap: 14px; margin-bottom: 20px; overflow: hidden; }
+        .nx-ia { position: relative; background: var(--nx-surface-2); border: 1px solid var(--nx-border); border-radius: 14px; padding: 10px 14px; display: flex; align-items: center; gap: 12px; margin-bottom: 14px; overflow: hidden; }
         .nx-ia::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--nx-accent), transparent); }
-        .nx-ia-icon { width: 42px; height: 42px; border-radius: 12px; background: var(--nx-accent); display: flex; align-items: center; justify-content: center; animation: pulse 2s ease-in-out infinite; flex-shrink: 0; }
-        .nx-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px; }
-        .nx-kpi { background: var(--nx-surface); border: 1px solid var(--nx-border); border-radius: 14px; padding: 16px; }
+        .nx-ia-icon { width: 34px; height: 34px; border-radius: 12px; background: var(--nx-accent); display: flex; align-items: center; justify-content: center; animation: pulse 2s ease-in-out infinite; flex-shrink: 0; }
+        .nx-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+        .nx-kpi { background: var(--nx-surface); border: 1px solid var(--nx-border); border-radius: 12px; padding: 12px 14px; }
         .nx-tab { background: var(--nx-surface); border: 1px solid var(--nx-border); color: var(--nx-ink-2); font-size: 12px; padding: 8px 16px; border-radius: 20px; cursor: pointer; font-family: inherit; }
         .nx-tab.ativa { background: var(--nx-surface-2); color: var(--nx-ink); border-color: var(--nx-accent); }
-        .nx-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
+        /* 16/12/2026: a tela não passa mais da largura (minmax(0,…) deixa a tabela rolar dentro do card). */
+        .nx-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 14px; }
+        .nx-grid > * { min-width: 0; }
         .nx-th { font-size: 10px; color: var(--nx-ink-2); text-transform: uppercase; letter-spacing: .5px; padding: 10px 8px; border-bottom: 1px solid var(--nx-border); text-align: left; }
-        .nx-td { font-size: 12px; color: var(--nx-ink-2); padding: 12px 8px; border-bottom: 1px solid var(--nx-border); vertical-align: middle; }
+        .nx-td { font-size: 12px; color: var(--nx-ink-2); padding: 9px 8px; border-bottom: 1px solid var(--nx-border); vertical-align: middle; }
         .nx-avatar { width: 32px; height: 32px; background: var(--nx-surface-2); border-radius: 8px; font-weight: bold; font-size: 12px; color: var(--nx-ink); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .nx-tag { background: var(--nx-surface-2); border: 1px solid var(--nx-border); border-radius: 6px; padding: 3px 8px; font-size: 10px; color: var(--nx-ink-2); display: inline-block; }
         .nx-badge { border-radius: 12px; padding: 4px 10px; font-size: 10px; display: inline-block; }
@@ -631,7 +633,8 @@ function listaCondicoes(valor?: string) {
         .nx-toast.show { transform: translateY(0); opacity: 1; }
         textarea.nx-input { height: 80px; padding: 10px 12px; resize: vertical; font-family: inherit; }
         select.nx-input { appearance: none; cursor: pointer; }
-        @media (max-width: 1100px) { .nx-kpis { grid-template-columns: repeat(2, 1fr); } .nx-grid { grid-template-columns: 1fr; } }
+        @media (max-width: 1500px) { .nx-grid { grid-template-columns: minmax(0, 1fr); } }
+        @media (max-width: 1100px) { .nx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .nx-grid { grid-template-columns: minmax(0, 1fr); } }
         @media (max-width: 760px) { .nx-form { grid-template-columns: 1fr; } }
         @media (max-width: 1023px) { .nx-grid { grid-template-columns: minmax(0, 1fr); } }
       `}</style>
@@ -640,10 +643,10 @@ function listaCondicoes(valor?: string) {
       <button type="button" className="nx-back" onClick={() => router.push('/')}>← Dashboard</button>
 
       {/* Identidade e busca da página — não constituem uma segunda topbar */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
           <div className="nx-label" style={{ marginBottom: 6 }}>GESTÃO</div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, color: 'var(--nx-ink)', lineHeight: 1.2, margin: 0 }}>{traduzir('fornecedores', "Fornecedores")}</h1>
+          <h1 style={{ fontSize: 20, fontWeight: 700, color: 'var(--nx-ink)', lineHeight: 1.2, margin: 0 }}>{traduzir('fornecedores', "Fornecedores")}</h1>
           <p style={{ fontSize: 13, color: 'var(--nx-ink-2)', margin: '5px 0 0' }}>Parceiros, categorias e desempenho de compra</p>
         </div>
         <div style={{ position: 'relative', width: 280, maxWidth: '100%' }}>
@@ -682,7 +685,7 @@ function listaCondicoes(valor?: string) {
           <div className="nx-kpis">
             {kpiCards.map((k) => (
               <div className="nx-kpi" key={k.id} id={k.id}>
-                <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--nx-ink)' }}>{k.valor}</div>
+                <div style={{ fontSize: 19, fontWeight: 700, color: 'var(--nx-ink)' }}>{k.valor}</div>
                 <div className="nx-label" style={{ color: 'var(--nx-ink-2)', marginTop: 6 }}>{k.label}</div>
                 <div style={{ fontSize: 11, marginTop: 6, color: k.subiu ? 'var(--nx-green)' : 'var(--nx-red)' }}>
                   {k.subiu ? '▲' : '▼'} {k.delta}

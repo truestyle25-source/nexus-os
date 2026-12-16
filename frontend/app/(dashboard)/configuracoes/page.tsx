@@ -30,6 +30,7 @@ import {
   CHAVE_APARENCIA,
   COR_PRINCIPAL_POR_TEMA,
   CORES_PRINCIPAIS,
+  NOME_DA_COR,
   salvarAparencia,
   type Aparencia,
 } from '@/lib/theme';
@@ -2060,11 +2061,11 @@ export default function ConfiguracoesPage() {
                         key={cor}
                         type="button"
                         aria-pressed={ativo}
-                        aria-label={`Usar a cor ${cor}`}
-                        title={cor}
+                        aria-label={`Usar a cor ${NOME_DA_COR[cor] ?? cor}`}
+                        title={NOME_DA_COR[cor] ?? cor}
                         onClick={() => {
                           mudarAparencia({ corPrincipal: cor });
-                          addToast(`Cor principal: ${cor}`, 'success');
+                          addToast(`Cor principal: ${NOME_DA_COR[cor] ?? cor}`, 'success');
                         }}
                         className="h-10 w-10 rounded-[10px] border transition-transform duration-200 hover:scale-105"
                         style={{
