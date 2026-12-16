@@ -94,6 +94,12 @@ export function criarTradutor(dic: Dicionario) {
   function exatoOuVariante(t: string): string | undefined {
     const direto = exato.get(t) ?? porMaiusculas(t);
     if (direto !== undefined) return direto;
+    // "vendas" no meio da frase, com o dicionário tendo só "Vendas".
+    const c0 = t.charAt(0);
+    if (c0 && c0 !== c0.toUpperCase()) {
+      const cap = exato.get(c0.toUpperCase() + t.slice(1));
+      if (cap !== undefined) return cap.charAt(0).toLowerCase() + cap.slice(1);
+    }
     // "Nome:" / "Nome *" / "Carregando…" / "• Item": tenta sem a pontuação da ponta.
     const m = /^([•·\-–—▸►→✓✔✕✖×\s]*)(.*?)([\s:*…!?.]*)$/u.exec(t);
     if (m && (m[1] || m[3]) && m[2]) {
@@ -128,15 +134,35 @@ export function criarTradutor(dic: Dicionario) {
         if (mod.curto && partes.some((p) => !SO_VALOR.test(p))) continue;
         // Parte variável com cara de frase inteira (7+ palavras) indica que o
         // modelo pegou um texto que não é dele ("Produto {0}" engolindo uma frase).
-        if (partes.some((p) => p.trim().split(/\s+/).length >= 7)) continue;
+        if (partes.some((p) => p.trim().split(/\s+/).length >= 7 && exatoOuVariante(p.trim()) === undefined)) continue;
         return mod.destino.replace(/\u0000(\d+)\u0000/g, (_x, i) => {
           const v = r[Number(i)] ?? '';
           // A parte variável às vezes também é uma frase do sistema (ex.: um status).
-          return exato.get(v.trim()) ?? v;
+          const ini = /^\s*/.exec(v)?.[0] ?? '';
+          const fim = /\s*$/.exec(v)?.[0] ?? '';
+          const tv = exatoOuVariante(v.trim());
+          return tv !== undefined ? ini + tv + fim : v;
         });
       }
     }
     return undefined;
+  }
+
+  // Último recurso: texto montado juntando frases do sistema ("A • B",
+  // "Rótulo: frase. Fórmula"). Traduz cada pedaço que existir no dicionário.
+  const SEPARADOR = /(\s+[•·|—–]\s+|(?<=[.:!?])\s+)/;
+  function porPedacos(t: string): string | undefined {
+    const pedacos = t.split(SEPARADOR);
+    if (pedacos.length < 3) return undefined;
+    let mudou = false;
+    const r = pedacos.map((p, i) => {
+      if (i % 2 === 1 || !p.trim()) return p;
+      const x = exatoOuVariante(p.trim()) ?? porModelo(p.trim());
+      if (x === undefined) return p;
+      mudou = true;
+      return x;
+    });
+    return mudou ? r.join('') : undefined;
   }
 
   /** Traduz um texto preservando os espaços das pontas. */
@@ -146,7 +172,7 @@ export function criarTradutor(dic: Dicionario) {
     let resultado: string | null = null;
     if (LETRA.test(bruto)) {
       const nucleo = bruto.replace(/\s+/g, ' ').trim();
-      const r = exatoOuVariante(nucleo) ?? porModelo(nucleo);
+      const r = exatoOuVariante(nucleo) ?? porModelo(nucleo) ?? porPedacos(nucleo);
       if (r === undefined && /\n/.test(bruto.trim())) {
         // Texto com várias linhas (alert/confirm): traduz linha a linha.
         let mudou = false;
