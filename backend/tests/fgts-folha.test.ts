@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma.js';
 import { generateRandomValidCnpj } from '../src/domain/cnpj.js';
 import { MODULOS, ACOES } from '../src/lib/permissoes-catalogo.js';
+import { calcularInss } from '../src/lib/folha.js';
 
 const URL_TESTE = process.env.DATABASE_URL ?? '';
 const BANCO_DE_TESTE = /@(localhost|127\.0\.0\.1):5432\/nexus_os_test/.test(URL_TESTE);
@@ -62,6 +63,11 @@ test('FGTS: folha, 13º e rescisão', { skip: !BANCO_DE_TESTE && 'exige localhos
   assert.ok(linha(ana.id).fgts.foraDaBase.some((i: any) => i.codigo === 'VALE_ALIMENTACAO'));
   assert.equal(cents(linha(beto.id).fgts.valor), cents(30.36), 'aprendiz 2%');
   assert.equal(linha(caio.id).fgts.valor, 0, 'estágio sem FGTS');
+  assert.ok(!linha(caio.id).lancamentos.some((l: any) => l.codigo === 'INSS' || l.codigo === 'VALE_TRANSPORTE'), 'estágio sem INSS e sem VT');
+  assert.ok(!decimos.some((d: any) => d.funcionarioId === caio.id), 'estágio sem 13º');
+  // INSS da Ana sobre 3500 (salário + comissão), sem o VA de 500.
+  const inssAna = linha(ana.id).lancamentos.find((l: any) => l.codigo === 'INSS');
+  assert.equal(cents(inssAna.valor), cents(calcularInss(3500)));
   assert.equal(cents(det.fgts.mensal), cents(280 + 30.36));
   assert.equal(cents(det.fgts.decimo), cents(120));
   assert.equal(cents(det.fgts.total), cents(430.36));

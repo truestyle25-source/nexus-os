@@ -5,7 +5,7 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { apurarFolha } from '../../lib/folha.js';
-import { apurarFgtsDaFolha, enquadrarFgts, fgtsSobreValor, OBS_SOMA_MANUAL } from '../../lib/fgts.js';
+import { apurarFgtsDaFolha, efeitoNaBaseFgts, ehEmpregado, enquadrarFgts, fgtsSobreValor, OBS_SOMA_MANUAL } from '../../lib/fgts.js';
 import { gerarPdf, type Bloco } from '../../lib/pdf.js';
 import { dataBr, valorBr, empresaDoUsuario } from './rh.utils.js';
 
@@ -126,6 +126,10 @@ export async function folhaRoutes(app: FastifyInstance) {
       },
       ponto,
       manuaisProvento: somaManual('PROVENTO'),
+      // Prêmio, reembolso, ajuda de custo...: entram no líquido, mas não no INSS.
+      manuaisProventoForaDaBase: Number(manuais
+        .filter((l) => l.tipo === 'PROVENTO' && efeitoNaBaseFgts(l as any) === 'fora')
+        .reduce((s, l) => s + Number(l.valor), 0).toFixed(2)),
       manuaisDesconto: somaManual('DESCONTO'),
     });
 
@@ -800,6 +804,8 @@ export async function folhaRoutes(app: FastifyInstance) {
       if (f.dataAdmissao && f.dataAdmissao > fimDoAno) continue;
       if (f.dataDesligamento && f.dataDesligamento < new Date(Date.UTC(ano, 0, 1))) continue;
 
+      // Estagi\u00e1rio e PJ n\u00e3o s\u00e3o empregados: n\u00e3o t\u00eam 13\u00ba.
+      if (!ehEmpregado(f.tipoContrato)) continue;
       const salario = Number(f.salario ?? 0);
       if (salario <= 0) continue; // Sem sal\u00e1rio cadastrado, geraria zero.
 

@@ -29,7 +29,7 @@
  *     o usu\u00e1rio cadastrar a rubrica manualmente, ela entra \u2014 o sistema n\u00e3o inventa.
  */
 
-import { apurarFgtsDaFolha, type FgtsDaFolha } from './fgts.js';
+import { apurarFgtsDaFolha, tipoDeVinculo, type FgtsDaFolha } from './fgts.js';
 
 export type Tipo = 'PROVENTO' | 'DESCONTO';
 
@@ -83,6 +83,12 @@ export interface EntradaCalculo {
   /** Descontos/adiantamentos lan\u00e7ados \u00e0 m\u00e3o, somados depois dos autom\u00e1ticos. */
   manuaisDesconto?: number;
   manuaisProvento?: number;
+  /**
+   * Parte de `manuaisProvento` que NAO integra a remuneracao (premio, reembolso,
+   * ajuda de custo...), ja classificada pela rota com a mesma regra do FGTS. Sai
+   * da base do INSS.
+   */
+  manuaisProventoForaDaBase?: number;
   /** Valor de refer\u00eancia para o c\u00e1lculo do 13\u00ba (meses de direito). */
 }
 
@@ -343,8 +349,22 @@ export function apurarFolha(e: EntradaCalculo): ResultadoFolha {
     lancamentos.filter((l) => l.tipo === 'PROVENTO').reduce((s, l) => s + l.valor, 0),
   );
 
-  // --- 5. INSS sobre a base real (total de proventos) ---
-  const inss = calcularInss(totalProventos);
+  // --- 5. INSS sobre a remuneracao ---
+  //
+  // Base = proventos que integram a remuneracao: sem VA/VR (CLT art. 457 par. 2o)
+  // e sem os manuais que nao incidem (premio, reembolso...), e com faltas e
+  // atrasos descontados (o salario devido e menor). Estagiario e PJ nao sao
+  // empregados: nao ha INSS de empregado nem desconto de vale-transporte.
+  const vinculo = tipoDeVinculo(e.funcionario.tipoContrato);
+  const empregado = vinculo === 'CLT' || vinculo === 'APRENDIZ';
+  const soma = (codigos: string[]) => lancamentos
+    .filter((l) => codigos.includes(l.codigo))
+    .reduce((s, l) => s + l.valor, 0);
+  const valorBeneficios = soma(['VALE_ALIMENTACAO', 'VALE_REFEICAO']);
+  const descontosPonto = soma(['FALTA', 'ATRASO']);
+  const baseInss = arred(Math.max(0,
+    totalProventos - valorBeneficios - Number(e.manuaisProventoForaDaBase ?? 0) - descontosPonto));
+  const inss = empregado ? calcularInss(baseInss) : 0;
   if (inss > 0) {
     lancamentos.push({
       codigo: 'INSS',
@@ -353,12 +373,12 @@ export function apurarFolha(e: EntradaCalculo): ResultadoFolha {
       valor: inss,
       referencia: null,
       origem: 'AUTOMATICO',
-      observacoes: 'Tabela progressiva oficial, aplicada sobre os proventos da compet\u00eancia.',
+      observacoes: `Tabela progressiva oficial sobre a remunera\u00e7\u00e3o de R$ ${baseInss.toFixed(2).replace('.', ',')} (sem VA/VR e verbas que n\u00e3o incidem; faltas e atrasos descontados).`,
     });
   }
 
   // --- 6. Vale-transporte: 6% do sal\u00e1rio-base (base legal \u00e9 o sal\u00e1rio) ---
-  const vt = arred(salario * VALE_TRANSPORTE_PCT);
+  const vt = empregado ? arred(salario * VALE_TRANSPORTE_PCT) : 0;
   if (vt > 0) {
     lancamentos.push({
       codigo: 'VALE_TRANSPORTE',
@@ -372,8 +392,10 @@ export function apurarFolha(e: EntradaCalculo): ResultadoFolha {
   }
 
   // --- 7. IRRF sobre a base l\u00edquida de impostos ---
-  const baseIrrf = arred(totalProventos - inss);
-  const irrf = calcularIrrf(baseIrrf);
+  // VA/VR nao sao rendimento tributavel; faltas e atrasos reduzem o rendimento.
+  // A bolsa do estagiario e tributavel; PJ recolhe na propria nota, fora da folha.
+  const baseIrrf = arred(Math.max(0, totalProventos - valorBeneficios - descontosPonto - inss));
+  const irrf = vinculo === 'PJ' ? 0 : calcularIrrf(baseIrrf);
   if (irrf > 0) {
     lancamentos.push({
       codigo: 'IRRF',
@@ -382,7 +404,7 @@ export function apurarFolha(e: EntradaCalculo): ResultadoFolha {
       valor: irrf,
       referencia: null,
       origem: 'AUTOMATICO',
-      observacoes: 'Base: total de proventos menos INSS.',
+      observacoes: 'Base: rendimentos tribut\u00e1veis menos INSS.',
     });
   }
 

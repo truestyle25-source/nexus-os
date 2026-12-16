@@ -59,6 +59,27 @@ export function enquadrarFgts(tipoContrato: string | null | undefined): Enquadra
   return { categoria: 'EMPREGADO', aliquota: 0.08, rotulo: 'CLT (8%)' };
 }
 
+export type TipoVinculo = 'CLT' | 'APRENDIZ' | 'ESTAGIO' | 'PJ';
+
+/**
+ * Tipo de vínculo a partir do contrato do cadastro. Estagiário (Lei 11.788/08) e
+ * PJ não são empregados: sem INSS de empregado, sem desconto de vale-transporte,
+ * sem FGTS e sem 13º. Vazio conta como CLT, o padrão do cadastro.
+ */
+export function tipoDeVinculo(tipoContrato: string | null | undefined): TipoVinculo {
+  const t = semAcento(String(tipoContrato ?? '')).toLowerCase().trim();
+  if (t.includes('aprendiz')) return 'APRENDIZ';
+  if (t.includes('estag')) return 'ESTAGIO';
+  if (t === 'pj' || t.includes('pessoa juridica') || t.includes('autonom')) return 'PJ';
+  return 'CLT';
+}
+
+/** true para CLT e aprendiz (empregados); false para estágio e PJ. */
+export function ehEmpregado(tipoContrato: string | null | undefined): boolean {
+  const v = tipoDeVinculo(tipoContrato);
+  return v === 'CLT' || v === 'APRENDIZ';
+}
+
 /**
  * Palavras que, no código ou na descrição de um PROVENTO, indicam verba que NÃO
  * integra a remuneração para o FGTS. Comparadas sem acento e em maiúsculas.

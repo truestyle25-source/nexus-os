@@ -187,14 +187,39 @@ test("beneficios: VA e VR entram no total de proventos", () => {
   assert.equal(r.liquido, Math.round((3650 - r.totalDescontos) * 100) / 100);
 });
 
-test("beneficios: INSS incide sobre o provento do beneficio", () => {
+test("beneficios: VA nao integra a remuneracao, entao o INSS nao incide sobre ele", () => {
   const comBeneficio = apurarFolha({
     funcionario: funcBen({ valeAlimentacao: true, valorValeAlimentacao: 1000 }),
     ponto: semPonto,
   });
-  // O beneficio integra a remuneracao, entao o INSS sobe junto.
+  // CLT art. 457 par. 2o: auxilio-alimentacao nao integra a remuneracao.
   const inss = comBeneficio.lancamentos.find((l) => l.codigo === "INSS");
-  assert.equal(inss?.valor, calcularInss(4000));
+  assert.equal(inss?.valor, calcularInss(3000));
+});
+
+test("faltas reduzem a base do INSS", () => {
+  const r = apurarFolha({ funcionario: func(3000), ponto: { ...semPonto, diasFalta: 2, diasUteis: 20, temDados: true } });
+  assert.equal(rub(r, "INSS")?.valor, calcularInss(2700));
+});
+
+test("premio lancado a mao sai da base do INSS", () => {
+  const r = apurarFolha({ funcionario: func(3000), ponto: semPonto, manuaisProvento: 500, manuaisProventoForaDaBase: 500 });
+  assert.equal(rub(r, "INSS")?.valor, calcularInss(3000));
+});
+
+test("estagiario: sem INSS, sem desconto de VT e sem FGTS; IRRF da bolsa continua", () => {
+  const r = apurarFolha({ funcionario: { ...func(1200), tipoContrato: "Estagio" }, ponto: semPonto });
+  assert.equal(rub(r, "INSS"), undefined);
+  assert.equal(rub(r, "VALE_TRANSPORTE"), undefined);
+  assert.equal(r.fgts.valor, 0);
+  assert.equal(r.liquido, 1200);
+  const alto = apurarFolha({ funcionario: { ...func(4000), tipoContrato: "Estagio" }, ponto: semPonto });
+  assert.equal(rub(alto, "IRRF")?.valor, calcularIrrf(4000));
+});
+
+test("PJ: sem INSS, VT e IRRF na folha", () => {
+  const r = apurarFolha({ funcionario: { ...func(8000), tipoContrato: "PJ" }, ponto: semPonto });
+  assert.equal(r.totalDescontos, 0);
 });
 
 test("salario zero ou nulo nao quebra e nao gera lancamento", () => {
