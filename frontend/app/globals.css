@@ -1260,3 +1260,62 @@ textarea.rh3-input { height: auto; padding: 12px 14px; resize: vertical; font-fa
   #nx-conteudo { overflow: visible !important; }
   .nx-abas-fixas { position: static !important; }
 }
+
+
+/* ===================================================================
+   Cor principal personalizada (16/12/2026: verde, rosa e vermelho).
+   lib/theme.ts põe data-cor="personalizada" no <html> quando a cor
+   escolhida não é o roxo/lilás oficial. Aqui os roxos FIXOS das telas
+   (#7C3AED, #A78BFA, violet-*) passam a seguir a cor escolhida.
+   =================================================================== */
+[data-cor='personalizada'] {
+  --nx-accent-2: color-mix(in srgb, var(--nx-accent) 55%, white);
+  --nx-accent-ink: color-mix(in srgb, var(--nx-accent) 55%, white);
+}
+[data-theme='claro'][data-cor='personalizada'] {
+  --nx-accent-2: var(--nx-accent);
+  --nx-accent-ink: color-mix(in srgb, var(--nx-accent) 80%, black);
+}
+[data-cor='personalizada'] .bg-\[\#7C3AED\] { background-color: var(--nx-accent); }
+[data-cor='personalizada'] .bg-\[\#7C3AED\]\/10 { background-color: color-mix(in srgb, var(--nx-accent) 10%, transparent); }
+[data-cor='personalizada'] .bg-\[\#7C3AED\]\/15 { background-color: color-mix(in srgb, var(--nx-accent) 15%, transparent); }
+[data-cor='personalizada'] .bg-\[\#7C3AED\]\/20 { background-color: color-mix(in srgb, var(--nx-accent) 20%, transparent); }
+[data-cor='personalizada'] .bg-\[\#7C3AED\]\/25 { background-color: color-mix(in srgb, var(--nx-accent) 25%, transparent); }
+[data-cor='personalizada'] .bg-\[\#7C3AED\]\/30 { background-color: color-mix(in srgb, var(--nx-accent) 30%, transparent); }
+[data-cor='personalizada'] .text-\[\#7C3AED\] { color: var(--nx-accent); }
+[data-cor='personalizada'] .hover\:text-\[\#7C3AED\]:hover { color: var(--nx-accent); }
+[data-cor='personalizada'] .border-\[\#7C3AED\] { border-color: var(--nx-accent); }
+[data-cor='personalizada'] .hover\:border-\[\#7C3AED\]:hover { border-color: var(--nx-accent); }
+[data-cor='personalizada'] .focus\:border-\[\#7C3AED\]:focus { border-color: var(--nx-accent); }
+[data-cor='personalizada'] .focus-within\:border-\[\#7C3AED\]:focus-within { border-color: var(--nx-accent); }
+[data-cor='personalizada'] .border-\[\#7C3AED\]\/20 { border-color: color-mix(in srgb, var(--nx-accent) 20%, transparent); }
+[data-cor='personalizada'] .border-\[\#7C3AED\]\/25 { border-color: color-mix(in srgb, var(--nx-accent) 25%, transparent); }
+[data-cor='personalizada'] .border-\[\#7C3AED\]\/30 { border-color: color-mix(in srgb, var(--nx-accent) 30%, transparent); }
+[data-cor='personalizada'] .hover\:border-\[\#7C3AED\]\/30:hover { border-color: color-mix(in srgb, var(--nx-accent) 30%, transparent); }
+[data-cor='personalizada'] .border-\[\#7C3AED\]\/40 { border-color: color-mix(in srgb, var(--nx-accent) 40%, transparent); }
+[data-cor='personalizada'] .border-\[\#7C3AED\]\/60 { border-color: color-mix(in srgb, var(--nx-accent) 60%, transparent); }
+[data-cor='personalizada'] .hover\:border-\[\#7C3AED\]\/60:hover { border-color: color-mix(in srgb, var(--nx-accent) 60%, transparent); }
+[data-cor='personalizada'] .accent-\[\#7C3AED\] { accent-color: var(--nx-accent); }
+[data-cor='personalizada'] .hover\:decoration-\[\#7C3AED\]:hover { text-decoration-color: var(--nx-accent); }
+[data-cor='personalizada'] .text-\[\#A78BFA\] { color: var(--nx-accent-2); }
+[data-cor='personalizada'] .hover\:text-\[\#A78BFA\]:hover { color: var(--nx-accent-2); }
+[data-cor='personalizada'] .bg-violet-400 { background-color: var(--nx-accent); }
+[data-cor='personalizada'] .bg-violet-500 { background-color: var(--nx-accent); }
+[data-cor='personalizada'] .bg-violet-500\/10 { background-color: color-mix(in srgb, var(--nx-accent) 10%, transparent); }
+[data-cor='personalizada'] .bg-violet-500\/15 { background-color: color-mix(in srgb, var(--nx-accent) 15%, transparent); }
+[data-cor='personalizada'] .hover\:bg-violet-500\/20:hover { background-color: color-mix(in srgb, var(--nx-accent) 20%, transparent); }
+[data-cor='personalizada'] .border-violet-500 { border-color: var(--nx-accent); }
+[data-cor='personalizada'] .border-violet-500\/20 { border-color: color-mix(in srgb, var(--nx-accent) 20%, transparent); }
+[data-cor='personalizada'] .border-violet-500\/30 { border-color: color-mix(in srgb, var(--nx-accent) 30%, transparent); }
+[data-cor='personalizada'] .hover\:border-violet-500\/30:hover { border-color: color-mix(in srgb, var(--nx-accent) 30%, transparent); }
+[data-cor='personalizada'] .hover\:border-violet-500\/40:hover { border-color: color-mix(in srgb, var(--nx-accent) 40%, transparent); }
+[data-cor='personalizada'] .focus\:border-violet-500\/40:focus { border-color: color-mix(in srgb, var(--nx-accent) 40%, transparent); }
+[data-cor='personalizada'] .border-violet-500\/50 { border-color: color-mix(in srgb, var(--nx-accent) 50%, transparent); }
+[data-cor='personalizada'] .border-violet-500\/60 { border-color: color-mix(in srgb, var(--nx-accent) 60%, transparent); }
+[data-cor='personalizada'] .text-violet-100 { color: var(--nx-accent-2); }
+[data-cor='personalizada'] .text-violet-200 { color: var(--nx-accent-2); }
+[data-cor='personalizada'] .hover\:text-violet-200:hover { color: var(--nx-accent-2); }
+[data-cor='personalizada'] .text-violet-300 { color: var(--nx-accent-2); }
+[data-cor='personalizada'] .from-\[\#7C3AED\] { --tw-gradient-from: var(--nx-accent) var(--tw-gradient-from-position); --tw-gradient-to: transparent var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+[data-cor='personalizada'] .from-violet-500 { --tw-gradient-from: var(--nx-accent) var(--tw-gradient-from-position); --tw-gradient-to: transparent var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+[data-cor='personalizada'] .to-\[\#A78BFA\] { --tw-gradient-to: var(--nx-accent-2) var(--tw-gradient-to-position); }

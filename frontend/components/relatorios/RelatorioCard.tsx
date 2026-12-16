@@ -62,7 +62,17 @@ async function baixarBase64(base64: string, nome: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-export default function RelatorioCard({ relatorio }: { relatorio: RelatorioGerado }) {
+export default function RelatorioCard({
+  relatorio,
+  exportar: exportarDaArea,
+  selo,
+}: {
+  relatorio: RelatorioGerado;
+  /** Relatório pronto (16/12/2026): baixa pela rota da própria área, sem relatório salvo. */
+  exportar?: (formato: 'excel' | 'csv') => Promise<{ base64: string; nome: string }>;
+  /** Texto do selo no topo (padrão: "GERADO POR IA NEXUS"). */
+  selo?: string;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
   const [exportando, setExportando] = useState<'excel' | 'csv' | null>(null);
@@ -288,10 +298,12 @@ export default function RelatorioCard({ relatorio }: { relatorio: RelatorioGerad
     setExportando(formato);
     setErroExport(null);
     try {
-      const { data } = await api.post<{ base64: string; nome: string }>('/relatorios/export', {
-        formato,
-        relatorioId: relatorio.id,
-      });
+      const data = exportarDaArea
+        ? await exportarDaArea(formato)
+        : (await api.post<{ base64: string; nome: string }>('/relatorios/export', {
+            formato,
+            relatorioId: relatorio.id,
+          })).data;
       await baixarBase64(data.base64, data.nome);
     } catch (e: unknown) {
       setErroExport(e instanceof Error ? e.message : 'Falha ao exportar o relatório.');
@@ -356,7 +368,7 @@ export default function RelatorioCard({ relatorio }: { relatorio: RelatorioGerad
   .rc-perg { font-size: 12px; color: var(--nx-ink-2); font-style: italic; margin: 0; }
   .rc-title { font-size: 16px; font-weight: 700; color: var(--nx-ink); margin: 0; line-height: 1.35; }
   .rc-resumo { font-size: 13px; line-height: 1.55; color: var(--nx-ink-2); margin: 0; }
-  .rc-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .rc-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
   .rc-kpi {
     background: var(--nx-surface-2);
     border: 1px solid var(--nx-border);
@@ -396,7 +408,7 @@ export default function RelatorioCard({ relatorio }: { relatorio: RelatorioGerad
         <div className="rc-head-left">
           <span className="rc-ia-chip" aria-hidden="true">✦</span>
           <div className="rc-gen">
-            GERADO POR IA NEXUS
+            {selo ?? 'GERADO POR IA NEXUS'}
             {relatorio.exemplo && <span className="rc-exemplo">EXEMPLO — sem números fictícios</span>}
           </div>
         </div>
@@ -416,7 +428,7 @@ export default function RelatorioCard({ relatorio }: { relatorio: RelatorioGerad
 
         {kpis.length > 0 && (
           <div className="rc-kpis">
-            {kpis.slice(0, 4).map((k, i) => (
+            {kpis.slice(0, 5).map((k, i) => (
               <div className="rc-kpi" key={`${k.label}-${i}`}>
                 <div className="rc-kpi-label">{k.label}</div>
                 <div className="rc-kpi-valor">{k.valor}</div>

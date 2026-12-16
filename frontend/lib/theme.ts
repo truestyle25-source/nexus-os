@@ -39,11 +39,30 @@ export const CHAVE_APARENCIA = 'nexus_aparencia';
  */
 export const EVENTO_APARENCIA = 'nexus:aparencia';
 
-/** Cores de accent oferecidas na aba Configurações. */
+/** Cores de accent oferecidas na aba Configurações.
+ * 16/12/2026: verde, rosa e vermelho a pedido do Samuel. */
 export const CORES_PRINCIPAIS = [
-  '#7C3AED',
-  '#9F8CF5',
+  '#7C3AED', // roxo (padrão do tema escuro)
+  '#9F8CF5', // lilás (padrão do tema claro)
+  '#16A34A', // verde
+  '#DB2777', // rosa
+  '#DC2626', // vermelho
 ];
+
+/** Nome de cada cor, para o aviso e o leitor de tela. */
+export const NOME_DA_COR: Record<string, string> = {
+  '#7C3AED': 'roxo',
+  '#9F8CF5': 'lilás',
+  '#16A34A': 'verde',
+  '#DB2777': 'rosa',
+  '#DC2626': 'vermelho',
+};
+
+/** Cor fora do roxo/lilás oficial: o globals.css troca também os roxos fixos das telas. */
+export function corEhPersonalizada(cor: string): boolean {
+  const c = cor.toUpperCase();
+  return c !== '#7C3AED' && c !== '#9F8CF5';
+}
 
 function ehHex(valor: unknown): valor is string {
   return typeof valor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(valor);
@@ -82,6 +101,10 @@ export function aplicarAparencia(ap: Aparencia): void {
   raiz.setAttribute('data-theme', ap.theme);
   raiz.setAttribute('data-densidade', ap.densidade);
   raiz.style.setProperty('--nx-accent', ap.corPrincipal);
+  const h = ap.corPrincipal.replace('#', '');
+  raiz.style.setProperty('--nx-accent-rgb', `${parseInt(h.slice(0, 2), 16)} ${parseInt(h.slice(2, 4), 16)} ${parseInt(h.slice(4, 6), 16)}`);
+  if (corEhPersonalizada(ap.corPrincipal)) raiz.setAttribute('data-cor', 'personalizada');
+  else raiz.removeAttribute('data-cor');
   // Faz os controles nativos (select, input, scrollbar) acompanharem o tema.
   raiz.style.colorScheme = ap.theme === 'claro' ? 'light' : 'dark';
 }
