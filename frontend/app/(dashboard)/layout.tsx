@@ -1,5 +1,6 @@
 'use client';
 
+import BannerSuporte from '@/components/suporte/BannerSuporte';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
@@ -501,6 +502,8 @@ export default function DashboardLayout({
       {/* Main */}
       {/* Tela fixa (11/12): menu e topo parados; só o conteúdo (#nx-conteudo) rola no computador. */}
       <div className="nx-shell-coluna flex-1 flex flex-col min-w-0 lg:h-screen">
+        {/* 16/12: faixa quando a equipe de suporte está na conta do cliente (com a permissão dele). */}
+        <BannerSuporte />
         {/* Topbar desktop: busca global real, notificações reais e exportação real */}
         <header className="relative z-30 hidden lg:flex items-center justify-between gap-4 px-6 py-4 bg-[var(--nx-canvas)] border-b border-[var(--nx-border)]">
           <div className="flex items-center gap-4 min-w-0">

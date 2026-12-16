@@ -6,6 +6,8 @@ import api from '@/lib/api';
 import ModuleHeader from '@/components/ModuleHeader';
 import { Panel, SectionTitle, EmptyState, Badge } from '@/components/ui';
 import { formatDate } from '@/lib/format';
+import ConversaChamado from '@/components/suporte/ConversaChamado';
+import AcessoDoSuporte from '@/components/suporte/AcessoDoSuporte';
 
 /**
  * Ajuda (etapa F · S7): artigos curtos por ramo e chamado de suporte com prazo de resposta.
@@ -84,6 +86,7 @@ function NovoChamado() {
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
   const [meus, setMeus] = useState<any[] | null>(null);
+  const [conversa, setConversa] = useState<string | null>(null);
   const carregar = useCallback(() => { api.get('/suporte/chamados').then(({ data }) => setMeus(data)).catch(() => setMeus([])); }, []);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -122,13 +125,19 @@ function NovoChamado() {
               <div key={c.id} className="rounded-[10px] bg-[#121221] border border-white/[0.06] p-3 text-[12.5px]">
                 <div className="flex items-center justify-between gap-2"><span className="text-white font-medium">{c.assunto}</span><Badge tone={c.status === 'RESPONDIDO' ? 'emerald' : c.status === 'ABERTO' ? 'amber' : 'neutral'}>{c.status === 'ABERTO' ? 'Aguardando' : c.status === 'RESPONDIDO' ? 'Respondido' : 'Fechado'}</Badge></div>
                 <div className="text-[11px] text-white/35">{formatDate(c.createdAt)}</div>
-                {c.resposta && <p className="mt-2 rounded-[8px] bg-emerald-500/10 px-2 py-1.5 text-emerald-100 whitespace-pre-wrap">{c.resposta}</p>}
-                {c.status === 'RESPONDIDO' && <button type="button" onClick={() => void fechar(c.id)} className="mt-2 text-[11.5px] text-white/50 hover:text-white">Resolvido, pode fechar</button>}
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <button type="button" onClick={() => setConversa(conversa === c.id ? null : c.id)} aria-expanded={conversa === c.id} className="text-[11.5px] font-medium text-[#A78BFA] hover:text-white">
+                    {conversa === c.id ? 'Esconder conversa' : 'Abrir conversa'}{c.naoLidas > 0 && <span className="ml-1.5 rounded-full bg-[#7C3AED] px-1.5 text-[11px] text-white">{c.naoLidas} nova(s)</span>}
+                  </button>
+                  {c.status === 'RESPONDIDO' && <button type="button" onClick={() => void fechar(c.id)} className="text-[11.5px] text-white/50 hover:text-white">Resolvido, pode fechar</button>}
+                </div>
+                {conversa === c.id && <div className="mt-2"><ConversaChamado lado="cliente" chamadoId={c.id} fechado={c.status === 'FECHADO'} aoMudar={carregar} /></div>}
               </div>
             ))}
           </div>
         )}
       </Panel>
+      <AcessoDoSuporte chamados={meus ?? []} />
     </div>
   );
 }

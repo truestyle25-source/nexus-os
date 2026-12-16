@@ -110,6 +110,8 @@ model Empresa {
   comandas                   Comanda[]
   valesTroca                 ValeTroca[]
   chamadosSuporte            ChamadoSuporte[]
+  mensagensChamado           MensagemChamado[]
+  acessosSuporte             AcessoSuporte[]
   setores                    Setor[]
   produtos                   Produto[]
   fornecedores               Fornecedor[]
@@ -5084,9 +5086,59 @@ model ChamadoSuporte {
   prazo        DateTime
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+  mensagens    MensagemChamado[]
 
   @@index([empresaId, createdAt])
   @@index([status, prazo])
+}
+
+// 16/12/2026 — conversa do chamado: texto, foto ou áudio, do cliente ou da equipe de suporte.
+// O anexo fica no próprio banco (até 5 MB) e só sai por rota com login: nunca por link público.
+model MensagemChamado {
+  id           String         @id @default(cuid())
+  chamadoId    String
+  chamado      ChamadoSuporte @relation(fields: [chamadoId], references: [id], onDelete: Cascade)
+  empresaId    String
+  empresa      Empresa        @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  // CLIENTE | SUPORTE
+  autor        String
+  usuarioId    String
+  autorNome    String
+  texto        String?
+  // IMAGEM | AUDIO
+  anexoTipo    String?
+  anexoMime    String?
+  anexoTamanho Int?
+  anexoDados   Bytes?
+  lidaEm       DateTime?
+  createdAt    DateTime       @default(now())
+
+  @@index([chamadoId, createdAt])
+  @@index([empresaId])
+}
+
+// 16/12/2026 — permissão do cliente para a equipe de suporte entrar na conta dele,
+// com prazo, nível (só ver / ver e mexer) e motivo. O cliente pode cancelar a qualquer hora.
+// A equipe entra como o usuário "Suporte NEXUS" da própria empresa: tudo fica na auditoria dela.
+model AcessoSuporte {
+  id               String    @id @default(cuid())
+  empresaId        String
+  empresa          Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  chamadoId        String?
+  autorizadoPorId  String
+  // VER | COMPLETO
+  nivel            String
+  motivo           String
+  expiraEm         DateTime
+  revogadoEm       DateTime?
+  revogadoPor      String?
+  usuarioSuporteId String?
+  ultimoUsoEm      DateTime?
+  ultimoUsoPor     String?
+  createdAt        DateTime  @default(now())
+
+  @@index([empresaId, expiraEm])
+  @@index([expiraEm])
 }
 
 // ============================================================================

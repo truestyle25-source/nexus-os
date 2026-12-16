@@ -14,7 +14,7 @@ import { comoSistema } from '../../lib/tenant-context.js';
 import { enviarEmail } from '../../lib/email.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { ehAdminPlataforma, emailsAdminPlataforma, esquecerAcesso } from './acesso.service.js';
+import { ehAdminPlataforma, emailsAdminPlataforma, esquecerAcesso, papelNaPlataforma } from './acesso.service.js';
 import { nivelDeAcesso, PLANOS, RAMOS } from './planos.js';
 import { ADICIONAIS, calcularMensalidade, normalizarTabela, tabelaPadrao } from './precos.js';
 import { atualizarMensalidade, salvarTabelaDePrecos, tabelaDePrecos } from './licenca.service.js';
@@ -40,7 +40,8 @@ export async function plataformaRoutes(app: FastifyInstance) {
       valorAnterior: valorAnterior as any, valorNovo: valorNovo as any, origem: 'MANUAL', ip: req.ip, contexto: `${CONTEXTO}: ${texto}`,
     } as any));
 
-  app.get('/plataforma/acesso', { preHandler: [(app as any).authenticate] }, async (req: any) => ehAdminPlataforma(req.user.id));
+  // ok = mostra o NEXUS Admin no menu; admin = tudo; suporte = só Chamados e Acesso às contas.
+  app.get('/plataforma/acesso', { preHandler: [(app as any).authenticate] }, async (req: any) => papelNaPlataforma(req.user.id));
 
   // ---------------------------------------------------------------------------
   // Clientes (lista + visão geral)

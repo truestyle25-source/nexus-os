@@ -67,6 +67,7 @@ import { iniciarAgendadorDeRebaixa, pararAgendadorDeRebaixa } from './modules/me
 import { comandasRoutes } from './modules/comandas/comandas.routes.js';
 import { roupasRoutes } from './modules/roupas/roupas.routes.js';
 import { suporteRoutes } from './modules/suporte/suporte.routes.js';
+import { suporteConversaRoutes } from './modules/suporte/suporte-conversa.routes.js';
 import { parametrosRoutes } from './modules/parametros/parametros.routes.js';
 import { acessoRoutes } from './modules/usuarios/acesso.routes.js';
 import { integracoesRoutes } from './modules/integracoes/integracoes.routes.js';
@@ -333,6 +334,7 @@ await app.register(fase8Routes); // Fase 8: painel do dono, RH (escala/banco/fol
 await app.register(comandasRoutes);
 await app.register(roupasRoutes);
 await app.register(suporteRoutes);
+await app.register(suporteConversaRoutes);
 await app.register(parametrosRoutes);
 await app.register(acessoRoutes);
 await app.register(integracoesRoutes);

@@ -106,7 +106,8 @@ export async function prepararNovoUsuario(empresaId: string, confirmado: boolean
   const base = tabela.planos[a.plano].usuarios;
   if (base == null) return async () => undefined;
   const limite = base + a.usuariosExtras;
-  const atual = await prisma.usuario.count({ where: { empresaId, status: 'ATIVO' } });
+  // O usuário "Suporte NEXUS" (acesso do suporte com permissão do cliente) não conta no limite.
+  const atual = await prisma.usuario.count({ where: { empresaId, status: 'ATIVO', OR: [{ cargo: null }, { cargo: { not: 'SUPORTE_NEXUS' } }] } });
   if (atual < limite) return async () => undefined;
   const nome = CATALOGO_PLANOS[a.plano].nome;
   if (!confirmado) {
