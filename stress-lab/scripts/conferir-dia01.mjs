@@ -9,7 +9,7 @@ for (const e of Object.values(est.empresas)) {
   conf(e.chave, 'funcionários', e.def.equipe.length, await q('select count(*) n from "Funcionario" where "empresaId"=$1'));
   conf(e.chave, 'filiais', e.def.filiais.length, await q('select count(*) n from "Filial" where "empresaId"=$1'));
   conf(e.chave, 'usuários', e.def.equipe.filter((m) => m.cargoUsuario).length, await q('select count(*) n from "Usuario" where "empresaId"=$1'));
-  conf(e.chave, 'gerentes com 2 etapas ligado', e.def.equipe.filter((m) => m.cargoUsuario === 'GESTOR').length, await q('select count(*) n from "Usuario" where "empresaId"=$1 and "doisFatoresAtivoEm" is not null'));
+  conf(e.chave, 'gerentes e supervisores com 2 etapas ligado', e.def.equipe.filter((m) => ['GESTOR', 'SUPERVISOR'].includes(m.cargoUsuario)).length, await q('select count(*) n from "Usuario" where "empresaId"=$1 and "doisFatoresAtivoEm" is not null'));
   conf(e.chave, 'funcionários ligados a usuário', e.def.equipe.filter((m) => m.cargoUsuario).length, await q('select count(*) n from "Funcionario" where "empresaId"=$1 and "usuarioId" is not null'));
   conf(e.chave, 'fornecedores', 3, await q('select count(*) n from "Fornecedor" where "empresaId"=$1'));
   conf(e.chave, 'clientes', 10, await q('select count(*) n from "Cliente" where "empresaId"=$1'));

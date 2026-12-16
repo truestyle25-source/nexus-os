@@ -131,7 +131,7 @@ const servidor = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST') {
       const acoes = {
-        '/controle/iniciar': () => { rodar(); return { ok: true }; },
+        '/controle/iniciar': () => { if (url.searchParams.get('ate')) estado.ultimoDia = Number(url.searchParams.get('ate')); rodar(); return { ok: true }; },
         '/controle/pausar': () => { controle.pausar(); return { ok: true }; },
         '/controle/continuar': () => { controle.continuar(); return { ok: true }; },
         '/controle/encerrar': () => { controle.encerrar(); return { ok: true }; },

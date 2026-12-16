@@ -130,7 +130,7 @@ async function abrirEmpresa(def, estado) {
   for (const a of emp.atores) {
     if (a === dono) continue;
     const r = await entrar(a, { dataSimulada: D });
-    if (r.ok && a.token && a._def?.cargoUsuario === 'GESTOR') await ligarDuasEtapas(a, { dataSimulada: D });
+    if (r.ok && a.token && ['GESTOR', 'SUPERVISOR'].includes(a._def?.cargoUsuario)) await ligarDuasEtapas(a, { dataSimulada: D });
     if (r.ok && !a.token) registrar({ dataSimulada: D, empresa: def.chave, usuario: a.nome, modulo: 'auth', operacao: 'Login', esperado: 'token de sessão', encontrado: 'pedido de 2 etapas', status: 'INFO' });
   }
 }
