@@ -18,6 +18,7 @@ import { usuariosRoutes } from './modules/usuarios/usuarios.routes.js';
 import { produtosRoutes } from './modules/produtos/produtos.routes.js';
 import { chatFornecedorRoutes } from './modules/fornecedores/chat-fornecedor.routes.js';
 import { importacaoPlanilhaRoutes } from './modules/produtos/importacao-planilha.routes.js';
+import { importacaoCadastrosRoutes } from './modules/importacao/importacao-cadastros.js';
 import { kitsRoutes } from './modules/produtos/kits.routes.js';
 import { estoqueRoutes } from './modules/estoque/estoque.routes.js';
 import { comprasRoutes } from './modules/compras/compras.routes.js';
@@ -66,6 +67,7 @@ import { iniciarAgendadorDeRebaixa, pararAgendadorDeRebaixa } from './modules/me
 import { comandasRoutes } from './modules/comandas/comandas.routes.js';
 import { roupasRoutes } from './modules/roupas/roupas.routes.js';
 import { suporteRoutes } from './modules/suporte/suporte.routes.js';
+import { suporteConversaRoutes } from './modules/suporte/suporte-conversa.routes.js';
 import { parametrosRoutes } from './modules/parametros/parametros.routes.js';
 import { acessoRoutes } from './modules/usuarios/acesso.routes.js';
 import { integracoesRoutes } from './modules/integracoes/integracoes.routes.js';
@@ -78,6 +80,7 @@ import { termosRoutes } from './modules/termos/termos.routes.js';
 import { apiPublicaRoutes } from './modules/api-publica/api-publica.routes.js';
 import { ttsRoutes } from './modules/tts/tts.controller.js';
 import { relatoriosRoutes } from './modules/relatorios/relatorios.routes.js';
+import { relatoriosProntosRoutes } from './modules/relatorios/relatorios-prontos.js';
 import { fornecedoresRoutes } from './modules/fornecedores/fornecedores.routes.js';
 import { fornecedorFichaRoutes } from './modules/fornecedores/fornecedor-ficha.routes.js';
 import { compraFichaRoutes } from './modules/compras/compra-ficha.routes.js';
@@ -224,6 +227,27 @@ app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: Fastif
 // `ambiente` só aparece na homologação, para o monitor e as pessoas saberem onde estão.
 app.get('/health', async () => ({ status: 'ok', service: 'NEXUS OS', ...(ehHomologacao() ? { ambiente: 'homologacao' } : {}) }));
 
+/**
+ * RLS de verdade só vale se (1) o papel que o servidor usa NÃO ignora RLS
+ * (superusuário ou BYPASSRLS ignoram) e (2) toda tabela com `empresaId` tem RLS ligado.
+ */
+async function situacaoRls(): Promise<{ rls: 'ativo' | 'desligado'; tabelasSemRls: number }> {
+  return comoSistema('health:rls', async () => {
+    const papel = await prisma.$queryRaw<Array<{ ignora: boolean }>>`
+      SELECT (r.rolsuper OR r.rolbypassrls) AS ignora FROM pg_roles r WHERE r.rolname = current_user`;
+    const sem = await prisma.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*)::bigint AS n
+        FROM pg_class c
+        JOIN pg_namespace ns ON ns.oid = c.relnamespace
+       WHERE ns.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
+         AND EXISTS (SELECT 1 FROM information_schema.columns col
+                      WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'empresaId')`;
+    const tabelasSemRls = Number(sem[0]?.n ?? 0);
+    const ignora = papel[0]?.ignora !== false;
+    return { rls: !ignora && tabelasSemRls === 0 ? 'ativo' : 'desligado', tabelasSemRls };
+  });
+}
+
 // Prontidão (readiness): o processo consegue falar com o banco. 503 quando não.
 // Não expõe host, versão nem mensagem de erro do banco — só o estado e a latência.
 app.get('/health/ready', async (request, reply) => {
@@ -236,7 +260,11 @@ app.get('/health/ready', async (request, reply) => {
     const latenciaBancoMs = Date.now() - inicio;
     // Tarefas diárias sem sucesso há mais de 26 h (o monitor externo alerta). Não derruba a prontidão.
     const atrasadas = await tarefasAtrasadas([...TAREFAS_DIARIAS]).catch(() => [] as string[]);
-    return { status: 'ok', banco: 'ok', latenciaBancoMs, tarefasAtrasadas: atrasadas, uptimeS: Math.round(process.uptime()) };
+    // 16/12/2026: confirmação do RLS (isolamento entre empresas no banco). Diz só
+    // "ativo"/"desligado" e quantas tabelas com empresaId estão sem RLS; o monitor
+    // externo alerta quando não está "ativo". Não expõe nome de papel nem de tabela.
+    const rls = await situacaoRls().catch(() => ({ rls: 'desconhecido' as const, tabelasSemRls: null }));
+    return { status: 'ok', banco: 'ok', latenciaBancoMs, tarefasAtrasadas: atrasadas, ...rls, uptimeS: Math.round(process.uptime()) };
   } catch (err) {
     request.log.error({ err, evento: 'banco_indisponivel' }, 'health/ready: banco indisponível');
     return reply.status(503).send({ status: 'indisponivel', banco: 'falha', uptimeS: Math.round(process.uptime()) });
@@ -267,6 +295,7 @@ await app.register(empresaRoutes);
 await app.register(usuariosRoutes);
 await app.register(produtosRoutes);
 await app.register(importacaoPlanilhaRoutes);
+await app.register(importacaoCadastrosRoutes);
 await app.register(kitsRoutes);
 await app.register(estoqueRoutes);
 await app.register(comprasRoutes);
@@ -305,6 +334,7 @@ await app.register(fase8Routes); // Fase 8: painel do dono, RH (escala/banco/fol
 await app.register(comandasRoutes);
 await app.register(roupasRoutes);
 await app.register(suporteRoutes);
+await app.register(suporteConversaRoutes);
 await app.register(parametrosRoutes);
 await app.register(acessoRoutes);
 await app.register(integracoesRoutes);
@@ -320,6 +350,7 @@ await app.register(termosRoutes);
 await app.register(apiPublicaRoutes);
 await app.register(ttsRoutes);
 await app.register(relatoriosRoutes);
+await app.register(relatoriosProntosRoutes);
 await app.register(fornecedoresRoutes);
 await app.register(fornecedorFichaRoutes);
 await app.register(chatFornecedorRoutes);

@@ -1,5 +1,6 @@
 'use client';
 
+import BannerSuporte from '@/components/suporte/BannerSuporte';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
@@ -377,10 +378,16 @@ export default function DashboardLayout({
       <aside
         className={`fixed inset-y-0 left-0 z-50 bg-[var(--nx-surface)] border-r border-[var(--nx-border)] transform ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        } lg:translate-x-0 transition-transform duration-200 ease-in-out lg:static lg:inset-auto lg:h-screen flex flex-col ${sidebarCollapsed ? 'w-16' : 'w-64'}`}
+        } lg:translate-x-0 transition-transform duration-200 ease-in-out lg:static lg:inset-auto lg:h-screen flex flex-col ${sidebarCollapsed ? 'w-16 cursor-pointer' : 'w-64'}`}
+        // 16/12/2026: com o menu recolhido (só ícones), clicar em qualquer parte dele
+        // que não seja um atalho abre o menu inteiro.
+        onClick={(e) => {
+          if (sidebarCollapsed && !(e.target as HTMLElement).closest('a, button')) setSidebarCollapsed(false);
+        }}
+        title={sidebarCollapsed ? 'Clique para abrir o menu' : undefined}
       >
         {/* Brand com badge V2.1 + botão recolher (<) */}
-        <div className="flex items-center justify-between gap-3 px-4 py-5 border-b border-[var(--nx-border)]">
+        <div className={`flex items-center gap-3 py-5 border-b border-[var(--nx-border)] ${sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-4'}`}>
           <div className="flex items-center gap-3 min-w-0">
             {!sidebarCollapsed && (
               <>
@@ -429,9 +436,9 @@ export default function DashboardLayout({
               </div>
             )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className={`items-center gap-1 ${sidebarCollapsed ? 'hidden' : 'flex'}`}>
             <button
-              onClick={() => setSidebarCollapsed((v) => !v)}
+              onClick={(e) => { e.stopPropagation(); setSidebarCollapsed((v) => !v); }}
               className="text-[var(--nx-ink-3)] hover:text-[var(--nx-ink)] transition-colors"
               aria-label={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
             >
@@ -495,6 +502,8 @@ export default function DashboardLayout({
       {/* Main */}
       {/* Tela fixa (11/12): menu e topo parados; só o conteúdo (#nx-conteudo) rola no computador. */}
       <div className="nx-shell-coluna flex-1 flex flex-col min-w-0 lg:h-screen">
+        {/* 16/12: faixa quando a equipe de suporte está na conta do cliente (com a permissão dele). */}
+        <BannerSuporte />
         {/* Topbar desktop: busca global real, notificações reais e exportação real */}
         <header className="relative z-30 hidden lg:flex items-center justify-between gap-4 px-6 py-4 bg-[var(--nx-canvas)] border-b border-[var(--nx-border)]">
           <div className="flex items-center gap-4 min-w-0">

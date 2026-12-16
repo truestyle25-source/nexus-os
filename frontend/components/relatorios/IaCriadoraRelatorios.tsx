@@ -45,7 +45,7 @@ const RELATORIO_EXEMPLO: RelatorioGerado = {
  * natural → backend interpreta, busca dados reais e persiste em
  * RelatorioGerado → card pixel-perfect renderizado logo abaixo.
  */
-export default function IaCriadoraRelatorios({ tab }: { tab?: string }) {
+export default function IaCriadoraRelatorios({ tab, semExemplo = false }: { tab?: string; semExemplo?: boolean }) {
   const [pergunta, setPergunta] = useState('');
   const [relatorios, setRelatorios] = useState<RelatorioGerado[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -310,7 +310,7 @@ export default function IaCriadoraRelatorios({ tab }: { tab?: string }) {
         ) : relatorios.length === 0 ? (
           // Convite para gerar o primeiro relatório — só quando sabemos, pela
           // resposta bem-sucedida, que realmente não existe nenhum.
-          <RelatorioCard relatorio={RELATORIO_EXEMPLO} />
+          semExemplo ? null : <RelatorioCard relatorio={RELATORIO_EXEMPLO} />
         ) : (
           relatorios.map((r) => <RelatorioCard key={r.id} relatorio={r} />)
         )}

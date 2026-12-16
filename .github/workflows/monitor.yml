@@ -56,6 +56,11 @@ jobs:
           latencia=$(jq -r '.latenciaBancoMs' /tmp/ready.json)
           echo "latência do banco: ${latencia} ms"
           if [ "$latencia" -gt 2000 ]; then echo "::warning::latência do banco alta: ${latencia} ms"; fi
+          # 16/12/2026: RLS (isolamento entre empresas). Versões antigas não mandam o campo: só avisa.
+          rls=$(jq -r '.rls // "ausente"' /tmp/ready.json)
+          echo "RLS: $rls (tabelas com empresaId sem RLS: $(jq -r '.tabelasSemRls // "?"' /tmp/ready.json))"
+          if [ "$rls" = "ausente" ]; then echo "::warning::/health/ready ainda não informa o RLS (deploy pendente?)";
+          elif [ "$rls" != "ativo" ]; then echo "::error::RLS não está ativo na produção (papel ignora RLS ou tabela sem RLS). Ver docs/SEGURANCA_RLS_RUNBOOK.md"; exit 1; fi
 
       - name: Frontend (/login)
         run: |
