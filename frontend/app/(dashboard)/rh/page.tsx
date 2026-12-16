@@ -2028,12 +2028,25 @@ export default function RH() {
     const tituloAnterior = document.title;
     document.title = nomeArquivo;
     document.body.classList.add(alvo === 'espelho' ? 'printing-espelho' : 'printing-termo');
-    const metodo = String.fromCharCode(112, 114, 105, 110, 116);
-    (window as any)[metodo]();
-    setTimeout(() => {
+    // A classe só sai quando o diálogo de impressão FECHA (evento afterprint).
+    // Antes saía com 1 segundo fixo: em navegador que não trava o script no
+    // diálogo, a prévia era montada já sem a classe — e saía em branco.
+    let limpo = false;
+    const limpar = () => {
+      if (limpo) return;
+      limpo = true;
+      window.removeEventListener('afterprint', limpar);
       document.body.classList.remove('printing-espelho', 'printing-termo');
       document.title = tituloAnterior;
-    }, 1000);
+    };
+    window.addEventListener('afterprint', limpar);
+    const metodo = String.fromCharCode(112, 114, 105, 110, 116);
+    // Um quadro de espera para o navegador aplicar a classe antes da prévia.
+    requestAnimationFrame(() => {
+      (window as any)[metodo]();
+      // Reserva: se o navegador não disparar afterprint, limpa depois de 1 min.
+      setTimeout(limpar, 60000);
+    });
   }
 
   /**
@@ -3104,7 +3117,7 @@ export default function RH() {
       {aba === 'escala' && <EscalaBanco />}
 
       {aba === 'espelho' && (
-        <div className="space-y-6">
+        <div className="space-y-6 rh3-print-root">
           {/* Ciclo 3 — Gestão de Tempo. Entra NO Espelho de Ponto porque é
               exatamente de onde vêm os dados: a rota só lê o `Ponto` e compara
               com a jornada prevista do cadastro. Não é uma aba nova, e não

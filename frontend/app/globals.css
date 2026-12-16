@@ -1175,32 +1175,70 @@ textarea.rh3-input { height: auto; padding: 12px 14px; resize: vertical; font-fa
     color: #000 !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
+    /* sem a transição de cor da tela: o papel nasce branco, sem meio-termo escuro */
+    transition: none !important;
+    color-scheme: light !important;
   }
 
   /* shell do dashboard fora do papel */
   body.printing-espelho aside, body.printing-espelho header, body.printing-espelho nav,
   body.printing-termo aside, body.printing-termo header, body.printing-termo nav { display: none !important; }
 
-  /* ---------- ESPELHO DE PONTO ---------- */
+  /* ---------- ESPELHO DE PONTO ----------
+     16/12: a folha saía TODA BRANCA (Imprimir e Exportar PDF). Três causas:
+     1) `* { visibility:hidden }` escondia também o CONTEÚDO dos alvos (só o
+        contêiner voltava a ficar visível, os filhos não);
+     2) o bloco da aba não tinha a classe `rh3-print-root`, então a regra que
+        esconde os irmãos dele escondia a aba inteira;
+     3) os alvos eram camadas absolutas com recuo para uma classe que não
+        existia mais — cabeçalho e indicadores ficavam por cima da tabela.
+     Agora o papel segue o fluxo normal: cabeçalho, indicadores, funcionário,
+     tabela e assinaturas, um abaixo do outro, e quebra de página natural. */
   body.printing-espelho * { visibility: hidden !important; }
   body.printing-espelho #espelho-print-area,
+  body.printing-espelho #espelho-print-area *,
   body.printing-espelho #espelho-print-stats,
-  body.printing-espelho #espelho-print-only-header { visibility: visible !important; }
+  body.printing-espelho #espelho-print-stats * { visibility: visible !important; }
 
   body.printing-espelho .admin-page > *:not(.rh-fade-slide) { display: none !important; }
   body.printing-espelho .rh-fade-slide > *:not(.rh3-print-root) { display: none !important; }
-  body.printing-espelho .rh3-print-root > .print-hide { display: none !important; }
-  body.printing-espelho .rh3-print-only { display: flex !important; }
+  body.printing-espelho .rh3-print-root > *:not(#espelho-print-stats):not(#espelho-print-area) { display: none !important; }
+  body.printing-espelho .admin-page, body.printing-espelho .rh-fade-slide { padding: 0 !important; margin: 0 !important; }
 
-  /* Os três alvos de impressão viram camadas absolutas no topo da folha:
-     cabeçalho (0), indicadores (52px) e a tabela (0 + recuo de 136px). */
-  body.printing-espelho #espelho-print-only-header { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; }
-  body.printing-espelho #espelho-print-stats { position: absolute !important; top: 52px !important; left: 0 !important; width: 100% !important; }
-  body.printing-espelho #espelho-print-area {
-    position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important;
-    background: #fff !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  /* Ordem no papel: o cabeçalho (que mora dentro da área) vem antes dos
+     indicadores. `display: contents` solta os filhos da área no mesmo fluxo. */
+  body.printing-espelho .rh3-print-root { display: flex !important; flex-direction: column !important; gap: 10px !important; }
+  body.printing-espelho .rh3-print-root > * { margin: 0 !important; }
+  body.printing-espelho #espelho-print-area { display: contents !important; }
+  body.printing-espelho #espelho-print-only-header { display: flex !important; order: 1; padding: 0 0 8px !important; }
+  body.printing-espelho #espelho-print-stats { order: 2; display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 8px !important; }
+  body.printing-espelho #espelho-print-area > :not(#espelho-print-only-header) { order: 3; }
+  body.printing-espelho #espelho-print-area > .absolute { display: none !important; }
+  body.printing-espelho #espelho-print-area .print-inner { padding: 0 !important; }
+
+  /* Papel branco, texto preto: sem os fundos escuros e os tons claros da tela. */
+  body.printing-espelho #espelho-print-area *,
+  body.printing-espelho #espelho-print-stats * {
+    color: #000 !important; background: transparent !important; box-shadow: none !important; text-shadow: none !important;
+    border-color: #000 !important; animation: none !important;
   }
-  body.printing-espelho #espelho-print-area .rh3-print-inner { padding-top: 136px; }
+  body.printing-espelho #espelho-print-stats > div { border: 1px solid #000 !important; border-radius: 8px !important; padding: 8px 10px !important; }
+  body.printing-espelho #espelho-print-stats > div > div:first-child > div:last-child { display: none !important; }
+  body.printing-espelho #espelho-print-stats > div > div:nth-child(2) { font-size: 16px !important; margin-top: 2px !important; }
+
+  /* A tabela cabe na largura da folha (na tela ela tem largura mínima e rolagem). */
+  body.printing-espelho #espelho-print-area .overflow-hidden,
+  body.printing-espelho #espelho-print-area .overflow-x-auto { overflow: visible !important; }
+  body.printing-espelho #espelho-print-area .min-w-\[820px\] { min-width: 0 !important; }
+  body.printing-espelho #espelho-print-area table { font-size: 10.5px !important; }
+  body.printing-espelho #espelho-print-area th,
+  body.printing-espelho #espelho-print-area td { border: 1px solid #000 !important; padding: 4px 6px !important; }
+  body.printing-espelho #espelho-print-area th { background: #eee !important; }
+  body.printing-espelho #espelho-print-area thead { position: static !important; display: table-header-group; }
+  body.printing-espelho #espelho-print-area tr { break-inside: avoid; }
+  body.printing-espelho #espelho-print-area .bg-gradient-to-br { display: none !important; }
+  body.printing-espelho #espelho-print-area .bg-gradient-to-r { background: #000 !important; }
+  body.printing-espelho #espelho-print-area .mt-8 { margin-top: 24px !important; padding-top: 40px !important; break-inside: avoid; }
 
   /* ---------- TERMO DE DESLIGAMENTO ---------- */
   body.printing-termo .rh3-termo-overlay { position: static !important; inset: auto !important; background: #fff !important; overflow: visible !important; padding: 0 !important; }
