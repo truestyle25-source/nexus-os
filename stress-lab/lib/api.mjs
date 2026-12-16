@@ -29,7 +29,7 @@ function idDe(corpo) {
 export async function chamar(ator, metodo, rota, corpo, ctx = {}) {
   await controle.ponto();
   const esperado = ctx.esperado ?? [200, 201];
-  const headers = { 'content-type': 'application/json', 'x-confirmar-valor-extra': '1', ...(ctx.headers || {}) };
+  const headers = { ...(corpo === undefined ? {} : { 'content-type': 'application/json' }), 'x-confirmar-valor-extra': '1', ...(ctx.headers || {}) };
   if (ator?.token) headers.authorization = `Bearer ${ator.token}`;
   const t0 = performance.now();
   let status = 0; let dados = null; let erroRede = null;

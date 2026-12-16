@@ -121,6 +121,12 @@ const servidor = http.createServer(async (req, res) => {
       return res.end(fs.readFileSync(path.join(RAIZ, 'painel', 'index.html')));
     }
     if (url.pathname === '/estado') return json(res, await painelEstado());
+    // só para o robô de telas na mesma máquina: entrega o token de um usuário fictício
+    if (url.pathname === '/interno/token') {
+      const emp = estado.empresas[url.searchParams.get('empresa')];
+      const a = emp?.atores.find((x) => x.papel === url.searchParams.get('papel') && x.token);
+      return a ? json(res, { token: a.token, nome: a.nome, empresaId: emp.empresaId }) : json(res, { erro: 'sem ator' }, 404);
+    }
     if (url.pathname === '/eventos/recentes') return json(res, eventosRecentes().slice(-Number(url.searchParams.get('n') || 500)));
     if (url.pathname === '/eventos/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
