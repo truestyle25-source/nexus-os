@@ -96,8 +96,9 @@ type Verbas = {
   feriasProporc: number;
   terco: number;
   avisoPrevio: number;
-  /** `null` = FGTS não apurado (não existe saldo depositado no banco). */
-  fgtsMulta: null;
+  /** Multa do FGTS gravada (`null` em registros anteriores ao cálculo). */
+  fgtsMulta: number | null;
+  /** true = saldo do extrato informado; false = estimativa pelo histórico. */
   fgtsApurado: boolean;
   total: number;
 };
@@ -120,6 +121,8 @@ type Desligamento = {
   verbas: Verbas;
   /** Quando o dossie completo foi gerado (null = ainda nao). */
   dossieGeradoEm: string | null;
+  /** FGTS da rescisão calculado pelo servidor (null = registro antigo). */
+  fgts: { fgtsMes: number; multa: number; percentualMulta: number; totalGuia: number; depositosContrato: number; origemSaldo: 'EXTRATO' | 'ESTIMADO' } | null;
   /** Nome do PDF do termo ja gerado no servidor (null = ainda nao gerado). */
   documentoNome: string | null;
   /** Quantos atos disciplinares existem de verdade (timeline do fluxo). */
@@ -256,10 +259,8 @@ function normalizarDesligamento(d: any): Desligamento {
       feriasProporc: num(d.verbasFeriasProporc),
       terco: num(d.verbasTerco),
       avisoPrevio: num(d.verbasAviso),
-      // FGTS e multa são `null` no banco: não há saldo depositado para apurar
-      // (ver `montarVerbas` no backend). Ficar em 0 seria dizer "apurado como
-      // zero", que é diferente de "não apurado".
-      fgtsMulta: null,
+      // `null` = registro gravado antes do cálculo do FGTS (não é zero).
+      fgtsMulta: d.multaFgts === null || d.multaFgts === undefined ? null : num(d.multaFgts),
       fgtsApurado: d.fgtsApurado === true,
       total: num(d.verbasTotal),
     },
@@ -267,6 +268,8 @@ function normalizarDesligamento(d: any): Desligamento {
     // real do funcionário (quantas advertências e suspensões existem), e não
     // só do status. Ver `etapaFluxoReal`.
     dossieGeradoEm: d.dossieGeradoEm ? String(d.dossieGeradoEm) : null,
+    // Detalhe do FGTS calculado pelo servidor (FGTS do mês, multa, guia).
+    fgts: d.fgts && d.saldoFgts !== null && d.saldoFgts !== undefined ? d.fgts : null,
     documentoNome: d.documentoNome ? String(d.documentoNome) : null,
     advertencias: 0,
     suspensoes: 0,
@@ -437,6 +440,8 @@ const FORM_DESLIG_VAZIO = {
   alineas: [] as string[],
   aviso: 'indenizado' as AvisoTipo,
   saldoDias: '',
+  /** Saldo do FGTS para fins rescisórios (extrato da Caixa). Vazio = estimar. */
+  saldoFgts: '',
   obs: '',
   docs: [] as string[],
   status: 'PENDENTE' as DesligStatus,
@@ -1425,6 +1430,23 @@ export default function RH() {
     };
   }, [loading]);
 
+  // Saldo do FGTS informado depois do registro (o extrato costuma chegar depois).
+  const [extratoFgts, setExtratoFgts] = useState<{ id: string; valor: string } | null>(null);
+  const salvarExtratoFgts = useCallback(async () => {
+    if (!extratoFgts) return;
+    const texto = extratoFgts.valor.trim();
+    try {
+      await api.put(`/rh/desligamentos/${extratoFgts.id}`, {
+        saldoFgtsExtrato: texto === '' ? null : Number(texto.replace(',', '.')) || 0,
+      });
+      const { data } = await api.get<any[]>('/rh/desligamentos');
+      setDesligamentos((Array.isArray(data) ? data : []).map(normalizarDesligamento));
+      setExtratoFgts(null);
+    } catch (err: any) {
+      setError(err?.message || traduzir('falha_extrato_fgts', 'Não foi possível salvar o saldo do FGTS.'));
+    }
+  }, [extratoFgts]);
+
   const funcDoDeslig = (d: Desligamento) => funcs.find((fu: any) => fu.id === d.funcionarioId);
   const termoFunc = useMemo(
     () => (showTermo ? funcs.find((fu: any) => fu.id === showTermo.funcionarioId) : undefined),
@@ -1448,7 +1470,7 @@ export default function RH() {
   //  R$ 10.340 e o banco gravava R$ 5.296. Agora `null` significa "ainda não
   //  apurado" e o valor exibido é literalmente o que será gravado e impresso no PDF.
   // ---------------------------------------------------------------------------
-  const [preview, setPreview] = useState<{ verbas: any; apuracao?: any } | null>(null);
+  const [preview, setPreview] = useState<{ verbas: any; fgts?: any; apuracao?: any } | null>(null);
   const [carregandoPreview, setCarregandoPreview] = useState(false);
 
   /** Pede as verbas ao servidor sempre que os dados do formulaário mudam. */
@@ -1465,6 +1487,7 @@ export default function RH() {
         tipo: form.tipo,
         aviso: form.aviso,
         saldoDias: Number(form.saldoDias) || 0,
+        saldoFgtsExtrato: form.saldoFgts.trim() === '' ? null : Number(form.saldoFgts.replace(',', '.')) || 0,
       });
       setPreview(data);
     } catch (err: any) {
@@ -1475,7 +1498,7 @@ export default function RH() {
     } finally {
       setCarregandoPreview(false);
     }
-  }, [form.funcionarioId, form.data, form.tipo, form.aviso, form.saldoDias]);
+  }, [form.funcionarioId, form.data, form.tipo, form.aviso, form.saldoDias, form.saldoFgts]);
 
   useEffect(() => {
     if (aba === 'desligamento' && showModal) void atualizarPreview();
@@ -1937,6 +1960,7 @@ export default function RH() {
         // real do RH e a apuração do aviso prévio saía errada.
         aviso: form.aviso,
         saldoDias: saldo,
+        saldoFgtsExtrato: form.saldoFgts.trim() === '' ? null : Number(form.saldoFgts.replace(',', '.')) || 0,
         alineas: form.alineas,
         observacoes: form.obs || undefined,
         // `documentos` NÃO é mais enviado aqui. Era a lista de NOMES que o
@@ -2193,6 +2217,7 @@ export default function RH() {
                 <label>Salário (R$)<input type="number" step="0.01" min="0" value={f.salario} onChange={(e) => setCampo('salario', e.target.value)} /></label>
                 <label>{traduzir('tipo_de_contrato', "Tipo de contrato")}<select value={f.tipoContrato} onChange={(e) => setCampo('tipoContrato', e.target.value)}>
                     <option value="CLT">CLT</option>
+                    <option value="Aprendiz">{traduzir('aprendiz', "Aprendiz")}</option>
                     <option value="PJ">PJ</option>
                     <option value="Estagio">{traduzir('estagio', "Estágio")}</option>
                   </select>
@@ -2831,7 +2856,37 @@ export default function RH() {
                           <span className="inline-flex items-center gap-1"><Shield size={12} /> {traduzir('aviso_previo', 'Aviso')}: {ROTULO_AVISO[d.aviso]}</span>
                           <span>{traduzir('saldo_de_dias', 'Saldo')}: {d.saldoDias}d</span>
                           <span className="inline-flex items-center gap-1"><FileText size={12} /> {d.docs.length} docs</span>
+                          {d.fgts && (
+                            <span className="inline-flex items-center gap-1">
+                              <Banknote size={12} /> FGTS: {traduzir('guia', 'guia')} {brl(d.fgts.totalGuia)}
+                              {d.fgts.percentualMulta > 0 && ` (${traduzir('multa', 'multa')} ${Math.round(d.fgts.percentualMulta * 100)}% ${brl(d.fgts.multa)})`}
+                              {d.fgts.origemSaldo === 'ESTIMADO' && <em className="not-italic text-amber-300">&nbsp;• {traduzir('estimado', 'estimado')}</em>}
+                              {d.status !== 'CANCELADO' && (
+                                <button
+                                  type="button"
+                                  className="ml-1 underline text-[var(--nx-accent-ink)]"
+                                  onClick={() => setExtratoFgts({ id: d.id, valor: d.fgts?.origemSaldo === 'EXTRATO' ? String(d.fgts.depositosContrato) : '' })}
+                                >
+                                  {d.fgts.origemSaldo === 'EXTRATO' ? traduzir('alterar_extrato', 'alterar extrato') : traduzir('informar_extrato', 'informar extrato')}
+                                </button>
+                              )}
+                            </span>
+                          )}
                         </div>
+                        {extratoFgts?.id === d.id && (
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
+                            <span className="text-[var(--nx-ink-2)]">{traduzir('saldo_fgts_extrato', 'Saldo do FGTS para fins rescisórios (extrato da Caixa)')}</span>
+                            <input
+                              type="number" min={0} step="0.01" autoFocus
+                              className="h-[34px] w-[140px] rounded-[10px] bg-[var(--nx-surface-2)] border border-[var(--nx-border)] px-2 text-[var(--nx-ink)]"
+                              value={extratoFgts.valor}
+                              onChange={(e) => setExtratoFgts({ id: d.id, valor: e.target.value })}
+                              placeholder={traduzir('vazio_estima', 'vazio = estimar')}
+                            />
+                            <button type="button" className="rh3-btn rh3-btn-primary" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => void salvarExtratoFgts()}>{traduzir('salvar', 'Salvar')}</button>
+                            <button type="button" className="rh3-btn rh3-btn-ghost" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => setExtratoFgts(null)}>{traduzir('cancelar', 'Cancelar')}</button>
+                          </div>
+                        )}
                         {d.motivo && <div className="mt-2 text-[12px] text-[var(--nx-ink-2)] line-clamp-1">{d.motivo}</div>}
                         <div className="mt-3 flex items-center gap-2">
                           {[1, 2, 3, 4].map((n) => (
@@ -2942,11 +2997,22 @@ export default function RH() {
             )}
           </div>
 
-          {folhaAtual?.fgts && !folhaAtual.fgts.apurado && (
-            <p className="rh3-warn" style={{ margin: 0 }}>
-              <strong>FGTS e multa:</strong> {folhaAtual.fgts.observacao}{' '}
-              {traduzir('fgts_sem_inventar', 'Não há estimativa na tela: número inventado em documento trabalhista é o tipo de erro que não pode passar.')}
-            </p>
+          {folhaAtual?.fgts?.apurado && linhasFolha.length > 0 && (
+            <div className="rh3-card" style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div className="rh3-kpi-ico" style={{ background: 'color-mix(in srgb, var(--nx-green) 16%, transparent)', color: 'var(--nx-green)' }}><Banknote size={18} /></div>
+              <div style={{ minWidth: 200 }}>
+                <div className="rh3-kpi-lbl">{traduzir('fgts_a_recolher', 'FGTS a recolher (empresa)')}</div>
+                <strong className="mono" style={{ fontSize: 18, color: 'var(--nx-ink)' }}>{brl(folhaAtual.fgts.total)}</strong>
+                <div style={{ fontSize: 11, color: 'var(--nx-ink-3)', marginTop: 2 }}>
+                  {traduzir('fgts_mes', 'Mês')} {brl(folhaAtual.fgts.mensal)}
+                  {Number(folhaAtual.fgts.decimo) > 0 && <> · 13º {brl(folhaAtual.fgts.decimo)}</>}
+                  {' · '}{traduzir('fgts_vence', 'vence')} {formatDate(folhaAtual.fgts.vencimento)}
+                </div>
+              </div>
+              <p style={{ margin: 0, flex: '1 1 260px', fontSize: 11.5, color: 'var(--nx-ink-3)' }}>
+                {traduzir('fgts_explicacao', 'Depósito da empresa na conta do FGTS de cada funcionário: 8% (aprendiz 2%) sobre salário, horas extras, comissões e 13º. Não é descontado do salário. Guia no FGTS Digital até o dia 20 do mês seguinte.')}
+              </p>
+            </div>
           )}
 
           <div className="rh3-toolbar" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -3014,6 +3080,13 @@ export default function RH() {
                         <div style={{ fontSize: 10.5, color: 'var(--nx-ink-3)', marginTop: 2 }}>
                           {traduzir('proventos', 'Proventos')} {brl(l.totalProventos)} · {traduzir('descontos', 'Descontos')} {brl(l.totalDescontos)}
                         </div>
+                        {l.fgts && (
+                          <div style={{ fontSize: 10.5, color: 'var(--nx-green)', marginTop: 2 }}>
+                            {l.fgts.aliquota > 0
+                              ? <>FGTS {Math.round(l.fgts.aliquota * 100)}%: {brl(l.fgts.valor)}{Number(l.fgts.decimo) > 0 && <> + 13º {brl(l.fgts.decimo)}</>}</>
+                              : traduzir('sem_fgts', 'Sem FGTS (estágio/PJ)')}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -3091,6 +3164,17 @@ export default function RH() {
                             ))}
                           </tbody>
                         </table>
+                        {l.fgts && l.fgts.aliquota > 0 && (
+                          <div style={{ fontSize: 11, color: 'var(--nx-ink-3)', marginTop: 8, lineHeight: 1.5 }}>
+                            <strong style={{ color: 'var(--nx-ink-2)' }}>{traduzir('base_fgts', 'Base do FGTS')}:</strong> {brl(l.fgts.base)} × {Math.round(l.fgts.aliquota * 100)}% = {brl(l.fgts.valor)}
+                            {l.fgts.reduzBase?.length > 0 && (
+                              <> · {traduzir('reduz_base', 'reduzem a base')}: {l.fgts.reduzBase.map((i: any) => `${i.descricao} (${brl(i.valor)})`).join(', ')}</>
+                            )}
+                            {l.fgts.foraDaBase?.filter((i: any) => i.codigo !== 'VALE_TRANSPORTE').length > 0 && (
+                              <> · {traduzir('fora_base_fgts', 'fora da base (não incidem)')}: {l.fgts.foraDaBase.filter((i: any) => i.codigo !== 'VALE_TRANSPORTE').map((i: any) => `${i.descricao} (${brl(i.valor)})`).join(', ')}</>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -3671,6 +3755,21 @@ export default function RH() {
                     onChange={(e) => setForm((p) => ({ ...p, saldoDias: e.target.value }))}
                   />
                 </label>
+
+                <label className="space-y-2 sm:col-span-2">
+                  <span className="text-[11px] font-bold tracking-wide text-[var(--nx-ink-2)]">
+                    {traduzir('saldo_fgts_extrato_curto', 'SALDO DO FGTS (EXTRATO DA CAIXA) • OPCIONAL')}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    placeholder={traduzir('saldo_fgts_placeholder', 'Saldo para fins rescisórios. Vazio = o NEXUS estima pelo histórico')}
+                    className="w-full h-[44px] rounded-[14px] bg-[var(--nx-surface-2)] border border-[var(--nx-border)] px-3 text-[13px] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink-3)] focus:outline-none focus:border-[var(--nx-accent)]"
+                    value={form.saldoFgts}
+                    onChange={(e) => setForm((p) => ({ ...p, saldoFgts: e.target.value }))}
+                  />
+                </label>
                 <div className="sm:col-span-2 rounded-[16px] bg-[var(--nx-surface-2)] border border-[var(--nx-border)] p-4">
                   <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
                     <span className="text-[11px] font-bold tracking-wide text-[var(--nx-ink-2)] flex items-center gap-1.5">
@@ -3711,15 +3810,22 @@ export default function RH() {
                           <div className="font-semibold text-[var(--nx-ink)] mono mt-1">{brl(preview.verbas.avisoPrevio)}</div>
                         </div>
                         {/*
-                          FGTS e multa ficam SEM valor, e não estimados por 8%/40%.
-                          Não existe tabela de depósitos de FGTS no banco, então
-                          qualquer percentual aqui seria número inventado em
-                          documento rescisório. O total abaixo também não os inclui.
+                          FGTS e multa são depósito da empresa na conta vinculada:
+                          ficam FORA do total de verbas pagas ao funcionário.
                         */}
                         <div className="rounded-[10px] bg-[var(--nx-surface)] border border-[var(--nx-border)] p-2.5">
-                          <div className="text-[var(--nx-ink-3)]">{traduzir('fgts_multa', 'Multa FGTS 40%')}</div>
-                          <div className="font-semibold text-[var(--nx-ink-3)] mono mt-1">
-                            {traduzir('nao_apurado', 'não apurado')}
+                          <div className="text-[var(--nx-ink-3)]">{traduzir('fgts_mes_rescisao', 'FGTS do mês')}</div>
+                          <div className="font-semibold text-[var(--nx-ink)] mono mt-1">{preview.fgts ? brl(preview.fgts.fgtsMes) : '—'}</div>
+                        </div>
+                        <div className="rounded-[10px] bg-[var(--nx-surface)] border border-[var(--nx-border)] p-2.5">
+                          <div className="text-[var(--nx-ink-3)]">
+                            {traduzir('multa_fgts', 'Multa FGTS')} {preview.fgts ? `${Math.round(preview.fgts.percentualMulta * 100)}%` : ''}
+                          </div>
+                          <div className="font-semibold text-[var(--nx-ink)] mono mt-1">
+                            {preview.fgts ? brl(preview.fgts.multa) : '—'}
+                            {preview.fgts?.origemSaldo === 'ESTIMADO' && preview.fgts.multa > 0 && (
+                              <span className="text-[10px] text-amber-300 font-normal"> {traduzir('estimada', 'estimada')}</span>
+                            )}
                           </div>
                         </div>
                         <div className="rounded-[10px] bg-violet-500/10 border border-violet-500/20 p-2.5">
@@ -3727,10 +3833,20 @@ export default function RH() {
                           <div className="font-bold text-[var(--nx-accent-ink)] mono mt-1 text-[13px]">{brl(preview.verbas.total)}</div>
                         </div>
                       </div>
-                      <p className="text-[11px] text-[var(--nx-ink-3)] mt-3 leading-relaxed">
+                      {preview.fgts && preview.fgts.aliquota > 0 && (
+                        <p className="text-[11.5px] text-[var(--nx-ink-2)] mt-3">
+                          <strong>{traduzir('guia_rescisoria_fgts', 'Guia rescisória do FGTS')}: {brl(preview.fgts.totalGuia)}</strong>{' '}
+                          ({traduzir('fgts_mes_rescisao', 'FGTS do mês')} {brl(preview.fgts.fgtsMes)} + {traduzir('multa', 'multa')} {brl(preview.fgts.multa)}) ·{' '}
+                          {traduzir('depositos_contrato', 'depósitos do contrato')} {brl(preview.fgts.depositosContrato)}{' '}
+                          {preview.fgts.origemSaldo === 'EXTRATO'
+                            ? traduzir('do_extrato', '(do extrato)')
+                            : <>({traduzir('estimados_pelo_historico', 'estimados pelo histórico')}: {preview.fgts.mesesNexus} {traduzir('meses_folhas_nexus', 'mês(es) das folhas do NEXUS')}, {preview.fgts.mesesCadastro} {traduzir('meses_salario_cadastro', 'pelo salário do cadastro')})</>}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-[var(--nx-ink-3)] mt-2 leading-relaxed">
                         {traduzir(
-                          'fgts_nao_apurado',
-                          'Calculado pelo servidor a partir do salário e das datas do cadastro. FGTS e multa rescisória não são apurados: dependem do saldo depositado, que deve ser conferido no extrato da conta vinculada.',
+                          'fgts_rescisao_explicacao',
+                          'Calculado pelo servidor. O FGTS (8%; aprendiz 2%) incide sobre saldo de salário, aviso prévio e 13º; férias indenizadas não. Multa: 40% sem justa causa, 20% em acordo, nenhuma em pedido de demissão ou justa causa. FGTS e multa são depositados pela empresa e não entram no total. Sem o extrato da Caixa, os depósitos são estimados (sem a correção da Caixa).',
                         )}
                       </p>
                     </>

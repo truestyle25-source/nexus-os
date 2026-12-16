@@ -158,9 +158,11 @@ test('multa é devida em sem-justa-causa e acordo, não em justa causa', () => {
   assert.equal(devePagarMulta('justa-causa', adm, desl), false);
 });
 
-test('multa por pedido do empregado só é devida abaixo de 1 ano de contrato', () => {
+test('pedido de demissão não gera multa do FGTS, com qualquer tempo de contrato', () => {
+  // Lei 8.036/90 art. 18 §1º: a multa é da dispensa pelo EMPREGADOR. A regra
+  // antiga ("pedido com menos de 1 ano paga") confundia com o prazo da homologação.
   const desl = d('2026-09-30');
-  assert.equal(devePagarMulta('pedido', d('2026-03-01'), desl), true);   // ~7 meses
+  assert.equal(devePagarMulta('pedido', d('2026-03-01'), desl), false);  // ~7 meses
   assert.equal(devePagarMulta('pedido', d('2020-01-01'), desl), false);  // 6 anos
 });
 

@@ -113,12 +113,13 @@ test("sem ponto, a hora extra NAO aparece (nao inventa)", () => {
   assert.equal(r.pontoUtilizado, false);
 });
 
-test("FGTS e multa ficam null: sem saldo depositado nao se estima", () => {
+test("FGTS de 8% sobre o salario e deposito da empresa: nao mexe no liquido", () => {
   const r = apurarFolha({ funcionario: func(3000), ponto: semPonto });
-  assert.equal(r.fgts, null);
-  assert.equal(r.fgtsApurado, false);
-  assert.ok(r.fgtsPendente.length > 0, "deve explicar o que falta para apurar");
-  // O total nao pode conter FGTS: seria numero inventado.
+  assert.equal(r.fgtsApurado, true);
+  assert.equal(r.fgts.aliquota, 0.08);
+  assert.equal(cents(r.fgts.base), cents(3000));
+  assert.equal(cents(r.fgts.valor), cents(240));
+  // FGTS nao e desconto do empregado: o liquido continua proventos - descontos.
   assert.equal(cents(r.liquido), cents(r.totalProventos - r.totalDescontos));
 });
 

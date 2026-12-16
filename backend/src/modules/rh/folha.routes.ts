@@ -5,6 +5,7 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { apurarFolha } from '../../lib/folha.js';
+import { apurarFgtsDaFolha, enquadrarFgts, fgtsSobreValor, OBS_SOMA_MANUAL } from '../../lib/fgts.js';
 import { gerarPdf, type Bloco } from '../../lib/pdf.js';
 import { dataBr, valorBr, empresaDoUsuario } from './rh.utils.js';
 
@@ -93,16 +94,22 @@ export async function folhaRoutes(app: FastifyInstance) {
         // motor (`lib/folha.ts`) gera as rubricas a partir deles. Sem trazer
         // estes campos, o beneficio fica gravado no cadastro mas nunca
         // chegaria a folha.
-        select: { id: true, nome: true, matricula: true, salario: true, dataAdmissao: true, dataDesligamento: true, valeAlimentacao: true, valorValeAlimentacao: true, valeRefeicao: true, valorValeRefeicao: true },
+        select: { id: true, nome: true, matricula: true, salario: true, dataAdmissao: true, dataDesligamento: true, tipoContrato: true, valeAlimentacao: true, valorValeAlimentacao: true, valeRefeicao: true, valorValeRefeicao: true },
       }),
     ]);
     if (!folha) throw new ErroDeNegocio('Folha n\u00e3o encontrada nesta empresa.', 404);
     if (!func) throw new ErroDeNegocio('Funcion\u00e1rio n\u00e3o encontrado nesta empresa.', 404);
 
     const ponto = await apurarPonto(func.id, empresaId, folha.competencia);
-    const manuais = await prisma.lancamentoFolha.findMany({
+    const todosManuais = await prisma.lancamentoFolha.findMany({
       where: { folhaId, funcionarioId, origem: 'MANUAL' },
     });
+    // Vers\u00f5es antigas gravavam, al\u00e9m de cada lan\u00e7amento manual, uma linha
+    // "Outros proventos/descontos lan\u00e7ados" com a SOMA deles \u2014 o valor entrava
+    // duas vezes no total, e a cada novo rec\u00e1lculo a soma inclu\u00eda a soma anterior.
+    // Essas linhas n\u00e3o s\u00e3o do usu\u00e1rio: saem da conta e s\u00e3o apagadas abaixo.
+    const somasAntigas = todosManuais.filter((l) => l.observacoes && OBS_SOMA_MANUAL.test(l.observacoes));
+    const manuais = todosManuais.filter((l) => !somasAntigas.includes(l));
     const somaManual = (tipo: 'PROVENTO' | 'DESCONTO') => Number(
       manuais.filter((l) => l.tipo === tipo).reduce((s, l) => s + Number(l.valor), 0).toFixed(2),
     );
@@ -125,8 +132,11 @@ export async function folhaRoutes(app: FastifyInstance) {
     // Apaga os derivados antigos e grava os novos, preservando os manuais.
     await prisma.$transaction([
       prisma.lancamentoFolha.deleteMany({ where: { folhaId, funcionarioId, origem: { in: ['AUTOMATICO', 'PONTO'] } } }),
+      prisma.lancamentoFolha.deleteMany({ where: { id: { in: somasAntigas.map((l) => l.id) } } }),
       prisma.lancamentoFolha.createMany({
-        data: r.lancamentos.map((l) => ({
+        // S\u00f3 o que o motor deriva. Os manuais j\u00e1 est\u00e3o gravados um a um; a linha de
+        // soma que o motor devolve serve para o l\u00edquido, n\u00e3o para ser gravada.
+        data: r.lancamentos.filter((l) => l.origem !== 'MANUAL').map((l) => ({
           empresaId, folhaId, funcionarioId,
           codigo: l.codigo, descricao: l.descricao, tipo: l.tipo,
           referencia: l.referencia, valor: l.valor,
@@ -201,6 +211,66 @@ export async function folhaRoutes(app: FastifyInstance) {
   });
 
   /**
+   * FGTS da compet\u00eancia: o de cada funcion\u00e1rio (a partir dos lan\u00e7amentos
+   * gravados) mais o FGTS das parcelas de 13\u00ba pagas dentro do m\u00eas. A soma \u00e9 o
+   * valor da guia do FGTS Digital, que vence no dia 20 do m\u00eas seguinte.
+   */
+  async function fgtsDaCompetencia(folha: { id: string; competencia: string }, empresaId: string) {
+    const { inicio, fim } = intervaloDaCompetencia(folha.competencia);
+    const [lancamentos, funcs, decimos] = await Promise.all([
+      prisma.lancamentoFolha.findMany({ where: { folhaId: folha.id, empresaId } }),
+      prisma.funcionario.findMany({ where: { empresaId }, select: { id: true, tipoContrato: true } }),
+      prisma.decimoTerceiro.findMany({
+        where: {
+          empresaId,
+          OR: [
+            { dataPrimeiraParcela: { gte: inicio, lt: fim } },
+            { dataSegundaParcela: { gte: inicio, lt: fim } },
+          ],
+        },
+      }),
+    ]);
+    const contrato = new Map(funcs.map((f) => [f.id, f.tipoContrato]));
+    const porFunc = new Map<string, typeof lancamentos>();
+    for (const l of lancamentos) {
+      const lista = porFunc.get(l.funcionarioId) ?? [];
+      lista.push(l);
+      porFunc.set(l.funcionarioId, lista);
+    }
+    const porFuncionario = new Map<string, ReturnType<typeof apurarFgtsDaFolha> & { decimo: number }>();
+    for (const [funcId, lista] of porFunc) {
+      porFuncionario.set(funcId, { ...apurarFgtsDaFolha(lista as any, contrato.get(funcId)), decimo: 0 });
+    }
+    let total13 = 0;
+    for (const d of decimos) {
+      const { aliquota } = enquadrarFgts(contrato.get(d.funcionarioId));
+      let valor = 0;
+      if (d.dataPrimeiraParcela && d.dataPrimeiraParcela >= inicio && d.dataPrimeiraParcela < fim) {
+        valor += fgtsSobreValor(Number(d.valorPrimeiraParcela ?? 0), aliquota);
+      }
+      if (d.dataSegundaParcela && d.dataSegundaParcela >= inicio && d.dataSegundaParcela < fim) {
+        valor += fgtsSobreValor(Number(d.valorSegundaParcela ?? 0), aliquota);
+      }
+      valor = Number(valor.toFixed(2));
+      total13 += valor;
+      const atual = porFuncionario.get(d.funcionarioId);
+      if (atual) atual.decimo = Number((atual.decimo + valor).toFixed(2));
+    }
+    const totalMensal = [...porFuncionario.values()].reduce((s, f) => s + f.valor, 0);
+    const totalBase = [...porFuncionario.values()].reduce((s, f) => s + f.base, 0);
+    const [ano, mes] = folha.competencia.split('-').map(Number);
+    const vencimento = new Date(Date.UTC(mes === 12 ? ano + 1 : ano, mes === 12 ? 0 : mes, 20, 12));
+    return {
+      porFuncionario,
+      totalBase: Number(totalBase.toFixed(2)),
+      totalMensal: Number(totalMensal.toFixed(2)),
+      total13: Number(total13.toFixed(2)),
+      total: Number((totalMensal + total13).toFixed(2)),
+      vencimento,
+    };
+  }
+
+  /**
    * Detalha da folha com o resumo por funcion\u00e1rio.
    *
    * `statusPagamento` \u00e9 DERIVADO: `ATRASADO` n\u00e3o \u00e9 guardado no banco, porque
@@ -233,6 +303,7 @@ export async function folhaRoutes(app: FastifyInstance) {
     });
     const porId = new Map(funcs.map((f) => [f.id, f]));
 
+    const fgts = await fgtsDaCompetencia(folha, req.user.empresaId);
     const hoje = new Date();
     const linhas = pagamentos.map((p) => {
       const lanca = porFuncionario.get(p.funcionarioId) ?? [];
@@ -247,6 +318,17 @@ export async function folhaRoutes(app: FastifyInstance) {
         liquido: Number((prov - desc).toFixed(2)),
         pagamento: p,
         statusPagamento: p.status === 'PAGO' ? 'PAGO' : atrasado ? 'ATRASADO' : 'PENDENTE',
+        fgts: (() => {
+          const f = fgts.porFuncionario.get(p.funcionarioId);
+          if (!f) return null;
+          return {
+            categoria: f.categoria, aliquota: f.aliquota, base: f.base, valor: f.valor,
+            decimo: f.decimo, total: Number((f.valor + f.decimo).toFixed(2)),
+            // O que ficou FORA da base, para o RH ver o porqu\u00ea (ex.: vale-alimenta\u00e7\u00e3o).
+            foraDaBase: f.itens.filter((i) => i.efeito === 'fora' && i.codigo !== 'INSS' && i.codigo !== 'IRRF'),
+            reduzBase: f.itens.filter((i) => i.efeito === 'subtrai'),
+          };
+        })(),
       };
     });
 
@@ -254,8 +336,13 @@ export async function folhaRoutes(app: FastifyInstance) {
       folha,
       linhas,
       fgts: {
-        apurado: false,
-        observacao: 'FGTS e multa dependem do saldo depositado do funcion\u00e1rio, que o NEXUS ainda n\u00e3o registra.',
+        apurado: true,
+        base: fgts.totalBase,
+        mensal: fgts.totalMensal,
+        decimo: fgts.total13,
+        total: fgts.total,
+        vencimento: fgts.vencimento,
+        observacao: 'Dep\u00f3sito da empresa na conta do FGTS (n\u00e3o desconta do funcion\u00e1rio). Guia no FGTS Digital at\u00e9 o dia 20 do m\u00eas seguinte.',
       },
     };
   });
@@ -561,11 +648,13 @@ export async function folhaRoutes(app: FastifyInstance) {
     });
     if (!func) throw new ErroDeNegocio('Funcion\u00e1rio n\u00e3o encontrado nesta empresa.', 404);
 
-    const [empresa, lancamentos, pagamento] = await Promise.all([
+    const [empresa, lancamentos, pagamento, fgtsComp] = await Promise.all([
       empresaDoUsuario(req.user.empresaId),
       prisma.lancamentoFolha.findMany({ where: { folhaId: folha.id, funcionarioId: func.id } }),
       prisma.pagamentoRH.findFirst({ where: { folhaId: folha.id, funcionarioId: func.id } }),
+      fgtsDaCompetencia(folha, req.user.empresaId),
     ]);
+    const fgtsFunc = fgtsComp.porFuncionario.get(func.id);
     const prov = lancamentos.filter((l) => l.tipo === 'PROVENTO').reduce((s, l) => s + Number(l.valor), 0);
     const desc = lancamentos.filter((l) => l.tipo === 'DESCONTO').reduce((s, l) => s + Number(l.valor), 0);
     const liquido = prov - desc;
@@ -591,7 +680,13 @@ export async function folhaRoutes(app: FastifyInstance) {
       { texto: `TOTAL DE DESCONTOS: ${valorBr(desc)}`, espacoAntes: 4 },
       { texto: `SAL\u00c1RIO L\u00cdQUIDO: ${valorBr(liquido)}`, negrito: true, espacoAntes: 6 },
       { texto: `Situa\u00e7\u00e3o: ${pagamento?.status === 'PAGO' ? `Pago em ${dataBr(pagamento.dataPagamento)}` : 'Pendente'}`, espacoAntes: 8 },
-      { texto: 'FGTS e multa n\u00e3o apurados: dependem do saldo depositado do FGTS, que deve ser conferido no extrato da conta vinculada.', espacoAntes: 8, tamanho: 9 },
+      ...(fgtsFunc && fgtsFunc.aliquota > 0
+        ? [
+            { texto: `Base de c\u00e1lculo do FGTS: ${valorBr(fgtsFunc.base)}    FGTS do m\u00eas (${(fgtsFunc.aliquota * 100).toFixed(0)}%): ${valorBr(fgtsFunc.valor)}`, espacoAntes: 8, tamanho: 9 },
+            ...(fgtsFunc.decimo > 0 ? [{ texto: `FGTS sobre o 13\u00ba pago no m\u00eas: ${valorBr(fgtsFunc.decimo)}`, espacoAntes: 2, tamanho: 9 }] : []),
+            { texto: 'O FGTS \u00e9 depositado pela empresa na conta vinculada e n\u00e3o \u00e9 descontado do sal\u00e1rio.', espacoAntes: 2, tamanho: 8 },
+          ]
+        : [{ texto: 'FGTS: n\u00e3o se aplica a este tipo de contrato (est\u00e1gio/PJ).', espacoAntes: 8, tamanho: 9 }]),
       { texto: '_______________________________________     _______________________________________', espacoAntes: 30, tamanho: 10, semQuebra: true },
       { texto: 'O empregado                                Respons\u00e1vel pelo RH', espacoAntes: 6, tamanho: 9, semQuebra: true },
     );
@@ -623,6 +718,7 @@ export async function folhaRoutes(app: FastifyInstance) {
     const funcs = await prisma.funcionario.findMany({ where: { empresaId: req.user.empresaId }, select: { id: true, nome: true, matricula: true } });
     const porId = new Map(funcs.map((f) => [f.id, f]));
     const lanc = await prisma.lancamentoFolha.findMany({ where: { folhaId: folha.id } });
+    const fgtsComp = await fgtsDaCompetencia(folha, req.user.empresaId);
 
     const blocos: Bloco[] = [
       { texto: `Folha de pagamento \u2014 compet\u00eancia ${folha.competencia}`, negrito: true, espacoAntes: 0 },
@@ -630,15 +726,18 @@ export async function folhaRoutes(app: FastifyInstance) {
       { texto: `Total de proventos: ${valorBr(folha.totalProventos)}`, espacoAntes: 4 },
       { texto: `Total de descontos: ${valorBr(folha.totalDescontos)}`, espacoAntes: 4 },
       { texto: `Total l\u00edquido: ${valorBr(folha.totalLiquido)}`, negrito: true, espacoAntes: 4 },
+      { texto: `FGTS a recolher (empresa): ${valorBr(fgtsComp.total)}${fgtsComp.total13 > 0 ? ` (m\u00eas ${valorBr(fgtsComp.totalMensal)} + 13\u00ba ${valorBr(fgtsComp.total13)})` : ''} \u2014 vencimento ${dataBr(fgtsComp.vencimento)}`, negrito: true, espacoAntes: 4 },
       { texto: 'LAN\u00c7AMENTOS POR FUNCION\u00c1RIO', negrito: true, espacoAntes: 16 },
     ];
     for (const p of pagamentos) {
       const lanca = lanc.filter((l) => l.funcionarioId === p.funcionarioId);
       const prov = lanca.filter((l) => l.tipo === 'PROVENTO').reduce((s, l) => s + Number(l.valor), 0);
       const desc = lanca.filter((l) => l.tipo === 'DESCONTO').reduce((s, l) => s + Number(l.valor), 0);
-      blocos.push({ texto: `${porId.get(p.funcionarioId)?.nome ?? '\u2014'} (${porId.get(p.funcionarioId)?.matricula ?? 's/ matr\u00edcula'}) \u2014 proventos ${valorBr(prov)} | descontos ${valorBr(desc)} | l\u00edquido ${valorBr(prov - desc)} | ${p.status}`, espacoAntes: 8, tamanho: 9 });
+      const f = fgtsComp.porFuncionario.get(p.funcionarioId);
+      const fgtsTxt = f ? ` | FGTS ${valorBr(f.valor + f.decimo)}` : '';
+      blocos.push({ texto: `${porId.get(p.funcionarioId)?.nome ?? '\u2014'} (${porId.get(p.funcionarioId)?.matricula ?? 's/ matr\u00edcula'}) \u2014 proventos ${valorBr(prov)} | descontos ${valorBr(desc)} | l\u00edquido ${valorBr(prov - desc)}${fgtsTxt} | ${p.status}`, espacoAntes: 8, tamanho: 9 });
     }
-    blocos.push({ texto: 'FGTS e multa n\u00e3o apurados: dependem do saldo depositado do FGTS.', espacoAntes: 16, tamanho: 9 });
+    blocos.push({ texto: 'FGTS: dep\u00f3sito da empresa (8%; aprendiz 2%) sobre as verbas que incidem, recolhido no FGTS Digital at\u00e9 o dia 20 do m\u00eas seguinte. N\u00e3o \u00e9 descontado do funcion\u00e1rio.', espacoAntes: 16, tamanho: 9 });
 
     const nome = `Folha-${folha.competencia}.pdf`;
     const pdf = gerarPdf({
@@ -666,11 +765,22 @@ export async function folhaRoutes(app: FastifyInstance) {
     });
     const funcs = await prisma.funcionario.findMany({
       where: { empresaId: req.user.empresaId },
-      select: { id: true, nome: true, matricula: true, salario: true, dataAdmissao: true, dataDesligamento: true },
+      select: { id: true, nome: true, matricula: true, salario: true, dataAdmissao: true, dataDesligamento: true, tipoContrato: true },
     });
     return registros.map((r) => {
       const f = funcs.find((x) => x.id === r.funcionarioId);
-      return { ...r, funcionario: f ?? null };
+      const { aliquota } = enquadrarFgts(f?.tipoContrato);
+      // FGTS do 13\u00ba: cada parcela recolhe no m\u00eas em que \u00e9 paga.
+      return {
+        ...r,
+        funcionario: f ?? null,
+        fgts: {
+          aliquota,
+          primeiraParcela: fgtsSobreValor(Number(r.valorPrimeiraParcela ?? 0), aliquota),
+          segundaParcela: fgtsSobreValor(Number(r.valorSegundaParcela ?? 0), aliquota),
+          total: fgtsSobreValor(Number(r.valorBruto ?? 0), aliquota),
+        },
+      };
     });
   });
 
@@ -680,7 +790,7 @@ export async function folhaRoutes(app: FastifyInstance) {
     const fimDoAno = new Date(Date.UTC(ano, 11, 31));
     const funcs = await prisma.funcionario.findMany({
       where: { empresaId: req.user.empresaId, status: { notIn: ['ARQUIVADO'] } },
-      select: { id: true, nome: true, salario: true, dataAdmissao: true, dataDesligamento: true },
+      select: { id: true, nome: true, salario: true, dataAdmissao: true, dataDesligamento: true, tipoContrato: true },
     });
 
     const criados: string[] = [];
@@ -716,13 +826,14 @@ export async function folhaRoutes(app: FastifyInstance) {
           salarioBase: salario, mesesDireito: meses,
           valorBruto: bruto, valorPrimeiraParcela: primeiraParcela,
           valorSegundaParcela: Number((bruto - primeiraParcela).toFixed(2)),
-          valorLiquido: bruto, fgtsReferencia: 0.08, saldoFgts: null,
+          valorLiquido: bruto, fgtsReferencia: enquadrarFgts(f.tipoContrato).aliquota, saldoFgts: null,
         },
         // Reprocessar atualiza valores SEM perder parcelas j\u00e1 pagas.
         update: {
           salarioBase: salario, mesesDireito: meses, valorBruto: bruto,
           valorPrimeiraParcela: primeiraParcela,
           valorSegundaParcela: Number((bruto - primeiraParcela).toFixed(2)),
+          fgtsReferencia: enquadrarFgts(f.tipoContrato).aliquota,
         },
       });
       criados.push(registro.id);

@@ -29,25 +29,12 @@
  *
  * O QUE NÃO É CALCULADO — E POR QUÊ
  * ---------------------------------
- *   • FGTS (8%) e multa rescisória (40%): dependem do SALDO DEPOSITADO do
- *     FGTS do funcionário. Não existe tabela de depósitos no schema
- *     (`DepositoFGTS` não foi criada), então qualquer percentual aqui seria
- *     INVENTADO — e verbas inventadas em termo de rescisão é o tipo de erro
- *     que não pode acontecer. Ficam zerados e identificados como "não apurado"
- *     no termo.
- *
- *     Ponto de extensão: quando existir a tabela de depósitos, o saldo real
- *     entra em `montarVerbas` (`saldoFgts`) e a multa passa a ser
- *     `saldoFgts × 0.4` nos casos do art. 477 §8º. Nada mais no módulo muda.
+ *   • FGTS da rescisão e multa: ficam em `lib/fgts.ts` (`apurarFgtsRescisao`),
+ *     porque dependem do histórico de depósitos (folhas do NEXUS ou extrato da
+ *     Caixa), que este módulo puro não consulta. A rota de desligamento junta os dois.
  */
 
-/** Situações em que a multa rescisória de 40% é devida (art. 477 §8º CLT). */
-const MULTA_DEVIDA: Record<string, boolean> = {
-'sem-justa-causa': true,
-'justa-causa': false, // dispensa por justa causa não gera multa
-'pedido': true, // pedido do empregado: devida se contrato < 1 ano (ver `devePagarMulta`)
-'acordo': true, // acordo entre as partes
-};
+import { percentualMultaFgts } from '../../lib/fgts.js';
 
 /**
  * Rótulo e enquadramento legal de cada tipo de desligamento.
@@ -239,15 +226,13 @@ return {
 }
 
 /**
- * Indica se a multa rescisória é devida. Fica separada porque o caso "pedido
- * do empregado" depende do tempo de contrato: só é devida abaixo de 1 ano
- * (art. 477 §8º). Hoje o VALOR é `null` em `montarVerbas` — apurar a multa sem
- * o saldo depositado seria inventar número. Quando existir a tabela de depósitos
- * de FGTS, basta multiplicar este booleano pelo saldo.
+ * Indica se a multa rescisória do FGTS é devida (Lei 8.036/90 art. 18; CLT
+ * art. 484-A): sem justa causa (40%) e acordo (20%). Pedido de demissão e justa
+ * causa NÃO geram multa, em nenhum tempo de contrato — a regra antiga de "pedido
+ * com menos de 1 ano" era um engano (o prazo de 1 ano era o da homologação).
  */
-export function devePagarMulta(tipo: string, dataAdmissao: Date | null, desligamento: Date): boolean {
-if (tipo === 'pedido') return diasDeContrato(dataAdmissao, desligamento) < 365;
-return MULTA_DEVIDA[tipo] ?? false;
+export function devePagarMulta(tipo: string, _dataAdmissao?: Date | null, _desligamento?: Date): boolean {
+return percentualMultaFgts(tipo) > 0;
 }
 
 
