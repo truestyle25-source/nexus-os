@@ -113,7 +113,7 @@ export function criarTradutor(dic: Dicionario) {
     return undefined;
   }
 
-  function porModelo(t: string): string | undefined {
+  function porModelo(t: string, nivel = 0): string | undefined {
     const candidatos: Modelo[] = [];
     const vistos = new Set<string>();
     for (const w of t.match(PALAVRA) ?? []) {
@@ -140,7 +140,9 @@ export function criarTradutor(dic: Dicionario) {
           // A parte variável às vezes também é uma frase do sistema (ex.: um status).
           const ini = /^\s*/.exec(v)?.[0] ?? '';
           const fim = /\s*$/.exec(v)?.[0] ?? '';
-          const tv = exatoOuVariante(v.trim());
+          // Um nível a mais: a parte variável pode ser ela mesma um modelo
+          // ("Marcar como lida: Estoque baixo: Leite 1L").
+          const tv = exatoOuVariante(v.trim()) ?? (nivel === 0 && !SO_VALOR.test(v.trim()) ? porModelo(v.trim(), 1) : undefined);
           return tv !== undefined ? ini + tv + fim : v;
         });
       }
