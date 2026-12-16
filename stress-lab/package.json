@@ -1,0 +1,8 @@
+{
+  "name": "nexus-stress-lab",
+  "private": true,
+  "type": "module",
+  "description": "Laboratório de homologação do NEXUS OS. Só roda em localhost contra um banco descartável.",
+  "scripts": { "start": "node servidor.mjs" },
+  "dependencies": { "pg": "^8.13.1" }
+}

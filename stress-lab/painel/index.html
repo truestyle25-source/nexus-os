@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS Stress Lab — homologação</title>
+<style>
+  :root { --fundo:#0d1117; --cartao:#161b22; --borda:#30363d; --texto:#e6edf3; --fraco:#8b949e; --ok:#3fb950; --ruim:#f85149; --aviso:#d29922; --info:#58a6ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--fundo); color:var(--texto); }
+  header { display:flex; align-items:center; gap:16px; padding:12px 20px; border-bottom:1px solid var(--borda); flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; letter-spacing:.5px; }
+  .selo { padding:3px 10px; border-radius:20px; font-weight:600; font-size:12px; border:1px solid var(--borda); }
+  .selo.RODANDO { color:var(--ok); border-color:var(--ok); } .selo.PAUSADA { color:var(--aviso); border-color:var(--aviso); }
+  .selo.FALHOU { color:var(--ruim); border-color:var(--ruim); } .selo.CONCLUIDA { color:var(--info); border-color:var(--info); }
+  .aviso-amb { color:var(--fraco); font-size:12px; margin-left:auto; }
+  .controles { display:flex; gap:8px; flex-wrap:wrap; padding:10px 20px; border-bottom:1px solid var(--borda); }
+  button { background:#21262d; color:var(--texto); border:1px solid var(--borda); border-radius:6px; padding:6px 12px; font-weight:600; cursor:pointer; }
+  button:hover { border-color:var(--info); } button.primario { background:#238636; border-color:#2ea043; } button.perigo { background:#3d1214; border-color:var(--ruim); }
+  main { padding:16px 20px; display:grid; gap:16px; }
+  .metricas { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; }
+  .m { background:var(--cartao); border:1px solid var(--borda); border-radius:8px; padding:8px 10px; }
+  .m .v { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; } .m .r { color:var(--fraco); font-size:12px; }
+  .empresas { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; }
+  .emp { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:12px; }
+  .emp h3 { margin:0 0 2px; font-size:13px; color:var(--fraco); letter-spacing:1px; } .emp h2 { margin:0 0 8px; font-size:15px; }
+  .emp table { width:100%; border-collapse:collapse; font-size:13px; } .emp td { padding:2px 0; } .emp td:last-child { text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+  .live { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; }
+  .live .topo { display:flex; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid var(--borda); flex-wrap:wrap; }
+  .live h2 { margin:0 8px 0 0; font-size:15px; letter-spacing:1px; }
+  select, input { background:#0d1117; color:var(--texto); border:1px solid var(--borda); border-radius:6px; padding:5px 8px; }
+  .tabela { max-height:460px; overflow:auto; }
+  table.ev { width:100%; border-collapse:collapse; font-size:12px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+  table.ev th { position:sticky; top:0; background:#1c2128; text-align:left; padding:6px; color:var(--fraco); font-weight:600; }
+  table.ev td { padding:4px 6px; border-top:1px solid #21262d; vertical-align:top; }
+  .APROVADO { color:var(--ok); } .REPROVADO { color:var(--aviso); } .ERRO { color:var(--ruim); } .INFO { color:var(--info); }
+  .det { color:var(--fraco); max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  dialog { background:var(--cartao); color:var(--texto); border:1px solid var(--borda); border-radius:10px; max-width:900px; width:90vw; }
+  pre { white-space:pre-wrap; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NEXUS STRESS LAB</h1>
+  <span id="selo" class="selo">—</span>
+  <span id="dia" class="selo">Dia —</span>
+  <span class="aviso-amb">Homologação local · API <span id="api">—</span> · cada linha abaixo é uma chamada real ao backend</span>
+</header>
+<div class="controles">
+  <button class="primario" onclick="acao('iniciar')">INICIAR SIMULAÇÃO</button>
+  <button onclick="acao('pausar')">PAUSAR</button>
+  <button onclick="acao('continuar')">CONTINUAR</button>
+  <button class="perigo" onclick="acao('encerrar')">ENCERRAR COM SEGURANÇA</button>
+  <button onclick="if(confirm('Apagar o banco de homologação e começar do zero?')) acao('reiniciar')">REINICIAR CENÁRIO</button>
+  <button onclick="verRelatorio()">VER RELATÓRIO</button>
+  <button onclick="document.getElementById('fStatus').value='falhas'; desenhar()">VER ERROS</button>
+</div>
+<main>
+  <section class="metricas" id="metricas"></section>
+  <section class="empresas" id="empresas"></section>
+  <section class="live">
+    <div class="topo">
+      <h2>LIVE OPERATIONS</h2>
+      <select id="fEmpresa" onchange="desenhar()"><option value="">Todas as empresas</option></select>
+      <select id="fModulo" onchange="desenhar()"><option value="">Todos os módulos</option></select>
+      <input id="fFuncionario" placeholder="Funcionário" oninput="desenhar()">
+      <input id="fCaixa" placeholder="Caixa" oninput="desenhar()">
+      <select id="fStatus" onchange="desenhar()"><option value="">Todos os resultados</option><option value="falhas">Só reprovados e erros</option><option value="APROVADO">Aprovados</option></select>
+      <span id="contagem" style="color:var(--fraco);font-size:12px"></span>
+    </div>
+    <div class="tabela"><table class="ev"><thead><tr>
+      <th>#</th><th>Data sim.</th><th>Hora</th><th>Empresa</th><th>Filial</th><th>Usuário</th><th>Funcionário</th><th>Caixa</th><th>Módulo</th><th>Operação</th><th>ID registro</th><th>Esperado</th><th>Encontrado</th><th>ms</th><th>Resultado</th>
+    </tr></thead><tbody id="linhas"></tbody></table></div>
+  </section>
+</main>
+<dialog id="relatorio"><pre id="relTexto"></pre><button onclick="relatorio.close()">Fechar</button></dialog>
+<script>
+const NOMES = { SUPERMERCADO:'EMPRESA 1 · SUPERMERCADO', PADARIA:'EMPRESA 2 · PADARIA', ROUPAS:'EMPRESA 3 · LOJA DE ROUPAS', RESTAURANTE:'EMPRESA 4 · RESTAURANTE', REDE:'EMPRESA 5 · REDE DE LOJAS' };
+let eventos = []; let ultimoEstado = null;
+const fmt = (n) => n === null || n === undefined ? '—' : Number(n).toLocaleString('pt-BR');
+const brl = (n) => Number(n).toLocaleString('pt-BR', { style:'currency', currency:'BRL' });
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+async function acao(a) { const r = await fetch('/controle/' + a, { method:'POST' }).then((x) => x.json()); if (r.erro) alert(r.erro); atualizar(); }
+
+async function atualizar() {
+  const s = await fetch('/estado').then((r) => r.json()); ultimoEstado = s;
+  document.getElementById('selo').textContent = s.simulacao; document.getElementById('selo').className = 'selo ' + s.simulacao;
+  document.getElementById('dia').textContent = 'Dia ' + (s.diaAtual ?? '—') + ' de 30';
+  document.getElementById('api').textContent = s.api;
+  const ORDEM = Object.keys(NOMES); const emp = (Array.isArray(s.empresas) ? s.empresas : []).sort((a, b) => ORDEM.indexOf(a.chave) - ORDEM.indexOf(b.chave));
+  const soma = (k) => emp.reduce((t, e) => t + (e[k] || 0), 0);
+  const p = s.processo || {};
+  const m = [
+    ['Estado', s.simulacao], ['Empresas no banco', emp.length], ['Sessões com login', fmt(s.sessoesComToken)], ['Funcionários', fmt(soma('funcionarios'))],
+    ['Caixas abertos', fmt(soma('caixas_abertos'))], ['Vendas', fmt(soma('vendas'))], ['Compras', fmt(soma('compras'))], ['Produtos', fmt(soma('produtos'))],
+    ['Mov. de estoque', fmt(soma('mov_estoque'))], ['Lançamentos financeiros', fmt(soma('financeiro'))], ['Eventos de RH', fmt(soma('advertencias') + soma('faltas'))],
+    ['Operações', fmt(s.operacoes.total)], ['Aprovadas', fmt(s.operacoes.aprovadas)], ['Reprovadas', fmt(s.operacoes.reprovadas)], ['Erros (5xx/rede)', fmt(s.operacoes.erros)],
+    ['Resposta p50 / p95', `${fmt(s.latencia.p50)} / ${fmt(s.latencia.p95)} ms`], ['p99', `${fmt(s.latencia.p99)} ms`],
+    ['CPU do backend', p.cpuPct == null ? '—' : p.cpuPct + '%'], ['Memória do backend', p.memMB ? p.memMB + ' MB' : (p.backend || '—')], ['Conexões no banco', s.conexoesBanco ? `${s.conexoesBanco.n} (${s.conexoesBanco.ativas} ativas)` : '—'],
+  ];
+  document.getElementById('metricas').innerHTML = m.map(([r, v]) => `<div class="m"><div class="r">${r}</div><div class="v">${esc(v)}</div></div>`).join('');
+  document.getElementById('empresas').innerHTML = emp.map((e) => `<div class="emp"><h3>${esc(NOMES[e.chave] || e.chave || '')}</h3><h2>${esc(e.nome)}</h2><table>
+    <tr><td>Status</td><td>${s.simulacao === 'RODANDO' ? 'em operação' : 'parada'}</td></tr>
+    <tr><td>Filiais</td><td>${fmt(e.filiais)}</td></tr>
+    <tr><td>Funcionários ativos</td><td>${fmt(e.ativos)}</td></tr><tr><td>Ausentes (faltas no ponto)</td><td>${fmt(e.faltas)}</td></tr>
+    <tr><td>De férias</td><td>${fmt(e.ferias)}</td></tr><tr><td>Afastados</td><td>${fmt(e.afastados)}</td></tr><tr><td>Suspensos hoje</td><td>${fmt(e.suspensos)}</td></tr><tr><td>Desligados</td><td>${fmt(e.desligados)}</td></tr>
+    <tr><td>Caixas ativos / abertos no total</td><td>${fmt(e.caixas_abertos)} / ${fmt(e.caixas_total)}</td></tr>
+    <tr><td>Vendas</td><td>${fmt(e.vendas)}</td></tr><tr><td>Faturamento</td><td>${brl(e.faturamento)}</td></tr><tr><td>Compras</td><td>${fmt(e.compras)}</td></tr>
+    <tr><td>Produtos</td><td>${fmt(e.produtos)}</td></tr><tr><td>Unidades em estoque</td><td>${fmt(e.unidades_estoque)}</td></tr><tr><td>Mov. de estoque</td><td>${fmt(e.mov_estoque)}</td></tr>
+    <tr><td>Mov. financeiras</td><td>${fmt(e.financeiro)}</td></tr><tr><td>Erros encontrados</td><td style="color:${e.errosExecutor ? 'var(--ruim)' : 'inherit'}">${fmt(e.errosExecutor)}</td></tr></table></div>`).join('')
+    || `<div class="emp">${s.empresas?.erro ? 'Erro lendo o banco: ' + esc(s.empresas.erro) : 'Nenhuma empresa no banco de homologação ainda. Clique em INICIAR SIMULAÇÃO.'}</div>`;
+}
+
+function opcoes() {
+  const preencher = (id, valores) => { const el = document.getElementById(id); const atual = el.value; const base = el.options[0].outerHTML; el.innerHTML = base + [...valores].sort().map((v) => `<option ${v === atual ? 'selected' : ''}>${esc(v)}</option>`).join(''); };
+  preencher('fEmpresa', new Set(eventos.map((e) => e.empresa).filter(Boolean)));
+  preencher('fModulo', new Set(eventos.map((e) => e.modulo).filter(Boolean)));
+}
+
+function desenhar() {
+  const fe = fEmpresa.value, fm = fModulo.value, ff = fFuncionario.value.toLowerCase(), fc = fCaixa.value.toLowerCase(), fs = fStatus.value;
+  const lista = eventos.filter((e) => (!fe || e.empresa === fe) && (!fm || e.modulo === fm) && (!ff || `${e.funcionario ?? ''} ${e.usuario ?? ''}`.toLowerCase().includes(ff)) && (!fc || String(e.caixa ?? '').toLowerCase().includes(fc))
+    && (!fs || (fs === 'falhas' ? ['REPROVADO', 'ERRO'].includes(e.status) : e.status === fs)));
+  contagem.textContent = `${lista.length} de ${eventos.length} eventos`;
+  linhas.innerHTML = lista.slice(-400).reverse().map((e) => `<tr><td>${e.seq}</td><td>${esc(e.dataSimulada)}</td><td>${esc((e.horaReal || '').slice(11, 19))}</td><td>${esc(e.empresa)}</td><td>${esc(e.filial)}</td><td>${esc(e.usuario)}</td><td>${esc(e.funcionario)}</td><td>${esc(e.caixa)}</td><td>${esc(e.modulo)}</td><td>${esc(e.operacao)}</td><td>${esc(e.registroId)}</td><td>${esc(e.esperado)}</td><td class="det" title="${esc(e.evidencia || e.encontrado)}">${esc(e.encontrado)}</td><td>${e.ms ?? ''}</td><td class="${e.status}">${e.status}</td></tr>`).join('');
+}
+
+function verRelatorio() {
+  const s = ultimoEstado; if (!s) return;
+  const porModulo = {}; for (const e of eventos) { const k = e.modulo || '?'; porModulo[k] ??= { APROVADO:0, REPROVADO:0, ERRO:0, INFO:0 }; porModulo[k][e.status]++; }
+  const falhas = eventos.filter((e) => ['REPROVADO', 'ERRO'].includes(e.status));
+  relTexto.textContent = `RELATÓRIO PARCIAL — ${new Date().toLocaleString('pt-BR')}\nSimulação: ${s.simulacao} · Dia ${s.diaAtual ?? '—'}\nOperações: ${s.operacoes.total} · aprovadas ${s.operacoes.aprovadas} · reprovadas ${s.operacoes.reprovadas} · erros ${s.operacoes.erros}\nLatência p50/p95/p99: ${s.latencia.p50}/${s.latencia.p95}/${s.latencia.p99} ms\n\nPor módulo:\n` +
+    Object.entries(porModulo).map(([m, c]) => `  ${m.padEnd(16)} aprovado ${c.APROVADO} · reprovado ${c.REPROVADO} · erro ${c.ERRO}`).join('\n') +
+    `\n\nFalhas (${falhas.length}):\n` + falhas.slice(-60).map((e) => `  #${e.seq} ${e.empresa ?? ''} ${e.operacao} → ${e.encontrado}`).join('\n');
+  relatorio.showModal();
+}
+
+fetch('/eventos/recentes?n=3000').then((r) => r.json()).then((l) => { eventos = l; opcoes(); desenhar(); });
+const fonte = new EventSource('/eventos/stream');
+let pendente = false;
+fonte.onmessage = (m) => { eventos.push(JSON.parse(m.data)); if (eventos.length > 6000) eventos.shift(); if (!pendente) { pendente = true; requestAnimationFrame(() => { pendente = false; opcoes(); desenhar(); }); } };
+atualizar(); setInterval(atualizar, 2000);
+</script>
+</body>
+</html>
