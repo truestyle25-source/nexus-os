@@ -154,15 +154,40 @@ export function criarTradutor(dic: Dicionario) {
   function porPedacos(t: string): string | undefined {
     const pedacos = t.split(SEPARADOR);
     if (pedacos.length < 3) return undefined;
+    // pedacos: [texto, separador, texto, separador, texto...]. Junta o maior
+    // trecho seguido que exista no dicionário, da esquerda para a direita.
+    const textos: string[] = [];
+    const seps: string[] = [];
+    pedacos.forEach((x, i) => (i % 2 ? seps : textos).push(x));
     let mudou = false;
-    const r = pedacos.map((p, i) => {
-      if (i % 2 === 1 || !p.trim()) return p;
-      const x = exatoOuVariante(p.trim()) ?? porModelo(p.trim());
-      if (x === undefined) return p;
-      mudou = true;
-      return x;
-    });
-    return mudou ? r.join('') : undefined;
+    let saida = '';
+    let i = 0;
+    while (i < textos.length) {
+      let achou: string | undefined;
+      let fimAchado = i;
+      for (let j = textos.length - 1; j >= i; j--) {
+        let trecho = textos[i];
+        for (let k = i; k < j; k++) trecho += seps[k] + textos[k + 1];
+        const limpo = trecho.trim();
+        if (!limpo) break;
+        const x = exatoOuVariante(limpo) ?? (j > i || textos.length > 1 ? porModelo(limpo) : undefined);
+        if (x !== undefined) {
+          achou = x;
+          fimAchado = j;
+          break;
+        }
+      }
+      if (achou !== undefined) {
+        mudou = true;
+        saida += achou;
+        i = fimAchado;
+      } else {
+        saida += textos[i];
+      }
+      if (i < seps.length) saida += seps[i];
+      i++;
+    }
+    return mudou ? saida : undefined;
   }
 
   /** Traduz um texto preservando os espaços das pontas. */
@@ -202,7 +227,7 @@ export function criarTradutor(dic: Dicionario) {
 }
 
 const ATRIBUTOS = ['placeholder', 'title', 'aria-label', 'alt', 'value'];
-const TAGS_IGNORADAS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'CODE', 'PRE']);
+const TAGS_IGNORADAS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA']);
 /** Campos: o texto de dentro é do usuário, mas placeholder/title são da interface. */
 const SO_ATRIBUTOS = new Set(['TEXTAREA', 'INPUT', 'SELECT']);
 const PULAR = '[translate="no"],.notranslate,[contenteditable=""],[contenteditable="true"]';
