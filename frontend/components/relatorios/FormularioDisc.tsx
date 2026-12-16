@@ -1,27 +1,27 @@
 'use client';
 
 /**
- * Formulï¿½rio DISC ï¿½ aba do mï¿½dulo Relatï¿½rios.
+ * Formulário DISC — aba do módulo Relatórios.
  *
- * Este componente ï¿½ a FONTE REAL dos dados que o Radar mostra em "PERFIL DISC".
- * Sem avaliaï¿½ï¿½o gravada aqui, o Radar exibe "DISC nï¿½o preenchido" ï¿½ nunca um
- * nï¿½mero de exemplo.
+ * Este componente é a FONTE REAL dos dados que o Radar mostra em "PERFIL DISC".
+ * Sem avaliação gravada aqui, o Radar exibe "DISC não preenchido" — nunca um
+ * número de exemplo.
  *
- * Princï¿½pios que o formulï¿½rio respeita:
- *  - o questionï¿½rio vem do BACKEND (`GET /radar/disc/questionario`): o texto
- *    das perguntas ï¿½ conteï¿½do versionado e o cï¿½lculo precisa ser o do servidor;
+ * Princípios que o formulário respeita:
+ *  - o questionário vem do BACKEND (`GET /radar/disc/questionario`): o texto
+ *    das perguntas é conteúdo versionado e o cálculo precisa ser o do servidor;
  *  - as alternativas chegam SEM o fator que alimentam. Se o respondente soubesse,
- *    marcaria a alternativa que o resultado favorece, e a avaliaï¿½ï¿½o deixaria de
- *    medir comportamento para medir intenï¿½ï¿½o;
+ *    marcaria a alternativa que o resultado favorece, e a avaliação deixaria de
+ *    medir comportamento para medir intenção;
  *  - o frontend NUNCA calcula percentual. Ele envia as respostas e mostra o
- *    que o servidor devolveu ï¿½ se calculasse, os dois nï¿½meros divergiriam;
- *  - nada de dado fictï¿½cio: sem funcionï¿½rio real, o formulï¿½rio avisa e nï¿½o
- *    habilita a avaliaï¿½ï¿½o.
+ *    que o servidor devolveu — se calculasse, os dois números divergiriam;
+ *  - nada de dado fictício: sem funcionário real, o formulário avisa e não
+ *    habilita a avaliação.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '@/lib/api';
-// Ciclo 1 ï¿½ mesmo modal usado no Radar. Um componente sï¿½, para as duas telas
-// nï¿½o divergirem no que exigem e no que permitem.
+// Ciclo 1 — mesmo modal usado no Radar. Um componente só, para as duas telas
+// não divergirem no que exigem e no que permitem.
 import PlanoDesenvolvimentoModal from '@/components/rh/PlanoDesenvolvimentoModal';
 
 type FatorDisc = 'D' | 'I' | 'S' | 'C';
@@ -29,7 +29,7 @@ type FatorDisc = 'D' | 'I' | 'S' | 'C';
 type Pergunta = {
   id: string;
   texto: string;
-  /** SEM `fator`: o mapeamento ï¿½ interno do backend. */
+  /** SEM `fator`: o mapeamento é interno do backend. */
   alternativas: Array<{ id: string; texto: string }>;
 };
 
@@ -58,16 +58,16 @@ type AvaliacaoSalva = {
   resultado: { D: number; I: number; S: number; C: number };
   dataAvaliacao: string;
   /**
-   * `false` quando a avaliaï¿½ï¿½o foi lanï¿½ada com data anterior ï¿½ que jï¿½ estava
-   * valendo. Ela entra no histï¿½rico, mas o Radar continua mostrando a mais
-   * recente ï¿½ e o gestor precisa saber disso, senï¿½o parece que o registro nï¿½o
+   * `false` quando a avaliação foi lançada com data anterior à que já estava
+   * valendo. Ela entra no histórico, mas o Radar continua mostrando a mais
+   * recente — e o gestor precisa saber disso, senão parece que o registro não
    * salvou.
    */
   vigente: boolean;
   vigenteId: string;
 };
 
-/** Uma linha do histï¿½rico, como devolvida por GET /radar/disc/historico. */
+/** Uma linha do histórico, como devolvida por GET /radar/disc/historico. */
 type LinhaHistorico = {
   id: string;
   perfil: FatorDisc | null;
@@ -75,7 +75,7 @@ type LinhaHistorico = {
   vigente: boolean;
   aplicadoPor: string | null;
   observacoes: string | null;
-  /** O JSON `scores` guardado; traz D/I/S/C quando a avaliaï¿½ï¿½o ï¿½ do questionï¿½rio. */
+  /** O JSON `scores` guardado; traz D/I/S/C quando a avaliação é do questionário. */
   scores: { D?: number; I?: number; S?: number; C?: number } | null;
 };
 
@@ -94,23 +94,23 @@ export default function FormularioDisc() {
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [confirmando, setConfirmando] = useState(false);
   const [salvo, setSalvo] = useState<AvaliacaoSalva | null>(null);
-  /** Ciclo 1: abre o Plano de Desenvolvimento ancorado na avaliaï¿½ï¿½o salva. */
+  /** Ciclo 1: abre o Plano de Desenvolvimento ancorado na avaliação salva. */
   const [planoAberto, setPlanoAberto] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   /**
-   * Histï¿½rico do funcionï¿½rio selecionado. Carregado por demanda (e recarregado
-   * apï¿½s cada gravaï¿½ï¿½o) em vez de junto com o questionï¿½rio: ele sï¿½ existe depois
-   * que alguï¿½m ï¿½ escolhido, e a lista completa de funcionï¿½rios com histï¿½rico
+   * Histórico do funcionário selecionado. Carregado por demanda (e recarregado
+   * após cada gravação) em vez de junto com o questionário: ele só existe depois
+   * que alguém é escolhido, e a lista completa de funcionários com histórico
    * seria uma consulta por pessoa.
    */
   const [historico, setHistorico] = useState<LinhaHistorico[]>([]);
   const [carregandoHistorico, setCarregandoHistorico] = useState(false);
   /**
-   * Contexto profissional sobre a avaliaï¿½ï¿½o. O schema e a API jï¿½ aceitam
-   * `observacoes`; sem campo aqui, o gestor nunca tinha como preencher ï¿½ e o
-   * campo serve para registrar o contexto que o perfil nï¿½o mede (cargo, fase
+   * Contexto profissional sobre a avaliação. O schema e a API já aceitam
+   * `observacoes`; sem campo aqui, o gestor nunca tinha como preencher — e o
+   * campo serve para registrar o contexto que o perfil não mede (cargo, fase
    * atual, quem aplicou), nunca para justificar o resultado.
    */
   const [observacoes, setObservacoes] = useState('');
@@ -127,9 +127,9 @@ export default function FormularioDisc() {
       try {
         const [q, f] = await Promise.all([
           api.get<Questionario>('/radar/disc/questionario'),
-          // Lista Mï¿½NIMA especï¿½fica do DISC (id, nome, departamento). Chamar
+          // Lista MÍNIMA específica do DISC (id, nome, departamento). Chamar
           // `GET /funcionarios` exigiria `rh:visualizar` e devolveria o
-          // cadastro inteiro ï¿½ cargo, salï¿½rio, contato ï¿½ para algo que sï¿½
+          // cadastro inteiro — cargo, salário, contato — para algo que só
           // precisa de um nome no seletor.
           api.get<Array<{ id: string; nome: string; departamento: string | null }>>('/radar/disc/funcionarios'),
         ]);
@@ -138,16 +138,16 @@ export default function FormularioDisc() {
         setFuncionarios(f.data ?? []);
       } catch (e) {
         if (!vivo) return;
-        // Distingue "sem permissï¿½o" de "servidor fora": antes as duas mostravam
-        // a mesma mensagem genï¿½rica, e o gestor nï¿½o sabia se era problema da
-        // tela ou dele nï¿½o ter acesso.
+        // Distingue "sem permissão" de "servidor fora": antes as duas mostravam
+        // a mesma mensagem genérica, e o gestor não sabia se era problema da
+        // tela ou dele não ter acesso.
         const status = (e as { response?: { status?: number } })?.response?.status;
         if (status === 401 || status === 403) {
-          setErro('Vocï¿½ nï¿½o tem permissï¿½o para aplicar avaliaï¿½ï¿½es DISC. ï¿½ preciso ter acesso a Relatï¿½rios ou ao RH.');
+          setErro('Você não tem permissão para aplicar avaliações DISC. É preciso ter acesso a Relatórios ou ao RH.');
         } else if (status === undefined) {
-          setErro('Nï¿½o foi possï¿½vel falar com o servidor. Verifique a conexï¿½o.');
+          setErro('Não foi possível falar com o servidor. Verifique a conexão.');
         } else {
-          setErro('Nï¿½o foi possï¿½vel carregar o questionï¿½rio.');
+          setErro('Não foi possível carregar o questionário.');
         }
       } finally {
         if (vivo) setCarregando(false);
@@ -161,12 +161,12 @@ export default function FormularioDisc() {
   const completo = total > 0 && respondidas === total;
 
   /**
-   * Carrega o histï¿½rico do funcionï¿½rio escolhido.
+   * Carrega o histórico do funcionário escolhido.
    *
-   * Falha aqui Nï¿½O interrompe o preenchimento: o histï¿½rico ï¿½ informativo, e
-   * esconder o questionï¿½rio porque a lista de avaliaï¿½ï¿½es anteriores nï¿½o veio
-   * seria trocarem uma informaï¿½ï¿½o a menos por nenhuma. O erro fica restrito ao
-   * bloco de histï¿½rico.
+   * Falha aqui NÃO interrompe o preenchimento: o histórico é informativo, e
+   * esconder o questionário porque a lista de avaliações anteriores não veio
+   * seria trocarem uma informação a menos por nenhuma. O erro fica restrito ao
+   * bloco de histórico.
    */
   const carregarHistorico = useCallback(async (id: string) => {
     if (!id) {
@@ -186,17 +186,17 @@ export default function FormularioDisc() {
     }
   }, []);
 
-  // Recarrega ao trocar de funcionï¿½rio. O `historico` tambï¿½m ï¿½ zerado aqui para
-  // que o bloco nï¿½o mostre por um instante as avaliaï¿½ï¿½es da pessoa anterior.
+  // Recarrega ao trocar de funcionário. O `historico` também é zerado aqui para
+  // que o bloco não mostre por um instante as avaliações da pessoa anterior.
   useEffect(() => {
     setHistorico([]);
     void carregarHistorico(funcionarioId);
   }, [funcionarioId, carregarHistorico]);
 
   /**
-   * Pede o cï¿½lculo ao servidor antes de confirmar. Serve para o passo de
-   * confirmaï¿½ï¿½o mostrar a prï¿½via E para o backend recusar qualquer coisa que ele
-   * nï¿½o consiga fechar em 100%.
+   * Pede o cálculo ao servidor antes de confirmar. Serve para o passo de
+   * confirmação mostrar a prévia E para o backend recusar qualquer coisa que ele
+   * não consiga fechar em 100%.
    */
   const revisar = useCallback(async () => {
     if (!funcionarioId || !completo) return;
@@ -206,13 +206,13 @@ export default function FormularioDisc() {
         respostas: Object.entries(respostas).map(([perguntaId, alternativaId]) => ({ perguntaId, alternativaId })),
       });
       if (r.data.resultado.D + r.data.resultado.I + r.data.resultado.S + r.data.resultado.C !== 100) {
-        setErro('O servidor devolveu um resultado que nï¿½o fecha 100%. Avaliaï¿½ï¿½o cancelada.');
+        setErro('O servidor devolveu um resultado que não fecha 100%. Avaliação cancelada.');
         return;
       }
       setResultado(r.data.resultado);
       setConfirmando(true);
     } catch (e) {
-      setErro((e as Error)?.message ?? 'Nï¿½o foi possï¿½vel calcular o resultado.');
+      setErro((e as Error)?.message ?? 'Não foi possível calcular o resultado.');
     }
   }, [funcionarioId, completo, respostas]);
 
@@ -221,9 +221,9 @@ export default function FormularioDisc() {
     setSalvando(true);
     setErro(null);
     try {
-      // A data ï¿½ decidida pelo SERVIDOR (`radar.routes.ts`). Enviar a daqui
+      // A data é decidida pelo SERVIDOR (`radar.routes.ts`). Enviar a daqui
       // moveria o registro para o dia errado quando o navegador do gestor
-      // estï¿½ em outro fuso, e a data ï¿½ o que decide a vigï¿½ncia.
+      // está em outro fuso, e a data é o que decide a vigência.
       const r = await api.post<AvaliacaoSalva>('/radar/disc/avaliar', {
         funcionarioId,
         respostas: Object.entries(respostas).map(([perguntaId, alternativaId]) => ({ perguntaId, alternativaId })),
@@ -233,18 +233,18 @@ export default function FormularioDisc() {
       setConfirmando(false);
       setResultado(null);
       setObservacoes('');
-      // Recarrega para que a avaliaï¿½ï¿½o recï¿½m-gravada apareï¿½a no histï¿½rico com a
-      // marca de vigente, sem exigir recarregar a pï¿½gina.
+      // Recarrega para que a avaliação recém-gravada apareça no histórico com a
+      // marca de vigente, sem exigir recarregar a página.
       void carregarHistorico(funcionarioId);
     } catch (e) {
-      setErro((e as Error)?.message ?? 'Nï¿½o foi possï¿½vel gravar a avaliaï¿½ï¿½o.');
+      setErro((e as Error)?.message ?? 'Não foi possível gravar a avaliação.');
     } finally {
       setSalvando(false);
     }
   }, [funcionarioId, resultado, respostas, observacoes, carregarHistorico]);
 
   if (carregando) {
-    return <p className="mt-4 text-[12px] text-white/50">Carregando questionï¿½rioï¿½</p>;
+    return <p className="mt-4 text-[12px] text-white/50">Carregando questionário…</p>;
   }
   if (erro && !carregando && !questionario) {
     return <p className="mt-4 text-[12px] text-[#ef4444]">{erro}</p>;
@@ -253,24 +253,24 @@ export default function FormularioDisc() {
 
   return (
     <div className="mt-4 space-y-4">
-      {/* -- 1. Funcionï¿½rio ---------------------------------------------- */}
+      {/* -- 1. Funcionário ---------------------------------------------- */}
       <div className="rounded-[12px] border border-[var(--nx-border)] bg-[var(--card2,var(--nx-surface-2))] p-4">
         <label className="block text-[10px] font-bold uppercase tracking-[0.8px] text-[var(--label2)]">
-          Funcionï¿½rio
+          Funcionário
         </label>
         {funcionarios.length === 0 ? (
           <p className="mt-2 text-[12px] text-[#f59e0b]">
-            Nenhum funcionï¿½rio cadastrado no RH. Cadastre em RH &gt; Funcionï¿½rios antes de
-            aplicar uma avaliaï¿½ï¿½o.
+            Nenhum funcionário cadastrado no RH. Cadastre em RH &gt; Funcionários antes de
+            aplicar uma avaliação.
           </p>
         ) : (
           <select
             value={funcionarioId}
             onChange={(e) => {
               setFuncionarioId(e.target.value);
-              // Zerar TUDO ao trocar de funcionï¿½rio. Sem `setRespostas({})` as
-              // 12 respostas do funcionï¿½rio anterior continuavam marcadas e o
-              // cï¿½lculo misturava dois perfis ï¿½ o novo recebia um resultado
+              // Zerar TUDO ao trocar de funcionário. Sem `setRespostas({})` as
+              // 12 respostas do funcionário anterior continuavam marcadas e o
+              // cálculo misturava dois perfis — o novo recebia um resultado
               // baseado nas respostas de quem o gestor acabara de entrevistar.
               setRespostas({});
               setSalvo(null);
@@ -279,41 +279,41 @@ export default function FormularioDisc() {
             }}
             className="mt-2 h-[44px] w-full rounded-[12px] border border-[var(--border3)] bg-[var(--card3)] px-3 text-[12px] text-white outline-none focus:border-[#7C3AED]"
           >
-            <option value="">Selecionar funcionï¿½rioï¿½</option>
+            <option value="">Selecionar funcionário…</option>
             {funcionarios.map((f) => (
               <option key={f.id} value={f.id}>
-                {f.nome}{f.departamento ? ` ï¿½ ${f.departamento}` : ''}
+                {f.nome}{f.departamento ? ` · ${f.departamento}` : ''}
               </option>
             ))}
           </select>
         )}
       </div>
 
-      {/* -- Confirmaï¿½ï¿½o salva ------------------------------------------ */}
+      {/* -- Confirmação salva ------------------------------------------ */}
       {salvo && (
         <div className="rounded-[12px] border border-[#1a4a2a] bg-[#0f2a1a] p-4">
-          <p className="text-[13px] font-bold text-[#22c55e]">Avaliaï¿½ï¿½o registrada</p>
+          <p className="text-[13px] font-bold text-[#22c55e]">Avaliação registrada</p>
           <p className="mt-1 text-[12px] text-[#c8e6d0]">
-            Perfil predominante: <strong>{salvo.perfil}</strong> ï¿½ D {salvo.resultado.D}% ï¿½
-            I {salvo.resultado.I}% ï¿½ S {salvo.resultado.S}% ï¿½ C {salvo.resultado.C}%
+            Perfil predominante: <strong>{salvo.perfil}</strong> · D {salvo.resultado.D}% ·
+            I {salvo.resultado.I}% · S {salvo.resultado.S}% · C {salvo.resultado.C}%
           </p>
           <p className="mt-1 text-[11px] text-[#8ab89a]">
-            Salva em {salvo.dataAvaliacao}. A avaliaï¿½ï¿½o anterior, se houver, continua no histï¿½rico.
+            Salva em {salvo.dataAvaliacao}. A avaliação anterior, se houver, continua no histórico.
           </p>
           {salvo.vigente ? (
             <p className="mt-1 text-[11px] text-[#8ab89a]">
-              Ela jï¿½ aparece na seï¿½ï¿½o PERFIL DISC do Radar Organizacional.
+              Ela já aparece na seção PERFIL DISC do Radar Organizacional.
             </p>
           ) : (
             <p className="mt-1 text-[11px] text-[#f0c987">
-              Guardada no histï¿½rico, mas <strong>nï¿½o</strong> ï¿½ a que vale no Radar: existe uma
-              avaliaï¿½ï¿½o mais recente. O Radar continua exibindo a dela.
+              Guardada no histórico, mas <strong>não</strong> é a que vale no Radar: existe uma
+              avaliação mais recente. O Radar continua exibindo a dela.
             </p>
           )}
 
-          {/* Ciclo 1: o plano se ancora NESTA avaliaï¿½ï¿½o. O botï¿½o sï¿½ aparece
-              quando ela ï¿½ a vigente ï¿½ o plano deve descrever o perfil de hoje,
-              nï¿½o o de uma avaliaï¿½ï¿½o que jï¿½ foi substituï¿½da. */}
+          {/* Ciclo 1: o plano se ancora NESTA avaliação. O botão só aparece
+              quando ela é a vigente — o plano deve descrever o perfil de hoje,
+              não o de uma avaliação que já foi substituída. */}
           {salvo.vigente && (
             <button
               type="button"
@@ -329,7 +329,7 @@ export default function FormularioDisc() {
       {planoAberto && salvo && (
         <PlanoDesenvolvimentoModal
           funcionarioId={funcionarioId}
-          funcionarioNome={funcionarios.find((f) => f.id === funcionarioId)?.nome ?? 'Funcionï¿½rio'}
+          funcionarioNome={funcionarios.find((f) => f.id === funcionarioId)?.nome ?? 'Funcionário'}
           avaliacaoId={salvo.id}
           perfil={salvo.perfil}
           scores={salvo.resultado}
@@ -341,7 +341,7 @@ export default function FormularioDisc() {
         />
       )}
 
-      {/* -- 2. Questionï¿½rio -------------------------------------------- */}
+      {/* -- 2. Questionário -------------------------------------------- */}
       {!salvo && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -381,36 +381,36 @@ export default function FormularioDisc() {
             </div>
           )) : (
             <p className="rounded-[12px] border border-dashed border-[var(--nx-border)] p-6 text-center text-[12px] text-white/40">
-              Selecione o funcionï¿½rio para comeï¿½ar a responder.
+              Selecione o funcionário para começar a responder.
             </p>
           )}
 
-          {/* -- 3. Observaï¿½ï¿½es (opcional) ------------------------------- */}
+          {/* -- 3. Observações (opcional) ------------------------------- */}
           <div className="rounded-[12px] border border-[var(--nx-border)] bg-[var(--card2,var(--nx-surface-2))] p-4">
             <label className="block text-[10px] font-bold uppercase tracking-[0.8px] text-[var(--label2)]">
-              Observaï¿½ï¿½es (opcional)
+              Observações (opcional)
             </label>
             <p className="mt-1 text-[11px] text-white/45">
-              Contexto profissional sobre esta avaliaï¿½ï¿½o ï¿½ cargo atual, fase da equipe,
-              quem aplicou. Nï¿½o altera o resultado e nï¿½o substitui o parecer do gestor.
+              Contexto profissional sobre esta avaliação — cargo atual, fase da equipe,
+              quem aplicou. Não altera o resultado e não substitui o parecer do gestor.
             </p>
             <textarea
               value={observacoes}
               onChange={(e) => setObservacoes(e.target.value)}
               maxLength={2000}
               rows={3}
-              placeholder="Ex.: avaliaï¿½ï¿½o aplicada na promoï¿½ï¿½o a lideranï¿½a, apï¿½s 8 meses no cargo."
+              placeholder="Ex.: avaliação aplicada na promoção a liderança, após 8 meses no cargo."
               className="mt-2 w-full resize-y rounded-[10px] border border-[var(--border3)] bg-[var(--card3)] p-3 text-[12px] text-white outline-none focus:border-[#7C3AED]"
             />
             <p className="mt-1 text-right text-[10px] text-white/30">{observacoes.length}/2000</p>
           </div>
 
-          {/* -- 4. Finalizaï¿½ï¿½o ------------------------------------------- */}
+          {/* -- 4. Finalização ------------------------------------------- */}
           <div className="flex flex-col items-center gap-2 rounded-[12px] border border-[var(--nx-border)] bg-[var(--card2,var(--nx-surface-2))] p-4">
             <p className="text-[12px] text-white/70">
               {completo
-                ? 'Vocï¿½ respondeu todas as perguntas. Revise o resultado antes de confirmar.'
-                : `Faltam ${total - respondidas} pergunta(s). A avaliaï¿½ï¿½o sï¿½ ï¿½ gravada quando todas forem respondidas.`}
+                ? 'Você respondeu todas as perguntas. Revise o resultado antes de confirmar.'
+                : `Faltam ${total - respondidas} pergunta(s). A avaliação só é gravada quando todas forem respondidas.`}
             </p>
             {erro && <p className="text-[12px] text-[#ef4444]">{erro}</p>}
             <div className="flex gap-2">
@@ -420,7 +420,7 @@ export default function FormularioDisc() {
                 disabled={!funcionarioId || !completo}
                 className="h-[40px] rounded-[10px] bg-white px-4 text-[12px] font-bold text-[#111] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Finalizar avaliaï¿½ï¿½o
+                Finalizar avaliação
               </button>
             </div>
             <p className="max-w-[520px] text-center text-[10.5px] leading-relaxed text-[var(--label2)]">
@@ -430,20 +430,20 @@ export default function FormularioDisc() {
         </div>
       )}
 
-      {/* -- 4. Confirmaï¿½ï¿½o (inline, sem sair do layout) ---------------- */}
+      {/* -- 4. Confirmação (inline, sem sair do layout) ---------------- */}
       {confirmando && resultado && (
         <div className="rounded-[12px] border border-[#7C3AED]/40 bg-[#7C3AED]/8 p-4">
-          <p className="text-[13px] font-bold text-white">Confirmaï¿½ï¿½o da avaliaï¿½ï¿½o</p>
+          <p className="text-[13px] font-bold text-white">Confirmação da avaliação</p>
           <p className="mt-1 text-[12px] text-white/70">
-            Vocï¿½ respondeu todas as {resultado.total} perguntas? Confira o resultado antes de
-            confirmar ï¿½ depois de gravado, ele fica disponï¿½vel no Radar Organizacional.
+            Você respondeu todas as {resultado.total} perguntas? Confira o resultado antes de
+            confirmar — depois de gravado, ele fica disponível no Radar Organizacional.
           </p>
 
           <div className="mt-3 space-y-2">
             {(['D', 'I', 'S', 'C'] as FatorDisc[]).map((f) => (
               <div key={f} className="flex items-center gap-3">
                 <span className="w-[120px] text-[12px]" style={{ color: CORES[f] }}>
-                  {f} ï¿½ {rotulos.get(f) ?? f}
+                  {f} — {rotulos.get(f) ?? f}
                 </span>
                 <div className="h-[8px] flex-1 overflow-hidden rounded-full bg-[#1e1e36]">
                   <div
@@ -462,9 +462,9 @@ export default function FormularioDisc() {
             Soma: <strong className="text-white">
               {resultado.D + resultado.I + resultado.S + resultado.C}%
             </strong>{' '}
-            ï¿½ Perfil predominante:{' '}
+            · Perfil predominante:{' '}
             <strong style={{ color: CORES[resultado.predominante] }}>
-              {resultado.predominante} ï¿½ {rotulos.get(resultado.predominante) ?? resultado.predominante}
+              {resultado.predominante} — {rotulos.get(resultado.predominante) ?? resultado.predominante}
             </strong>
           </p>
 
@@ -483,26 +483,26 @@ export default function FormularioDisc() {
               disabled={salvando}
               className="h-[40px] rounded-[10px] bg-[linear-gradient(135deg,var(--primary),var(--primary2))] px-4 text-[12px] font-bold text-white transition hover:brightness-110 disabled:opacity-50"
             >
-              {salvando ? 'Confirmandoï¿½' : 'Confirmar avaliaï¿½ï¿½o'}
+              {salvando ? 'Confirmando…' : 'Confirmar avaliação'}
             </button>
           </div>
         </div>
       )}
 
-      {/* -- 5. Histï¿½rico do funcionï¿½rio -------------------------------
-          Sï¿½ aparece com um funcionï¿½rio selecionado. Sem avaliaï¿½ï¿½o anterior,
-          o texto diz isso explicitamente em vez de mostrar um espaï¿½o vazio
+      {/* -- 5. Histórico do funcionário -------------------------------
+          Só aparece com um funcionário selecionado. Sem avaliação anterior,
+          o texto diz isso explicitamente em vez de mostrar um espaço vazio
           que poderia ser lido como falha. */}
       {funcionarioId && (
         <div className="rounded-[12px] border border-[var(--nx-border)] bg-[var(--card2,var(--nx-surface-2))] p-4">
           <p className="text-[10px] font-bold uppercase tracking-[0.8px] text-[var(--label2)]">
-            Histï¿½rico de avaliaï¿½ï¿½es
+            Histórico de avaliações
           </p>
           {carregandoHistorico ? (
-            <p className="mt-2 text-[12px] text-white/50">Carregando histï¿½ricoï¿½</p>
+            <p className="mt-2 text-[12px] text-white/50">Carregando histórico…</p>
           ) : historico.length === 0 ? (
             <p className="mt-2 text-[12px] text-white/50">
-              Nenhuma avaliaï¿½ï¿½o registrada para este funcionï¿½rio. A primeira que vocï¿½
+              Nenhuma avaliação registrada para este funcionário. A primeira que você
               salvar aparece aqui e passa a constar no Radar Organizacional.
             </p>
           ) : (
@@ -515,14 +515,14 @@ export default function FormularioDisc() {
                   <span className="text-white/70">{h.dataAvaliacao}</span>
                   {h.perfil ? (
                     <span className="font-bold" style={{ color: CORES[h.perfil] }}>
-                      {h.perfil} ï¿½ {rotulos.get(h.perfil) ?? h.perfil}
+                      {h.perfil} — {rotulos.get(h.perfil) ?? h.perfil}
                     </span>
                   ) : (
                     <span className="text-white/40">Sem perfil definido</span>
                   )}
                   {h.scores && h.scores.D !== undefined && (
                     <span className="text-white/50">
-                      D {h.scores.D}% ï¿½ I {h.scores.I}% ï¿½ S {h.scores.S}% ï¿½ C {h.scores.C}%
+                      D {h.scores.D}% · I {h.scores.I}% · S {h.scores.S}% · C {h.scores.C}%
                     </span>
                   )}
                   {h.vigente && (
@@ -539,8 +539,8 @@ export default function FormularioDisc() {
             </ul>
           )}
           <p className="mt-2 text-[10.5px] leading-relaxed text-[var(--label2)]">
-            Apenas a avaliaï¿½ï¿½o marcada como vigente alimenta a seï¿½ï¿½o PERFIL DISC do
-            Radar. As demais permanecem registradas para comparaï¿½ï¿½o.
+            Apenas a avaliação marcada como vigente alimenta a seção PERFIL DISC do
+            Radar. As demais permanecem registradas para comparação.
           </p>
         </div>
       )}

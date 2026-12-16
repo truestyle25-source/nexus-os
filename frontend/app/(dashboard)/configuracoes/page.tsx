@@ -80,12 +80,19 @@ const DEFAULT_PREFS = PREFS_PADRAO_COMPARTILHADA;
 // `Aparencia`, `APARENCIA_PADRAO` e `CORES_PRINCIPAIS` vêm de `@/lib/theme`
 // (fonte única, compartilhada com o ThemeScript/ThemeSync do layout raiz).
 
+/** Cada idioma aparece escrito nele mesmo (e não é traduzido). */
+const NOME_IDIOMA: Record<string, string> = {
+  'pt-BR': 'Português (Brasil)',
+  'en-US': 'English',
+  'es-ES': 'Español',
+};
+
 const GRUPOS_IDIOMA: Array<{
   label: string;
   key: keyof Prefs;
   opts: string[];
 }> = [
-  // Só o que funciona em todas as telas (ver IDIOMAS_DISPONIVEIS em lib/prefs).
+  // Idiomas: português, inglês e espanhol. Moeda: só real (ver lib/prefs).
   { label: 'Idioma', key: 'idioma', opts: IDIOMAS_DISPONIVEIS },
   { label: 'Moeda', key: 'moeda', opts: MOEDAS_DISPONIVEIS },
   { label: 'Fuso horário', key: 'fuso', opts: ['America/Sao_Paulo'] },
@@ -1769,6 +1776,12 @@ export default function ConfiguracoesPage() {
                             aria-checked={ativo}
                             onClick={() => {
                               salvarPrefs({ [grupo.key]: opcao } as Partial<Prefs>);
+                              if (grupo.key === 'idioma') {
+                                // A tela inteira troca de idioma: recarrega para
+                                // desenhar tudo já no idioma novo.
+                                if (opcao !== prefs.idioma) window.setTimeout(() => window.location.reload(), 50);
+                                return;
+                              }
                               addToast(`${grupo.label}: ${opcao}`, 'success');
                             }}
                             className={`h-10 px-3.5 rounded-[10px] border text-[12.5px] transition-all duration-200 ${
@@ -1776,8 +1789,9 @@ export default function ConfiguracoesPage() {
                                 ? 'nx-chip-ativo font-semibold'
                                 : 'bg-[#121221] border-[var(--border)] text-white/60 hover:text-white hover:border-[var(--primary)]/40'
                             }`}
+                            translate={grupo.key === 'idioma' ? 'no' : undefined}
                           >
-                            {opcao}
+                            {grupo.key === 'idioma' ? NOME_IDIOMA[opcao] ?? opcao : opcao}
                           </button>
                         );
                       })}
@@ -1789,10 +1803,10 @@ export default function ConfiguracoesPage() {
               <Card span>
                 <CardHead kicker={traduzir('kicker_persistencia', 'Persistência')} title={traduzir('title_onde_estas_preferencias_vivem', 'Onde estas preferências vivem')} />
                 <p className="text-[12.5px] text-white/40 leading-relaxed">
-                  As escolhas são salvas neste navegador. Por enquanto o sistema funciona em
-                  português (Brasil) e em reais: inglês, espanhol e outras moedas voltam quando
-                  todas as telas estiverem traduzidas. O formato de data e de hora vale para os
-                  números e datas mostrados nas telas.
+                  As escolhas são salvas neste navegador. O idioma vale para todas as telas do
+                  sistema; os valores continuam sempre em reais (R$). O cupom do cliente, os
+                  e-mails e o app do Clube para clientes continuam em português. O formato de
+                  data e de hora vale para as datas mostradas nas telas.
                 </p>
               </Card>
             </div>

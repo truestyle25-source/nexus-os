@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Bell, ChevronDown, Database, Download, RefreshCw } from 'lucide-react';
 
 import api, { getToken } from '@/lib/api';
+import { lerPrefs } from '@/lib/prefs';
 import { formatBRL, formatDate, formatDayLabel, formatNumber, formatPct } from '@/lib/format';
 import {
   comFuso,
@@ -220,11 +221,13 @@ export default function Dashboard() {
   const [abertoCelular, setAbertoCelular] = useState<Record<string, boolean>>({});
   const alternarCelular = (chave: string) => setAbertoCelular((a) => ({ ...a, [chave]: !a[chave] }));
   const [fuso, setFuso] = useState('');
+  const [idiomaRodape, setIdiomaRodape] = useState('pt-BR');
 
   // O fuso mostrado no rodapé é o real do navegador (nunca um valor fixo).
   useEffect(() => {
     try {
       setFuso(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+      setIdiomaRodape(lerPrefs().idioma);
     } catch {
       setFuso('');
     }
@@ -1063,7 +1066,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
           ⚡ NEXUS OS • Central de comando da empresa • v2.1
         </span>
         <span className="text-[11.5px] text-white/35">
-          🌐 pt-BR • BRL • {fuso || 'fuso do navegador'} • DD/MM/AAAA • 24h
+          🌐 {idiomaRodape} • BRL • {fuso || 'fuso do navegador'} • DD/MM/AAAA • 24h
         </span>
       </footer>
     </main>

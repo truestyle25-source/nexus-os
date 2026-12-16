@@ -857,7 +857,7 @@ export function gerarSinaisArea(
       area: 'Comercial',
       tipo: 'Cliente',
       criticidade: 'Média',
-      fato: `${inativos.length} cliente(s) com cadastro ativo e ?ltima compra anterior a ${chaveDia(inicio)}.`,
+      fato: `${inativos.length} cliente(s) com cadastro ativo e última compra anterior a ${chaveDia(inicio)}.`,
       impacto: `Histórico de compras desses clientes: ${brlResumo(valor)}.`,
       evidencias: inativos
         .slice(0, 8)

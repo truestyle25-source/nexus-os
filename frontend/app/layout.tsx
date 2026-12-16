@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import ThemeScript from '@/components/ThemeScript';
 import ThemeSync from '@/components/ThemeSync';
+import Tradutor from '@/components/Tradutor';
 
 export const metadata: Metadata = {
   title: {
@@ -46,6 +47,8 @@ export default function RootLayout({
         {/* Depois da hidratação: mantém em dia quando a aba Configurações
             salva uma escolha nova, ou quando outra aba do navegador salva. */}
         <ThemeSync />
+        {/* Inglês/espanhol: troca os textos da tela depois da hidratação. */}
+        <Tradutor />
         {children}
       </body>
     </html>

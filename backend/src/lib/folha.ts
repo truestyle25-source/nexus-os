@@ -220,7 +220,7 @@ export function apurarFolha(e: EntradaCalculo): ResultadoFolha {
       valor: arred(ponto.minutosExtra * minuto),
       referencia: arred(horas),
       origem: 'PONTO',
-      observacoes: 'Apurado das batidas reais do m\u00f4dulo de ponto.',
+      observacoes: 'Apurado das batidas reais do m\u00f3dulo de ponto.',
     });
   }
 
@@ -418,7 +418,7 @@ export function apurarFolha(e: EntradaCalculo): ResultadoFolha {
       l.referencia = null;
       l.observacoes =
         (l.observacoes ? l.observacoes + ' ' : '') + 'Limitado ao saldo da compet\u00eancia: '
-        + 'os demais descontos (INSS, VT, IRRF) incidem sobre o salary cheio.';
+        + 'os demais descontos (INSS, VT, IRRF) incidem sobre o salário cheio.';
       excedente = arred(excedente - reducao);
     }
     totalDescontos = arred(
@@ -435,7 +435,7 @@ export function apurarFolha(e: EntradaCalculo): ResultadoFolha {
     fgtsApurado: false,
     fgtsPendente:
       'FGTS e multa dependem do saldo depositado do funcion\u00e1rio, que o NEXUS ainda n\u00e3o registra. '
-      + 'Ser\u00e1 apurado quando houver conv\u00eancio com os dep\u00f3sitos.',
+      + 'Ser\u00e1 apurado quando houver conv\u00eanio com os dep\u00f3sitos.',
     pontoUtilizado: ponto.temDados,
   };
 }

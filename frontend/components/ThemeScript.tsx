@@ -10,6 +10,7 @@
 // você mudar a forma de ler a preferência, mude aqui também.
 
 import { CHAVE_APARENCIA, APARENCIA_PADRAO, COR_PRINCIPAL_POR_TEMA } from '@/lib/theme';
+import { CHAVE_PREFS } from '@/lib/prefs';
 
 const CODIGO = `
 (function () {
@@ -39,10 +40,19 @@ const CODIGO = `
     raiz.style.setProperty('--nx-accent', cor);
     raiz.style.colorScheme = theme === 'claro' ? 'light' : 'dark';
 
-    // Idioma da interface: só pt-BR por enquanto (ver IDIOMAS_DISPONIVEIS em
-    // lib/prefs). Ler um en-US/es-ES antigo do storage aqui deixaria o <html>
-    // num idioma que o resto da tela não usa.
-    raiz.setAttribute('lang', 'pt-BR');
+    // Idioma da interface. Em inglês/espanhol a página fica escondida até o
+    // componente Tradutor trocar os textos (evita piscar português); se algo
+    // der errado, ela aparece sozinha depois de 4 s.
+    var idioma = 'pt-BR';
+    try {
+      var pr = JSON.parse(window.localStorage.getItem(${JSON.stringify(CHAVE_PREFS)}) || '{}');
+      if (pr && (pr.idioma === 'en-US' || pr.idioma === 'es-ES')) idioma = pr.idioma;
+    } catch (e) { /* storage indisponível: português */ }
+    raiz.setAttribute('lang', idioma);
+    if (idioma !== 'pt-BR') {
+      raiz.setAttribute('data-traduzindo', '');
+      setTimeout(function () { raiz.removeAttribute('data-traduzindo'); }, 4000);
+    }
   } catch (e) { /* nunca derruba a renderização por causa do tema */ }
 })();
 `.trim();

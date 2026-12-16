@@ -142,7 +142,7 @@ export const QUESTIONARIO_DISC: PerguntaDisc[] = [
     texto: 'O que mais pesa na sua avaliação de um trabalho bem feito:',
     alternativas: [
       { id: 'a', texto: 'Entregou no prazo e superou o esperado', fator: 'D' },
-      { id: 'b', texto: 'O time se engageu e as pessoas reconheceram', fator: 'I' },
+      { id: 'b', texto: 'O time se engajou e as pessoas reconheceram', fator: 'I' },
       { id: 'c', texto: 'Não quebrou o funcionamento que já existia', fator: 'S' },
       { id: 'd', texto: 'Seguiu o padrão e deixou tudo documentado', fator: 'C' },
     ],
