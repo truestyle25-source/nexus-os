@@ -9,3 +9,5 @@ node fase4/referencias-cruzadas-api.mjs # C4, C5 (API)
 sleep 31
 node fase4/filiais.mjs                  # C7, C8, C9, C10
 node fase4/referencias-cruzadas-banco.mjs # C5 (banco), por último: confere tudo o que as tentativas deixaram
+sleep 31
+node fase4/gerente-filial.mjs           # G1–G6: cargo "Gerente de filial" e históricos por filial (decisões de 17/12)

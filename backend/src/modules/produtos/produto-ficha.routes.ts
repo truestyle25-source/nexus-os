@@ -27,6 +27,7 @@ import {
   type DadosFiscais, type Regime, type TipoCodigo,
 } from './produto-regras.js';
 import { zDataOuInstante } from '../../lib/data-calendario.js';
+import { filialDoUsuario, GESTAO_ESTOQUE } from '../../lib/escopo-filial.js';
 import { falhaIgnorada } from '../../lib/logger.js';
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -109,8 +110,14 @@ function whereMovimentos(empresaId: string, produtoId: string, f: z.infer<typeof
 }
 
 async function listarMovimentos(req: FastifyRequest, produtoId: string, f: z.infer<typeof filtrosMovimento>, todos = false) {
-  const podeVerCusto = await temPermissao(req.user.id, 'custos', 'visualizar');
-  const where = whereMovimentos(req.user.empresaId, produtoId, f);
+  const [podeVerCusto, limite] = await Promise.all([
+    temPermissao(req.user.id, 'custos', 'visualizar'),
+    filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_ESTOQUE),
+  ]);
+  // Histórico de movimentos: quem está preso a uma filial vê só os da filial dele (decisão do dono, 17/12/2026).
+  // O saldo de cada filial continua na ficha (serve para pedir transferência).
+  const base = whereMovimentos(req.user.empresaId, produtoId, f);
+  const where = limite ? { AND: [base, { filialId: limite }] } : base;
   const [linhas, total] = await Promise.all([
     prisma.estoqueMovimentacao.findMany({
       where, orderBy: { createdAt: 'desc' },

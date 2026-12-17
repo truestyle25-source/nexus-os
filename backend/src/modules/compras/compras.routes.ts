@@ -15,6 +15,7 @@ import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js'
 import { recalcularCustoDosKits } from '../produtos/kit.service.js';
 import { STATUS_QUE_RECEBEM_PEDIDO, proximoCodigo } from '../fornecedores/fornecedor-ficha.service.js';
 import { EDITAVEIS, ROTULO_STATUS, confirmarRecebimento, proximoNumeroCompra } from './compra.service.js';
+import { filialDoUsuario, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 import { exigirCompraVisivel, exigirFilialDeCompra, filialDaListaDeCompras, limiteDeCompras } from './escopo-compras.js';
 
 const origemSchema = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO']);
@@ -554,7 +555,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
    */
   type NumerosCliente = { total: number; freq: number; ultima: Date | null };
 
-  async function numerosReais(empresaId: string, clienteIds?: string[]): Promise<Map<string, NumerosCliente>> {
+  async function numerosReais(empresaId: string, clienteIds?: string[], filialId?: string | null): Promise<Map<string, NumerosCliente>> {
     // Sem clientes na resposta, não há o que somar: evita varrer as vendas
     // da empresa à toa (a tela pede ATIVO, INATIVO e ARQUIVADO separados).
     if (clienteIds && clienteIds.length === 0) return new Map();
@@ -563,6 +564,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       where: {
         empresaId,
         clienteId: clienteIds && clienteIds.length <= 1000 ? { in: clienteIds } : { not: null },
+        ...(filialId ? { filialId } : {}),
         status: 'FINALIZADA',
       },
       _sum: { total: true },
@@ -619,6 +621,9 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       // paralelo com a busca dos clientes, como antes. Lista pequena (busca,
       // inativos, arquivados): soma só as vendas dos clientes da resposta.
       const listaGrande = !query.search && (!query.status || query.status === 'ATIVO');
+      // Cliente é da empresa inteira; os números de compra (total, frequência, última) são só da filial
+      // de quem está preso a uma (decisão do dono, 17/12/2026).
+      const filialDoHistorico = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS);
       const [clientes, mapaGeral] = await Promise.all([
         prisma.cliente.findMany({
           where: {
@@ -628,9 +633,9 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
           },
           orderBy: { nome: 'asc' },
         }),
-        listaGrande ? numerosReais(req.user.empresaId) : Promise.resolve(null),
+        listaGrande ? numerosReais(req.user.empresaId, undefined, filialDoHistorico) : Promise.resolve(null),
       ]);
-      const mapa = mapaGeral ?? (await numerosReais(req.user.empresaId, clientes.map((c) => c.id)));
+      const mapa = mapaGeral ?? (await numerosReais(req.user.empresaId, clientes.map((c) => c.id), filialDoHistorico));
       return clientes.map((c) => comNumerosReais(c, mapa));
     },
   );
@@ -642,14 +647,16 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       const { id } = req.params as { id: string };
       const cliente = await prisma.cliente.findFirst({ where: { id, empresaId: req.user.empresaId } });
       if (!cliente) throw NaoEncontrado('Cliente não encontrado nesta empresa.');
+      // Histórico de compras do cliente: só a filial de quem está preso a uma (decisão do dono, 17/12/2026).
+      const filialDoHistorico = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS);
       const [historicoVendas, mapa] = await Promise.all([
         prisma.venda.findMany({
-          where: { clienteId: id, empresaId: req.user.empresaId },
+          where: { clienteId: id, empresaId: req.user.empresaId, ...(filialDoHistorico ? { filialId: filialDoHistorico } : {}) },
           orderBy: { createdAt: 'desc' },
           take: 50,
           select: { id: true, total: true, status: true, createdAt: true, filialId: true },
         }),
-        numerosReais(req.user.empresaId, [cliente.id]),
+        numerosReais(req.user.empresaId, [cliente.id], filialDoHistorico),
       ]);
       return { ...comNumerosReais(cliente, mapa), historicoVendas };
     },

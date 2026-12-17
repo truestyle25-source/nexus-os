@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
+import { filialDoUsuario, exigirFilialPermitida, GESTAO_ESTOQUE } from '../../lib/escopo-filial.js';
 import {
   aceitaContagem, podeMudarStatus, classificarDivergencia,
   resumirSessao, validarContagem, validarAbertura,
@@ -82,6 +83,18 @@ const fecharSchema = z.object({
   status: z.enum(['CONCLUIDA', 'CANCELADA']),
   observacoes: z.string().max(2000).optional().nullable(),
 });
+
+/**
+ * Filial de quem está preso a uma (operador/estoquista com filial, gerente de filial): só vê e conta
+ * inventários da filial dele. Achado F4-03 (17/12/2026): antes abria e fechava contagem em qualquer filial.
+ */
+function limiteDoInventario(req: FastifyRequest, empresaId: string): Promise<string | null> {
+  return filialDoUsuario((req as any).user.id, empresaId, GESTAO_ESTOQUE);
+}
+/** Folha de outra filial para quem está preso a uma: responde como se não existisse. */
+function exigirSessaoVisivel(limite: string | null, s: { filialId?: string | null } | null): void {
+  if (s && limite && s.filialId !== limite) throw new ErroDeNegocio('Contagem nao encontrada nesta empresa.', 404);
+}
 
 /** Carrega a sessão com a folha, sempre filtrada pela empresa do token. */
 async function carregarSessao(empresaId: string, id: string) {
@@ -163,8 +176,9 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
   /** GET /estoque/inventarios — histórico, com as abertas em destaque. */
   app.get('/estoque/inventarios', leitura, async (req: any) => {
     const empresaId = empresaDoRequisicao(req);
+    const limite = await limiteDoInventario(req, empresaId);
     const sessoes = await prisma.sessaoInventario.findMany({
-      where: { empresaId },
+      where: { empresaId, ...(limite ? { filialId: limite } : {}) },
       include: {
         filial: { select: { id: true, nome: true } },
         criadoPor: { select: { id: true, nome: true } },
@@ -212,6 +226,7 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
     const empresaId = empresaDoRequisicao(req);
     const filialId = String(req.query?.filialId ?? '');
     if (!filialId) return { grupos: [] };
+    exigirFilialPermitida(await limiteDoInventario(req, empresaId), filialId);
     const filial = await prisma.filial.findFirst({ where: { id: filialId, empresaId }, select: { id: true } });
     if (!filial) throw new ErroDeNegocio('Filial nao encontrada nesta empresa.', 404);
     const categorias = await categoriasDaEmpresa(empresaId);
@@ -248,6 +263,7 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
   app.post('/estoque/inventarios', escrita, async (req: any) => {
     const empresaId = empresaDoRequisicao(req);
     const b = criarSchema.parse(req.body ?? {});
+    exigirFilialPermitida(await limiteDoInventario(req, empresaId), b.filialId);
 
     const filial = await prisma.filial.findFirst({
       where: { id: b.filialId, empresaId },
@@ -350,6 +366,7 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
     const empresaId = empresaDoRequisicao(req);
     const s = await carregarSessao(empresaId, req.params.id);
     if (!s) throw new ErroDeNegocio('Contagem nao encontrada nesta empresa.', 404);
+    exigirSessaoVisivel(await limiteDoInventario(req, empresaId), s);
     return { sessao: paraSessaoDTO(s) };
   });
 
@@ -364,9 +381,10 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
     const b = contarSchema.parse(req.body ?? {});
     const sessao = await prisma.sessaoInventario.findFirst({
       where: { id: req.params.id, empresaId },
-      select: { id: true, status: true, nome: true },
+      select: { id: true, status: true, nome: true, filialId: true },
     });
     if (!sessao) throw new ErroDeNegocio('Contagem nao encontrada nesta empresa.', 404);
+    exigirSessaoVisivel(await limiteDoInventario(req, empresaId), sessao);
     if (!aceitaContagem(sessao.status)) {
       throw new ErroDeNegocio(`Esta contagem esta ${sessao.status === 'CONCLUIDA' ? 'concluida' : 'cancelada'} e nao aceita mais lancamentos.`, 409);
     }
@@ -422,6 +440,7 @@ export async function inventarioRoutes(app: FastifyInstance): Promise<void> {
       include: { contagens: { select: { quantidadeSistema: true, quantidadeContada: true, produtoId: true, estoqueId: true } } },
     });
     if (!s) throw new ErroDeNegocio('Contagem nao encontrada nesta empresa.', 404);
+    exigirSessaoVisivel(await limiteDoInventario(req, empresaId), s);
     if (!podeMudarStatus(s.status, b.status)) {
       throw new ErroDeNegocio(`Esta contagem ja esta ${s.status} e nao muda de estado.`, 409);
     }
