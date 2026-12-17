@@ -12,10 +12,11 @@ import { aplicarMovimento, transferirEstoque, receberTransferencia, cancelarTran
 import { calcularGiroPorProduto, gerarSnapshotDoDia } from './estoque-indicadores.service.js';
 import { produtosDoFiltro, intervaloDeDatas } from './filtro-produto.js';
 import { parametroBooleano } from '../parametros/parametros.service.js';
+import { zDia } from '../../lib/data-calendario.js';
 /** Movimentos manuais que tiram ou corrigem saldo: são os que pedem motivo quando a regra está ligada. */
 const TIPOS_QUE_PEDEM_MOTIVO = new Set(['SAIDA', 'AJUSTE', 'INVENTARIO', 'PERDA', 'AVARIA', 'DESCARTE']);
 
-const dataISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD.');
+const dataISO = zDia('Data no formato AAAA-MM-DD.');
 /** Filtros comuns às abas Movimentações, Transferências e Curva ABC. */
 const filtrosComuns = {
   de: dataISO.optional(),

@@ -33,7 +33,8 @@ test('RH: correções da análise', { skip: !BANCO_DE_TESTE && 'exige localhost:
     await t.test('A1: suspensão acima de 30 dias é recusada; 30 passa', async () => {
       const r = await app.inject({ method: 'POST', url: '/rh/suspensoes', headers: H, payload: { funcionarioId: ana.id, dias: 31, motivo: 'Teste' } });
       assert.equal(r.statusCode, 422); assert.match(r.body, /474/);
-      const ok = await app.inject({ method: 'POST', url: '/rh/suspensoes', headers: H, payload: { funcionarioId: ana.id, dias: 30, motivo: 'Teste', fim: '2030-01-01' } });
+      // Suspensão no futuro: não pode cobrir "hoje", senão a batida de hoje do A4 é recusada (409) depois da meia-noite de Brasília.
+      const ok = await app.inject({ method: 'POST', url: '/rh/suspensoes', headers: H, payload: { funcionarioId: ana.id, dias: 30, motivo: 'Teste', inicio: '2029-01-01', fim: '2030-01-01' } });
       assert.equal(ok.statusCode, 200, ok.body);
       const s = ok.json(); const dias = Math.round((new Date(s.fim).getTime() - new Date(s.inicio).getTime()) / 86400000) + 1;
       assert.equal(dias, 30, 'o fim enviado à parte não estica a suspensão');

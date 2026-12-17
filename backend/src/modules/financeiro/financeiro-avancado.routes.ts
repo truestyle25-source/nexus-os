@@ -6,9 +6,10 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { conciliacaoCartao, gerarRecorrencias, historicoDoLancamento, relatorioDivergencias, validarRecorrencia } from './financeiro-avancado.service.js';
+import { zDia } from '../../lib/data-calendario.js';
 
 const Comp = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use AAAA-MM.');
-const Periodo = z.object({ de: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), contaId: z.string().optional(), filialId: z.string().optional() });
+const Periodo = z.object({ de: zDia(), ate: zDia(), contaId: z.string().optional(), filialId: z.string().optional() });
 const datas = (q: { de: string; ate: string }) => ({ de: new Date(`${q.de}T00:00:00-03:00`), ate: new Date(`${q.ate}T23:59:59.999-03:00`) });
 
 export async function financeiroAvancadoRoutes(app: FastifyInstance): Promise<void> {

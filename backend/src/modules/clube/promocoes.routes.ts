@@ -32,6 +32,7 @@ import { fotoGeradaPorIa } from '../produtos/produto-foto-ia.js';
 import { autenticarConsumidor, exigirClube, type ConsumidorAutenticado } from './consumidor-auth.routes.js';
 import { clubeVisivel, exigirMembro } from './area-cliente.routes.js';
 import { percentualDesconto, precoComPromocao, situacaoPromocao, type PromocaoParaPreco } from './preco-clube.js';
+import { zDataReal } from '../../lib/data-calendario.js';
 
 const num = (v: unknown) => (v == null ? null : Number(v));
 
@@ -39,8 +40,8 @@ const corpoPromocao = z.object({
   produtoId: z.string().min(1),
   tipo: z.enum(['TODOS', 'MEMBROS']),
   precoPromocional: z.number().positive('Informe o preço promocional.').max(1_000_000),
-  inicio: z.coerce.date(),
-  fim: z.coerce.date(),
+  inicio: zDataReal(),
+  fim: zDataReal(),
   filialIds: z.array(z.string().min(1)).max(200).optional(),
   limitePorCliente: z.number().int().min(1).max(9999).nullable().optional(),
   titulo: z.string().trim().max(80).nullable().optional(),

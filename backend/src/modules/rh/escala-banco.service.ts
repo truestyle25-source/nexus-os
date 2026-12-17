@@ -14,6 +14,7 @@ import { filtroFeriasQueOcupam, filtroFeriasValidas } from './ferias-status.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { minutosNoFuso, minutosTrabalhados } from '../radar/radar.regras.js';
+import { ehDiaValido } from '../../lib/data-calendario.js';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DIA_MS = 86_400_000;
@@ -155,7 +156,7 @@ export async function gerarEscala(p: { empresaId: string; usuarioId: string; de:
 }
 
 export async function ajustarDia(p: { empresaId: string; usuarioId: string; funcionarioId: string; data: string } & Previsto) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.data)) throw new ErroDeNegocio('Data em AAAA-MM-DD.', 422);
+  if (!ehDiaValido(p.data)) throw new ErroDeNegocio('Data em AAAA-MM-DD.', 422);
   if (!p.folga && (!p.entrada || !p.saida || !HHMM.test(p.entrada) || !HHMM.test(p.saida))) throw new ErroDeNegocio('Horários em HH:MM.', 422);
   const intervaloMin = p.folga ? 0 : intervaloDosHorarios(p.entrada!, p.saida!, p.saidaIntervalo, p.voltaIntervalo, p.intervaloMin);
   if (!(await prisma.funcionario.count({ where: { id: p.funcionarioId, empresaId: p.empresaId } }))) throw NaoEncontrado('Funcionário não encontrado.');
@@ -315,7 +316,7 @@ export async function apurarBancoHoras(p: { empresaId: string; usuarioId: string
 }
 
 export async function lancarBanco(p: { empresaId: string; usuarioId: string; funcionarioId: string; data: string; minutos: number; tipo: 'COMPENSACAO' | 'PAGAMENTO' | 'AJUSTE'; observacao: string }) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.data)) throw new ErroDeNegocio('Data em AAAA-MM-DD.', 422);
+  if (!ehDiaValido(p.data)) throw new ErroDeNegocio('Data em AAAA-MM-DD.', 422);
   if (!p.minutos || Math.abs(p.minutos) > 24 * 60 * 31) throw new ErroDeNegocio('Minutos inválidos.', 422);
   // Compensação (folga) e pagamento sempre TIRAM horas do banco: a tela manda as horas em positivo.
   if (p.tipo === 'COMPENSACAO' || p.tipo === 'PAGAMENTO') p = { ...p, minutos: -Math.abs(p.minutos) };

@@ -134,6 +134,7 @@ import {
   normalizarContagemPorStatus,
   variacaoPercentual,
 } from './vendas.filtros.js';
+import { zDataOuInstante } from '../../lib/data-calendario.js';
 
 
 const origemSchema = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO', 'PDV', 'PONTO', 'INTEGRACAO', 'IA']);
@@ -207,8 +208,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           status: z.enum(STATUS_VENDA).optional(),
           formaPagamento: formaPagamentoSchema.optional(),
           busca: z.string().trim().min(1).max(120).optional(),
-          de: z.string().optional(),
-          ate: z.string().optional(),
+          de: zDataOuInstante().optional(),
+          ate: zDataOuInstante().optional(),
           take: z.coerce.number().int().min(1).max(1000).default(50),
           skip: z.coerce.number().int().min(0).default(0),
         })

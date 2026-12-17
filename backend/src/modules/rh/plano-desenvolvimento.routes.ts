@@ -9,6 +9,7 @@ import {
   ROTULO_ACAO, sugerirPlano, normalizarAcoes, progresso, ehPlanoAtivo,
   type ContextoAvaliacao,
 } from './plano-desenvolvimento.js';
+import { zDia } from '../../lib/data-calendario.js';
 
 /**
  * ROTAS — PLANO DE DESENVOLVIMENTO DISC (Ciclo 1)
@@ -53,7 +54,6 @@ function hoje(): string {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
 }
 
-const DIAS_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // ===========================================================================
 //  Schemas
@@ -80,8 +80,8 @@ const criarSchema = z.object({
   descricao: z.string().min(5, 'Descreva o que deve ser desenvolvido.').max(2000),
   acoes: z.array(acaoSchema).min(1, 'Inclua ao menos uma ação.').max(12),
   responsavelId: z.string().optional().nullable(),
-  dataInicio: z.string().regex(DIAS_RE, 'Data deve estar em AAAA-MM-DD.'),
-  prazo: z.string().regex(DIAS_RE, 'Data deve estar em AAAA-MM-DD.').optional().nullable(),
+  dataInicio: zDia('Data deve estar em AAAA-MM-DD.'),
+  prazo: zDia('Data deve estar em AAAA-MM-DD.').optional().nullable(),
   status: z.enum(STATUS_PLANO).optional(),
   observacoes: z.string().max(2000).optional().nullable(),
   /**
@@ -97,8 +97,8 @@ const atualizarSchema = z.object({
   competencia: z.enum(COMPETENCIAS).optional(),
   objetivo: z.enum(OBJETIVOS).optional(),
   acoes: z.array(acaoSchema).max(12).optional(),
-  prazo: z.string().regex(DIAS_RE).optional().nullable(),
-  dataInicio: z.string().regex(DIAS_RE).optional(),
+  prazo: zDia().optional().nullable(),
+  dataInicio: zDia().optional(),
   responsavelId: z.string().optional().nullable(),
   observacoes: z.string().max(2000).optional().nullable(),
 });

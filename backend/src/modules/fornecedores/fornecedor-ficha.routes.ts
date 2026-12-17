@@ -14,6 +14,7 @@ import {
   CAMPOS_BANCARIOS, atualizarFicha, codigoExibido, contatoSchema, criarFicha, diferencas, espelharContatoPrincipal,
   exigirPermissaoBancaria, fichaSchema, mascararBancario, situacaoValidade,
 } from './fornecedor-ficha.service.js';
+import { zDia } from '../../lib/data-calendario.js';
 
 /**
  * Ficha completa do fornecedor (abas). Prefixo /api/v1/fornecedores/:id/... — as rotas de listagem,
@@ -492,7 +493,7 @@ export async function fornecedorFichaRoutes(app: FastifyInstance): Promise<void>
     await fornecedorDaEmpresa(empresaId, id);
     const corpo = z.object({
       tipo: z.enum(TIPOS_DOCUMENTO), nome: z.string().trim().min(2).max(160),
-      validade: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      validade: zDia().nullable().optional(),
       arquivo: z.object({ nome: z.string().trim().min(1).max(200), base64: z.string().min(1) }),
     }).parse(req.body);
     if (!storageConfigurado()) throw new ErroDeNegocio('Armazenamento de arquivos não configurado (STORAGE_BUCKET). Configure o storage para anexar documentos.', 503);
@@ -514,7 +515,7 @@ export async function fornecedorFichaRoutes(app: FastifyInstance): Promise<void>
 
   app.put('/api/v1/fornecedores/:id/documentos/:docId', { preHandler: editar }, async (req) => {
     const { id, docId } = req.params as { id: string; docId: string };
-    const corpo = z.object({ nome: z.string().trim().min(2).max(160).optional(), tipo: z.enum(TIPOS_DOCUMENTO).optional(), validade: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }).parse(req.body);
+    const corpo = z.object({ nome: z.string().trim().min(2).max(160).optional(), tipo: z.enum(TIPOS_DOCUMENTO).optional(), validade: zDia().nullable().optional() }).parse(req.body);
     const antes = await prisma.fornecedorDocumento.findFirst({ where: { id: docId, empresaId: req.user.empresaId, fornecedorId: id, ativo: true } });
     if (!antes) throw NaoEncontrado('Documento não encontrado.');
     const depois = await prisma.fornecedorDocumento.update({ where: { id: docId }, data: { ...corpo, ...(corpo.validade !== undefined ? { validade: corpo.validade ? new Date(corpo.validade) : null } : {}) } });
@@ -545,7 +546,7 @@ export async function fornecedorFichaRoutes(app: FastifyInstance): Promise<void>
     const { id } = req.params as { id: string };
     const empresaId = req.user.empresaId;
     await fornecedorDaEmpresa(empresaId, id);
-    const q = z.object({ de: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.query);
+    const q = z.object({ de: zDia().optional(), ate: zDia().optional() }).parse(req.query);
     const de = q.de ? new Date(`${q.de}T00:00:00`) : new Date(new Date().getFullYear(), 0, 1);
     const ate = q.ate ? new Date(`${q.ate}T23:59:59.999`) : new Date();
     const podeFinanceiro = await temPermissao(req.user.id, 'financeiro', 'visualizar');

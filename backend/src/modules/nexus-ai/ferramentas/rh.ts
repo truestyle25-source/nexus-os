@@ -8,8 +8,8 @@ import { z } from 'zod';
 import { prisma } from '../../../lib/prisma.js';
 import type { Ferramenta } from '../tipos.js';
 import { diaLocal, equipeDoDia } from '../../rh/equipe-do-dia.service.js';
+import { zDia } from '../../../lib/data-calendario.js';
 
-const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 export const equipeDoDiaFerramenta: Ferramenta<{ dia?: string; filialId?: string }> = {
   nome: 'equipe_do_dia',
@@ -18,7 +18,7 @@ export const equipeDoDiaFerramenta: Ferramenta<{ dia?: string; filialId?: string
     dia: { type: 'string', description: 'Dia no formato AAAA-MM-DD. Padrão: hoje.' },
     filialId: { type: 'string', description: 'Id da filial (use listar_filiais). Sem ele, a empresa toda.' },
   } },
-  validar: z.object({ dia: z.string().regex(DIA).optional(), filialId: z.string().trim().min(1).max(60).optional() }),
+  validar: z.object({ dia: zDia().optional(), filialId: z.string().trim().min(1).max(60).optional() }),
   permissao: { modulo: 'rh', acao: 'visualizar' },
   async executar(ctx, { dia, filialId }) {
     const r = await equipeDoDia(ctx.empresaId, dia ?? diaLocal(new Date()), filialId ?? null);

@@ -7,6 +7,7 @@
  * (escala-banco.service.ts). Funcionário desligado antes do dia não aparece.
  */
 import { prisma } from '../../lib/prisma.js';
+import { ehDiaValido } from '../../lib/data-calendario.js';
 
 /** "AAAA-MM-DD" do dia no fuso da loja (padrão São Paulo). A escala guarda o dia sem fuso. */
 export function diaLocal(agora: Date, fuso = 'America/Sao_Paulo'): string {
@@ -23,7 +24,7 @@ export interface EquipeDoDia {
 }
 
 export async function equipeDoDia(empresaId: string, dia: string, filialId?: string | null): Promise<EquipeDoDia> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Error('Dia inválido (use AAAA-MM-DD).');
+  if (!ehDiaValido(dia)) throw new Error('Dia inválido (use AAAA-MM-DD).');
   const linhas = await prisma.escalaDia.findMany({
     where: { empresaId, data: dia },
     select: { funcionarioId: true, entrada: true, saida: true, folga: true, origem: true },

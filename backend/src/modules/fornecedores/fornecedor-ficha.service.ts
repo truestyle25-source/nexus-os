@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { isValidCnpj, normalizeCnpj } from '../../domain/cnpj.js';
 import { isValidCpf } from '../../domain/cpf.js';
+import { zDataOuInstante } from '../../lib/data-calendario.js';
 
 /**
  * Cadastro completo de fornecedores (ficha por abas, 2026-11-21).
@@ -26,7 +27,7 @@ export const CAMPOS_BANCARIOS = [
 ] as const;
 
 const texto = (max: number) => z.string().trim().max(max).nullable().optional();
-const data = z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).nullable().optional();
+const data = zDataOuInstante().nullable().optional();
 const uf = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'UF deve ter 2 letras.').nullable().optional();
 const cep = z.string().trim().transform((v) => v.replace(/\D/g, '')).refine((v) => v === '' || v.length === 8, 'CEP deve ter 8 dígitos.').nullable().optional();
 const emailOpc = z.union([z.literal(''), z.string().trim().email('E-mail inválido.')]).nullable().optional();

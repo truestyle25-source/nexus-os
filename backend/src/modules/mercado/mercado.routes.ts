@@ -6,8 +6,9 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import {
   arquivoCargaBalanca, curvaAbcESugestao, descartarLote, etiquetasAlteradas, normalizarConfigBalanca, painelValidade, registrarLote,
 } from './mercado.service.js';
+import { zDia } from '../../lib/data-calendario.js';
 
-const data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD.');
+const data = zDia('Data no formato AAAA-MM-DD.');
 
 export async function mercadoRoutes(app: FastifyInstance) {
   const ver = { preHandler: [(app as any).authenticate, await permissaoMiddleware('estoque', 'visualizar')] };

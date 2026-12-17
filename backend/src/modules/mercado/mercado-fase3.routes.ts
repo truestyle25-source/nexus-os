@@ -16,8 +16,9 @@ import { descricaoRegra } from './promocoes-mercado.js';
 import { paraRegra } from './promocoes-mercado.service.js';
 import { CotacaoEntrada, PropostaEntrada, cancelarCotacao, criarCotacao, distribuirCotacao, enviarCotacao, fecharCotacao, listarCotacoes, quadroComparativo, registrarProposta } from './cotacao.service.js';
 import { painelPerdas, quebraPorOperador, salvarMetaPerda } from './perdas-caixa.service.js';
+import { zDia } from '../../lib/data-calendario.js';
 
-const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD.');
+const dia = zDia('Data no formato AAAA-MM-DD.');
 /** Período em horário de Brasília (padrão: mês corrente até agora). */
 function periodo(q: { de?: string; ate?: string }) {
   const agora = new Date();

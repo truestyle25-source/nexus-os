@@ -52,6 +52,7 @@ import { gerarPdf, type Bloco } from '../../lib/pdf.js';
 import type { TipoAviso } from './verbas.js';
 import { apurarFgtsDaFolha, apurarFgtsRescisao, enquadrarFgts, estimarDepositosFgts, fgtsSobreValor } from '../../lib/fgts.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
+import { ehDataOuInstanteValido, zDataOuInstante, zDia } from '../../lib/data-calendario.js';
 
 /**
  * Gerador de PDF mínimo, sem dependência externa.
@@ -99,6 +100,10 @@ const textoOpcional = (v: unknown): string | undefined => {
 const dataOpcional = (v: unknown): Date | undefined => {
   const t = textoOpcional(v);
   if (!t) return undefined;
+  // C-02: 31/02 não pode virar 03/03 em silêncio (o JavaScript "rola" o mês).
+  if (/^\d{4}-\d{2}-\d{2}/.test(t) && !ehDataOuInstanteValido(t)) {
+    throw new ErroDeNegocio(`Data inválida: ${t}. Use um dia que exista no calendário.`, 422);
+  }
   const d = new Date(t);
   return Number.isNaN(d.getTime()) ? undefined : d;
 };
@@ -896,7 +901,7 @@ export async function rhRoutes(app: FastifyInstance) {
     const schema = z.object({
       funcionarioId: z.string().min(1),
       tipo: z.enum(['ENTRADA', 'SAIDA_INTERVALO', 'RETORNO', 'SAIDA']),
-      data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      data: zDia().optional(),
       // Obrigatória para lançar um dia que não é hoje (correção): o horário real da batida.
       hora: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
       // Auditoria P1-12: toda correção (lançamento com horário informado) leva o motivo, que fica na auditoria.
@@ -1089,8 +1094,8 @@ export async function rhRoutes(app: FastifyInstance) {
    */
   app.post('/ponto/fechar-expediente', { preHandler: [(app as any).authenticate, await permissaoMiddleware('ponto', 'editar')] }, async (req:any) => {
     const schema = z.object({
-      data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-      ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      data: zDia().optional(),
+      ate: zDia().optional(),
       justificativa: z.string().trim().max(500).optional(),
     });
     const { data, ate, justificativa } = schema.parse(req.body ?? {});
@@ -1677,7 +1682,7 @@ export async function rhRoutes(app: FastifyInstance) {
 
   const desligamentoSchema = z.object({
     funcionarioId: z.string().min(1),
-    data: z.string().min(8),
+    data: zDataOuInstante(),
     tipo: z.enum(['sem-justa-causa', 'justa-causa', 'pedido', 'acordo']),
     motivo: z.string().min(3),
     // "trabalhado" entrou no schema: a tela já oferecia a opção, mas o backend

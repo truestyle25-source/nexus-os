@@ -1,6 +1,7 @@
 import { prisma } from '../../lib/prisma.js';
 import { NaoEncontrado, ErroDeNegocio } from '../../lib/erros.js';
 import { Decimal } from '@prisma/client/runtime/library';
+import { garantirCatalogoPadrao } from '../produtos/catalogo-produtos.service.js';
 
 // ============================================================================
 // Etapa 3 — Camada de conversão e cálculo decimal
@@ -32,9 +33,16 @@ async function buscarUnidadePorSimbolo(
   empresaId: string,
   simbolo: string,
 ) {
+  const s = simbolo.trim();
+  // Símbolo exato primeiro; sem ele, sem diferenciar maiúsculas ("KG" do
+  // cadastro antigo do produto = "kg" do catálogo).
   const unidade = await prisma.unidade.findFirst({
-    where: { empresaId, simbolo, ativo: true },
+    where: { empresaId, simbolo: s, ativo: true },
     select: { id: true, dimensaoId: true, fatorCanonico: true },
+  }) ?? await prisma.unidade.findFirst({
+    where: { empresaId, simbolo: { equals: s, mode: 'insensitive' }, ativo: true },
+    select: { id: true, dimensaoId: true, fatorCanonico: true },
+    orderBy: { createdAt: 'asc' },
   });
   if (!unidade) return null;
   return {
@@ -108,7 +116,7 @@ export async function converterUnidade({
   // a fazer, então não exigimos o cadastro da unidade na tabela Unidade. Sem
   // este atalho, uma empresa recém-cadastrada (sem unidades) não conseguia
   // registrar nenhuma venda nem consumo de produto simples.
-  if (unidadeOrigemSimbolo.trim() === unidadeDestinoSimbolo.trim()) {
+  if (unidadeOrigemSimbolo.trim().toUpperCase() === unidadeDestinoSimbolo.trim().toUpperCase()) {
     return {
       quantidadeOrigem: qtd,
       unidadeOrigem: unidadeOrigemSimbolo,
@@ -119,15 +127,23 @@ export async function converterUnidade({
     };
   }
 
-  const origem = await buscarUnidadePorSimbolo(empresaId, unidadeOrigemSimbolo);
+  let origem = await buscarUnidadePorSimbolo(empresaId, unidadeOrigemSimbolo);
+  let destino = await buscarUnidadePorSimbolo(empresaId, unidadeDestinoSimbolo);
+  if (!origem || !destino) {
+    // D-01: empresa nova nasce sem unidades. O catálogo padrão (UN, kg, g, L,
+    // mL, CX…) é criado aqui na primeira vez que faz falta (idempotente; não
+    // sobrescreve nada), e a busca é refeita.
+    await garantirCatalogoPadrao(empresaId);
+    origem = origem ?? await buscarUnidadePorSimbolo(empresaId, unidadeOrigemSimbolo);
+    destino = destino ?? await buscarUnidadePorSimbolo(empresaId, unidadeDestinoSimbolo);
+  }
   if (!origem) {
-    throw new ErroConversao(`Unidade de origem "${unidadeOrigemSimbolo}" não encontrada nesta empresa.`, {
+    throw new ErroConversao(`Unidade "${unidadeOrigemSimbolo}" não existe no cadastro desta empresa. Use uma do catálogo (UN, kg, g, L, mL, CX, PCT…) ou cadastre a unidade.`, {
       empresaId, produtoId, unidadeOrigem: unidadeOrigemSimbolo,
     });
   }
-  const destino = await buscarUnidadePorSimbolo(empresaId, unidadeDestinoSimbolo);
   if (!destino) {
-    throw new ErroConversao(`Unidade de destino "${unidadeDestinoSimbolo}" não encontrada nesta empresa.`, {
+    throw new ErroConversao(`Unidade "${unidadeDestinoSimbolo}" do produto não existe no cadastro desta empresa. Ajuste a unidade na ficha do produto (UN, kg, g, L, mL, CX, PCT…).`, {
       empresaId, produtoId, unidadeDestino: unidadeDestinoSimbolo,
     });
   }
@@ -169,7 +185,7 @@ export async function converterUnidade({
 
   if (!fatorRegistro) {
     throw new ErroConversao(
-      `Conversão entre "${unidadeOrigemSimbolo}" e "${unidadeDestinoSimbolo}" não permitida para este produto. Dimensões diferentes exigem fator de conversão específico (ex: densidade para kg↔L).`,
+      `Não dá para converter "${unidadeOrigemSimbolo}" em "${unidadeDestinoSimbolo}" sozinho: são medidas diferentes. Cadastre na ficha do produto o fator de conversão (quanto ${unidadeDestinoSimbolo} vem em 1 ${unidadeOrigemSimbolo}) ou faça a compra em ${unidadeDestinoSimbolo}.`,
       {
         empresaId, produtoId,
         unidadeOrigem: unidadeOrigemSimbolo,

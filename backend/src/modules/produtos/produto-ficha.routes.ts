@@ -26,6 +26,7 @@ import {
   REGIMES, TIPOS_CODIGO, calcularPrecificacao, inferirTipoCodigo, somaImpostosSobreVenda, validarCodigo, validarFiscal,
   type DadosFiscais, type Regime, type TipoCodigo,
 } from './produto-regras.js';
+import { zDataOuInstante } from '../../lib/data-calendario.js';
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
@@ -82,8 +83,8 @@ async function saldosPorFilial(empresaId: string, produtoId: string) {
 }
 
 const filtrosMovimento = z.object({
-  inicio: z.string().optional(),
-  fim: z.string().optional(),
+  inicio: zDataOuInstante().optional(),
+  fim: zDataOuInstante().optional(),
   filialId: z.string().optional(),
   tipo: z.string().optional(),
   usuarioId: z.string().optional(),
@@ -520,7 +521,7 @@ export async function produtoFichaRoutes(app: FastifyInstance): Promise<void> {
     const empresaId = req.user.empresaId;
     const q = z.object({
       tipo: z.enum(['entrada', 'saida', 'cupom', 'manual', 'servico']),
-      inicio: z.string().optional(), fim: z.string().optional(), filialId: z.string().optional(), fornecedorId: z.string().optional(),
+      inicio: zDataOuInstante().optional(), fim: zDataOuInstante().optional(), filialId: z.string().optional(), fornecedorId: z.string().optional(),
       pagina: z.coerce.number().int().min(1).default(1), limite: z.coerce.number().int().min(1).max(200).default(50),
     }).parse(req.query);
     await produtoDaEmpresa(empresaId, id);

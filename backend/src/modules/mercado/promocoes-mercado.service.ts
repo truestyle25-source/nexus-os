@@ -9,6 +9,7 @@ import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 import { calcularPromocoesMercado, descricaoRegra, regraVigente, type RegraPromo } from './promocoes-mercado.js';
 import { painelValidade } from './mercado.service.js';
+import { zDataReal } from '../../lib/data-calendario.js';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -40,7 +41,7 @@ export const RegraEntrada = z.object({
   preco: z.number().positive().max(1_000_000).optional().nullable(),
   prioridade: z.number().int().min(0).max(1000).default(0),
   acumula: z.boolean().default(false),
-  inicio: z.coerce.date(), fim: z.coerce.date(),
+  inicio: zDataReal(), fim: zDataReal(),
   todasFiliais: z.boolean().default(true), filialIds: z.array(z.string()).max(500).default([]),
   diasSemana: z.array(z.number().int().min(0).max(6)).max(7).default([]),
   horaInicio: hhmm.optional().nullable(), horaFim: hhmm.optional().nullable(),
