@@ -15,6 +15,7 @@ import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js'
 import { recalcularCustoDosKits } from '../produtos/kit.service.js';
 import { STATUS_QUE_RECEBEM_PEDIDO, proximoCodigo } from '../fornecedores/fornecedor-ficha.service.js';
 import { EDITAVEIS, ROTULO_STATUS, confirmarRecebimento, proximoNumeroCompra } from './compra.service.js';
+import { exigirCompraVisivel, exigirFilialDeCompra, filialDaListaDeCompras, limiteDeCompras } from './escopo-compras.js';
 
 const origemSchema = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO']);
 
@@ -56,8 +57,9 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       const { id } = req.params as { id: string };
       const fornecedor = await prisma.fornecedor.findFirst({ where: { id, empresaId: req.user.empresaId } });
       if (!fornecedor) throw NaoEncontrado('Fornecedor não encontrado nesta empresa.');
+      const limite = await limiteDeCompras(req);
       const historicoCompras = await prisma.compra.findMany({
-        where: { fornecedorId: id, empresaId: req.user.empresaId },
+        where: { fornecedorId: id, empresaId: req.user.empresaId, ...(limite ? { filialId: limite } : {}) },
         orderBy: { createdAt: 'desc' },
         take: 50,
         select: { id: true, valorTotal: true, status: true, dataCompra: true, dataRecebimento: true, filial: { select: { nome: true } } },
@@ -180,9 +182,10 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
           skip: z.coerce.number().int().min(0).default(0),
         })
         .parse(req.query);
+      const filialId = await filialDaListaDeCompras(req, query.filialId);
       const where: Prisma.CompraWhereInput = {
         empresaId: req.user.empresaId,
-        ...(query.filialId ? { filialId: query.filialId } : {}),
+        ...(filialId ? { filialId } : {}),
         ...(query.fornecedorId ? { fornecedorId: query.fornecedorId } : {}),
         ...(query.status ? { status: query.status } : {}),
       };
@@ -218,6 +221,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate, await permissaoMiddleware('compras', 'visualizar')] },
     async (req: FastifyRequest) => {
       const { id } = req.params as { id: string };
+      await exigirCompraVisivel(req, id);
       const compra = await prisma.compra.findFirst({
         where: { id, empresaId: req.user.empresaId },
         include: { fornecedor: true, filial: true, itens: { include: { produto: true } } },
@@ -247,6 +251,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         origem: origemSchema.default('MANUAL'),
       });
       const data = schema.parse(req.body);
+      await exigirFilialDeCompra(req, data.filialId);
       const filial = await prisma.filial.findFirst({ where: { id: data.filialId, empresaId: req.user.empresaId } });
       if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
       // Recebem pedido: Ativo e Crítico (crítico é alerta de desempenho, não bloqueio).
@@ -337,6 +342,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate, await permissaoMiddleware('compras', 'editar')] },
     async (req: FastifyRequest) => {
       const { id } = req.params as { id: string };
+      await exigirCompraVisivel(req, id);
       const schema = z.object({ condPagamento: z.string().optional(), itens: itensSchema.optional() });
       const data = schema.parse(req.body);
       const anterior = await prisma.compra.findFirst({ where: { id, empresaId: req.user.empresaId }, include: { itens: true } });
@@ -381,6 +387,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate, await permissaoMiddleware('compras', 'editar')] },
     async (req: FastifyRequest) => {
       const { id } = req.params as { id: string };
+      await exigirCompraVisivel(req, id);
       const compra = await prisma.compra.findFirst({ where: { id, empresaId: req.user.empresaId } });
       if (!compra) throw NaoEncontrado('Compra não encontrada.');
       if (!['SOLICITADA', 'APROVADA', 'ENVIADA'].includes(compra.status)) throw new ErroDeNegocio(`Não é possível confirmar uma compra com status ${compra.status}.`, 409);
@@ -410,6 +417,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate, await permissaoMiddleware('compras', 'editar')] },
     async (req: FastifyRequest) => {
       const { id } = req.params as { id: string };
+      await exigirCompraVisivel(req, id);
       // Recebimento TOTAL de tudo o que está pendente. A lógica (trava da compra, entrada no
       // estoque com conversão, custo pela política do produto, vínculo fornecedor×produto, custo
       // dos kits, status e contas a pagar) vive em compra.service.ts e é a mesma do recebimento
@@ -443,6 +451,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate, await permissaoMiddleware('compras', 'editar')] },
     async (req: FastifyRequest) => {
       const { id } = req.params as { id: string };
+      await exigirCompraVisivel(req, id);
       const { motivo } = z.object({ motivo: z.string().trim().min(3).max(300).optional() }).parse(req.body ?? {});
       const compra = await prisma.compra.findFirst({ where: { id, empresaId: req.user.empresaId } });
       if (!compra) throw NaoEncontrado('Compra não encontrada.');

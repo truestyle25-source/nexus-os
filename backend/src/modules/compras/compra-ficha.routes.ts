@@ -14,6 +14,7 @@ import {
 } from './compra.service.js';
 import { canaisDaEmpresa, enviarPedidoPorEmail, enviarPedidoPorWhatsApp, linkConversaWhatsApp, type ResultadoCanal } from './canais-envio.js';
 import { zDia } from '../../lib/data-calendario.js';
+import { exigirCompraVisivel, exigirFilialDeCompra, filialDaListaDeCompras, limiteDeCompras } from './escopo-compras.js';
 
 /**
  * Módulo Compras — ficha completa e telas de acompanhamento (prefixo /api/v1/compras).
@@ -123,6 +124,7 @@ function acoesDisponiveis(status: string, exigeAprovacao: boolean, temRecebiment
 
 async function montarFicha(req: FastifyRequest, id: string) {
   const empresaId = req.user.empresaId;
+  await exigirCompraVisivel(req, id);
   const [podeCusto, podeFinanceiro, podeAprovar] = await Promise.all([
     temPermissao(req.user.id, 'custos', 'visualizar'), temPermissao(req.user.id, 'financeiro', 'visualizar'), temPermissao(req.user.id, 'compras', 'administrar'),
   ]);
@@ -266,14 +268,16 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
     const q = z.object({ de: data, ate: data }).parse(req.query);
     const de = q.de ? new Date(`${q.de}T00:00:00.000Z`) : new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
     const ate = q.ate ? new Date(`${q.ate}T23:59:59.999Z`) : new Date();
+    const limite = await limiteDeCompras(req);
+    const daFilial = limite ? { filialId: limite } : {};
     const [porStatus, periodo, filiais, fornecedores, responsaveis, empresa, nfs] = await Promise.all([
-      prisma.compra.groupBy({ by: ['status'], where: { empresaId }, _count: { _all: true } }),
-      prisma.compra.aggregate({ where: { empresaId, status: { not: 'CANCELADA' }, dataCompra: { gte: de, lte: ate } }, _count: { _all: true }, _sum: { valorTotal: true } }),
-      prisma.filial.findMany({ where: { empresaId }, select: { id: true, nome: true }, orderBy: { nome: 'asc' } }),
+      prisma.compra.groupBy({ by: ['status'], where: { empresaId, ...daFilial }, _count: { _all: true } }),
+      prisma.compra.aggregate({ where: { empresaId, ...daFilial, status: { not: 'CANCELADA' }, dataCompra: { gte: de, lte: ate } }, _count: { _all: true }, _sum: { valorTotal: true } }),
+      prisma.filial.findMany({ where: { empresaId, ...(limite ? { id: limite } : {}) }, select: { id: true, nome: true }, orderBy: { nome: 'asc' } }),
       prisma.fornecedor.findMany({ where: { empresaId }, select: { id: true, nome: true, nomeFantasia: true, codigo: true, status: true, condicaoPagamento: true, prazoEntregaDias: true }, orderBy: { nome: 'asc' } }),
       prisma.usuario.findMany({ where: { empresaId, status: 'ATIVO' }, select: { id: true, nome: true }, orderBy: { nome: 'asc' } }),
       prisma.empresa.findUnique({ where: { id: empresaId }, select: { id: true, nome: true, comprasExigeAprovacao: true } }),
-      prisma.compraNotaFiscal.count({ where: { empresaId } }),
+      prisma.compraNotaFiscal.count({ where: { empresaId, ...(limite ? { compra: { filialId: limite } } : {}) } }),
     ]);
     const n = (...s: string[]) => porStatus.filter((p) => s.includes(p.status)).reduce((t, p) => t + p._count._all, 0);
     return {
@@ -304,10 +308,11 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
       responsavelId: z.string().optional(), de: data, ate: data, take: z.coerce.number().int().min(1).max(200).default(100),
     }).parse(req.query);
     const codigo = q.busca ? /^(?:cp-?)?0*(\d{1,9})$/i.exec(q.busca)?.[1] : undefined;
+    const filialId = await filialDaListaDeCompras(req, q.filialId);
     const where: Prisma.CompraWhereInput = {
       empresaId,
       ...(q.status ? { status: { in: q.status.split(',') as Prisma.EnumStatusCompraFilter['in'] } } : {}),
-      ...(q.fornecedorId ? { fornecedorId: q.fornecedorId } : {}), ...(q.filialId ? { filialId: q.filialId } : {}), ...(q.responsavelId ? { responsavelId: q.responsavelId } : {}),
+      ...(q.fornecedorId ? { fornecedorId: q.fornecedorId } : {}), ...(filialId ? { filialId } : {}), ...(q.responsavelId ? { responsavelId: q.responsavelId } : {}),
       ...(q.de || q.ate ? { dataCompra: { ...(q.de ? { gte: new Date(`${q.de}T00:00:00.000Z`) } : {}), ...(q.ate ? { lte: new Date(`${q.ate}T23:59:59.999Z`) } : {}) } } : {}),
       ...(q.busca ? { OR: [...(codigo ? [{ numero: Number(codigo) }] : []), { fornecedor: { nome: { contains: q.busca, mode: 'insensitive' } } }, { fornecedor: { nomeFantasia: { contains: q.busca, mode: 'insensitive' } } }, { id: q.busca }] } : {}),
     };
@@ -326,11 +331,12 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
     const empresaId = req.user.empresaId;
     const q = z.object({ fornecedorId: z.string().optional(), filialId: z.string().optional(), situacao: z.enum(['TODOS', 'PENDENTES', 'PARCIAIS', 'CONCLUIDOS']).default('TODOS'), de: data, ate: data, busca: z.string().trim().max(40).optional() }).parse(req.query);
     const codigo = q.busca ? /^(?:cp-?)?0*(\d{1,9})$/i.exec(q.busca)?.[1] : undefined;
+    const filialId = await filialDaListaDeCompras(req, q.filialId);
     const statusPorSituacao: Record<string, string[]> = { PENDENTES: ['APROVADA', 'ENVIADA', 'PEDIDO', 'SOLICITADA'], PARCIAIS: ['PARCIAL'], CONCLUIDOS: ['RECEBIDA', 'CONCLUIDA'], TODOS: ['APROVADA', 'ENVIADA', 'PEDIDO', 'SOLICITADA', 'PARCIAL', 'RECEBIDA', 'CONCLUIDA'] };
     const compras = await prisma.compra.findMany({
       where: {
         empresaId, status: { in: statusPorSituacao[q.situacao] as Prisma.EnumStatusCompraFilter['in'] },
-        ...(q.fornecedorId ? { fornecedorId: q.fornecedorId } : {}), ...(q.filialId ? { filialId: q.filialId } : {}), ...(codigo ? { numero: Number(codigo) } : {}),
+        ...(q.fornecedorId ? { fornecedorId: q.fornecedorId } : {}), ...(filialId ? { filialId } : {}), ...(codigo ? { numero: Number(codigo) } : {}),
         ...(q.de || q.ate ? { dataCompra: { ...(q.de ? { gte: new Date(`${q.de}T00:00:00.000Z`) } : {}), ...(q.ate ? { lte: new Date(`${q.ate}T23:59:59.999Z`) } : {}) } } : {}),
       },
       orderBy: { createdAt: 'desc' }, take: 200,
@@ -355,9 +361,11 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/v1/compras/notas-fiscais', { preHandler: ver }, async (req) => {
     const q = z.object({ busca: z.string().trim().max(60).optional(), fornecedorId: z.string().optional() }).parse(req.query);
+    const limite = await limiteDeCompras(req);
     const nfs = await prisma.compraNotaFiscal.findMany({
       where: {
-        empresaId: req.user.empresaId, ...(q.fornecedorId ? { compra: { fornecedorId: q.fornecedorId } } : {}),
+        empresaId: req.user.empresaId,
+        ...(q.fornecedorId || limite ? { compra: { ...(q.fornecedorId ? { fornecedorId: q.fornecedorId } : {}), ...(limite ? { filialId: limite } : {}) } } : {}),
         ...(q.busca ? { OR: [{ numero: { contains: q.busca } }, { chaveAcesso: { contains: q.busca.replace(/\D/g, '') || q.busca } }] } : {}),
       },
       orderBy: { createdAt: 'desc' }, take: 200,
@@ -374,8 +382,12 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/v1/compras/historico', { preHandler: ver }, async (req) => {
     const { compraId } = z.object({ compraId: z.string().min(1).optional() }).parse(req.query);
+    if (compraId) await exigirCompraVisivel(req, compraId);
+    const limite = await limiteDeCompras(req);
+    // limitado à filial: só o histórico dos pedidos da sua filial
+    const daFilial = limite && !compraId ? { entidadeId: { in: (await prisma.compra.findMany({ where: { empresaId: req.user.empresaId, filialId: limite }, select: { id: true } })).map((c) => c.id) } } : {};
     const eventos = await prisma.auditoria.findMany({
-      where: { empresaId: req.user.empresaId, entidade: 'Compra', ...(compraId ? { entidadeId: compraId } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
+      where: { empresaId: req.user.empresaId, entidade: 'Compra', ...(compraId ? { entidadeId: compraId } : {}), ...daFilial }, orderBy: { createdAt: 'desc' }, take: 200,
       select: { id: true, acao: true, entidadeId: true, contexto: true, createdAt: true, valorAnterior: true, valorNovo: true, usuario: { select: { nome: true } } },
     });
     const ids = [...new Set(eventos.map((e) => e.entidadeId).filter(Boolean))] as string[];
@@ -390,6 +402,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/v1/compras/ficha', { preHandler: criar }, async (req, reply) => {
     const empresaId = req.user.empresaId;
     const d = fichaSchema.extend({ filialId: z.string().min(1), fornecedorId: z.string().min(1), itens: z.array(itemSchema).min(1, 'Adicione ao menos um produto.').max(300) }).parse(req.body);
+    await exigirFilialDeCompra(req, d.filialId);
     await conferirReferencias(empresaId, d);
     const itens = (await prepararItens(empresaId, d.fornecedorId, d.itens))!;
     const { valorProdutos, valorTotal } = calcularTotais(itens, d);
@@ -409,6 +422,8 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const empresaId = req.user.empresaId;
     const d = fichaSchema.parse(req.body);
+    await exigirCompraVisivel(req, id);
+    if (d.filialId) await exigirFilialDeCompra(req, d.filialId);
     const antes = await prisma.compra.findFirst({ where: { id, empresaId }, include: { itens: true } });
     if (!antes) throw NaoEncontrado('Compra não encontrada nesta empresa.');
     if (['CANCELADA', 'CONCLUIDA'].includes(antes.status)) throw new ErroDeNegocio(`Compra ${ROTULO_STATUS[antes.status].toLowerCase()} não pode ser alterada.`, 409);
@@ -441,6 +456,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/api/v1/compras/:id/duplicar', { preHandler: criar }, async (req, reply) => {
     const { id } = req.params as { id: string };
+    await exigirCompraVisivel(req, id);
     const empresaId = req.user.empresaId;
     const o = await prisma.compra.findFirst({ where: { id, empresaId }, include: { itens: true, fornecedor: { select: { status: true } } } });
     if (!o) throw NaoEncontrado('Compra não encontrada nesta empresa.');
@@ -461,6 +477,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
   // ------------------------------------------------------------------ fluxo (aprovação, envio, confirmação, conclusão)
   app.post('/api/v1/compras/:id/acao', { preHandler: editar }, async (req) => {
     const { id } = req.params as { id: string };
+    await exigirCompraVisivel(req, id);
     const empresaId = req.user.empresaId;
     const { acao, motivo } = z.object({ acao: z.enum(['ENVIAR_APROVACAO', 'APROVAR', 'DEVOLVER', 'MARCAR_ENVIADA', 'CONFIRMAR_FORNECEDOR', 'CONCLUIR']), motivo: z.string().trim().max(300).optional() }).parse(req.body);
     const c = await prisma.compra.findFirst({ where: { id, empresaId }, include: { empresa: { select: { comprasExigeAprovacao: true } }, fornecedor: { select: { status: true } }, _count: { select: { recebimentos: true } } } });
@@ -490,6 +507,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
   // ------------------------------------------------------------------ recebimento (parcial ou total) — ÚNICA entrada de estoque
   app.post('/api/v1/compras/:id/recebimentos', { preHandler: editar }, async (req, reply) => {
     const { id } = req.params as { id: string };
+    await exigirCompraVisivel(req, id);
     const corpo = z.object({
       idempotencyKey: z.string().trim().min(8).max(160),
       itens: z.array(z.object({
@@ -529,6 +547,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
   });
   app.post('/api/v1/compras/:id/notas-fiscais', { preHandler: editar }, async (req, reply) => {
     const { id } = req.params as { id: string };
+    await exigirCompraVisivel(req, id);
     const empresaId = req.user.empresaId;
     const d = nfSchema.parse(req.body);
     const c = await prisma.compra.findFirst({ where: { id, empresaId }, select: { id: true, valorTotal: true, status: true } });
@@ -547,6 +566,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
 
   app.put('/api/v1/compras/:id/notas-fiscais/:nfId', { preHandler: editar }, async (req) => {
     const { id, nfId } = req.params as { id: string; nfId: string };
+    await exigirCompraVisivel(req, id);
     const d = z.object({ status: z.enum(['REGISTRADA', 'CONFERIDA', 'DIVERGENTE']).optional(), divergencias: z.string().trim().max(1000).nullable().optional(), observacoes: z.string().trim().max(1000).nullable().optional() }).parse(req.body);
     const nf = await prisma.compraNotaFiscal.findFirst({ where: { id: nfId, compraId: id, empresaId: req.user.empresaId } });
     if (!nf) throw NaoEncontrado('Nota fiscal não encontrada nesta compra.');
@@ -558,6 +578,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
   // ------------------------------------------------------------------ documentos (anexos da compra, XML e DANFE da NF)
   app.post('/api/v1/compras/:id/documentos', { preHandler: editar }, async (req, reply) => {
     const { id } = req.params as { id: string };
+    await exigirCompraVisivel(req, id);
     const empresaId = req.user.empresaId;
     const d = z.object({ notaFiscalId: z.string().min(1).nullable().optional(), descricao: z.string().trim().max(120).optional(), arquivo: z.object({ nome: z.string().trim().min(1).max(200), base64: z.string().min(1) }) }).parse(req.body);
     const c = await prisma.compra.findFirst({ where: { id, empresaId }, select: { id: true } });
@@ -584,6 +605,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/v1/compras/:id/documentos/:docId/arquivo', { preHandler: ver }, async (req) => {
     const { id, docId } = req.params as { id: string; docId: string };
+    await exigirCompraVisivel(req, id);
     const empresaId = req.user.empresaId;
     const nfs = await prisma.compraNotaFiscal.findMany({ where: { compraId: id, empresaId }, select: { id: true } });
     const doc = await prisma.documento.findFirst({ where: { id: docId, empresaId, entidadeId: { in: [id, ...nfs.map((n) => n.id)] }, entidadeTipo: { in: ['Compra', 'CompraNotaFiscal'] } } });
@@ -594,11 +616,13 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
 
   // ------------------------------------------------------------------ PDF e envio ao fornecedor
   app.get('/api/v1/compras/:id/pdf', { preHandler: ver }, async (req) => {
+    await exigirCompraVisivel(req, (req.params as { id: string }).id);
     const e = await carregarParaEnvio(req.user.empresaId, (req.params as { id: string }).id);
     return { nome: e.pdf.nome, mime: 'application/pdf', base64: e.pdf.base64 };
   });
 
   app.get('/api/v1/compras/:id/envio/previa', { preHandler: ver }, async (req) => {
+    await exigirCompraVisivel(req, (req.params as { id: string }).id);
     const e = await carregarParaEnvio(req.user.empresaId, (req.params as { id: string }).id);
     return {
       assunto: e.assunto, texto: e.texto, email: e.email, whatsapp: e.whatsapp,
@@ -609,6 +633,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/api/v1/compras/:id/envio', { preHandler: editar }, async (req) => {
     const { id } = req.params as { id: string };
+    await exigirCompraVisivel(req, id);
     const empresaId = req.user.empresaId;
     const d = z.object({ canal: z.enum(['EMAIL', 'WHATSAPP']), modo: z.enum(['API', 'CONVERSA']).default('API'), destinatario: z.string().trim().max(160).optional() }).parse(req.body);
     const e = await carregarParaEnvio(empresaId, id);

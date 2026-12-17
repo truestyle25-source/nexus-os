@@ -44,3 +44,5 @@ export const GESTAO_ESTOQUE = ['estoque'];
 export const GESTAO_RELATORIOS = ['relatorios', 'vendas', 'pdv'];
 /** Financeiro (P8): `administrar` em financeiro libera lançar em qualquer filial ou no geral. */
 export const GESTAO_FINANCEIRO = ['financeiro'];
+/** Compras (Fase 4): `administrar` em compras libera os pedidos de todas as filiais. */
+export const GESTAO_COMPRAS = ['compras'];
