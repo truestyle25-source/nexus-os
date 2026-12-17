@@ -176,6 +176,44 @@ BEGIN
   END LOOP;
 END $$;
 
+-- 4b) Fase 6 (17/12/2026): as policies leem o contexto UMA vez por consulta — (SELECT app_x())
+--     em vez de app_x() por linha. Mesma regra; ver migração 202701390000_rls_contexto_uma_vez.
+--     Fica aqui também porque este script recria policies (DROP/CREATE acima) e roda depois das
+--     migrações no CI e no "Migrar produção": sem este passo, ele voltaria à forma por linha.
+DO $$
+DECLARE
+  p record;
+  novo_using text;
+  novo_check text;
+  sql text;
+BEGIN
+  FOR p IN
+    SELECT pol.polname, c.relname,
+           pg_get_expr(pol.polqual, pol.polrelid) AS usando,
+           pg_get_expr(pol.polwithcheck, pol.polrelid) AS checando
+    FROM pg_policy pol
+    JOIN pg_class c ON c.oid = pol.polrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+  LOOP
+    novo_using := p.usando;
+    novo_check := p.checando;
+    IF novo_using IS NOT NULL THEN
+      novo_using := regexp_replace(novo_using, '(?<!SELECT )\m(app_empresa_id|app_escopo_sistema|app_consumidor_id)\(\)', '(SELECT \1())', 'g');
+    END IF;
+    IF novo_check IS NOT NULL THEN
+      novo_check := regexp_replace(novo_check, '(?<!SELECT )\m(app_empresa_id|app_escopo_sistema|app_consumidor_id)\(\)', '(SELECT \1())', 'g');
+    END IF;
+    IF novo_using IS DISTINCT FROM p.usando OR novo_check IS DISTINCT FROM p.checando THEN
+      sql := format('ALTER POLICY %I ON public.%I', p.polname, p.relname);
+      IF novo_using IS NOT NULL THEN sql := sql || format(' USING (%s)', novo_using); END IF;
+      IF novo_check IS NOT NULL THEN sql := sql || format(' WITH CHECK (%s)', novo_check); END IF;
+      EXECUTE sql;
+    END IF;
+  END LOOP;
+END
+$$;
+
 -- 5) Controle: nenhuma tabela de public pode ficar sem RLS (exceto o histórico
 --    de migrações do Prisma, que só o dono acessa).
 DO $$
