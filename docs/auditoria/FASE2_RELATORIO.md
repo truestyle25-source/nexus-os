@@ -33,3 +33,10 @@ Um teste quebrou com a primeira versão da correção: `produtos-ficha`. Ela usa
 
 ## Para ir ao ar
 Basta push, PR e merge. Não há migração nem mudança de tela.
+
+## Suíte completa final (17/12, 03:00 UTC)
+
+972 testes: 928 passam, 41 pulados, 3 falhas em 2 arquivos, todas pré-existentes (falham igual no main d9e171e):
+
+- `assinatura.test.ts`: precisa de INFINITEPAY_CHECKOUT_URL, que o CI define e o laboratório não.
+- `rh-analise-correcoes.test.ts` (A4): o teste suspende a funcionária por 30 dias a partir de hoje e depois tenta bater o ponto dela hoje. Depois da meia-noite de Brasília, a suspensão cobre o dia e o servidor recusa (409), como deve. É um defeito do próprio teste, dependente do horário; fica registrado para a Fase 3 (testes).
