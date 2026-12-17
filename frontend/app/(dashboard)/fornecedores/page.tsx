@@ -450,7 +450,8 @@ function listaCondicoes(valor?: string) {
    */
   async function analisarIA() {
     const q = iaQ.trim();
-    if (!q) return;
+    // Fase 5: com o campo vazio o botão não fazia nada; agora diz o que falta.
+    if (!q) { mostrarToast('Escreva uma pergunta ou um pedido para a IA analisar.'); return; }
     const p = q.toLowerCase();
 
     if (p.includes('adicionar fornecedor') || p.includes('criar fornecedor') || p.includes('cadastrar fornecedor')) {

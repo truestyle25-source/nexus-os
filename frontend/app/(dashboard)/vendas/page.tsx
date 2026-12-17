@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import api, { getToken } from '@/lib/api';
+import { carregarPermissoes, pode } from '@/lib/permissoes';
 import ModuleHeader from '@/components/ModuleHeader';
 import Badge, { toneForStatus } from '@/components/ui/Badge';
 import DataTable, { type DataColumn } from '@/components/ui/DataTable';
@@ -696,6 +697,8 @@ export default function Vendas() {
       // Melhor esforço: sem `usuarios.visualizar` a lista de vendedores é
       // completada pelos nomes que vêm nas próprias vendas (efeito abaixo).
       try {
+        // Fase 5 (C-10): sem usuarios:visualizar não pede (o servidor recusaria).
+        if (!pode(await carregarPermissoes(), 'usuarios:visualizar')) throw new Error('sem permissão');
         const { data: u } = await api.get('/usuarios');
         const listaUsuarios = Array.isArray(u) ? u : u?.usuarios ?? [];
         setVendedores(

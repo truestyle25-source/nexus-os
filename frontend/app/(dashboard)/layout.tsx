@@ -14,7 +14,8 @@ import api, { getToken } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { definirIdioma, t as traduzir, tMenu, tGrupo, getIdioma } from '@/lib/i18n';
 import { lerPrefs } from '@/lib/prefs';
-import { podeAcessar } from '@/lib/acessoMenu';
+import { podeAcessar, exigePermissao } from '@/lib/acessoMenu';
+import { carregarPermissoes } from '@/lib/permissoes';
 import AceiteTermosModal from '@/components/AceiteTermosModal';
 import { falhaIgnorada } from '@/lib/falha-ignorada';
 
@@ -141,18 +142,22 @@ export default function DashboardLayout({
   const [user, setUser] = useState<{ nome?: string; email?: string } | null>(null);
   // Permissões do usuário logado: o menu esconde o que o cargo não pode usar.
   const [permissoes, setPermissoes] = useState<string[] | null>(null);
+  // Fase 5 (C-10): até saber o cargo, a tela protegida não abre (antes abria, disparava as
+  // chamadas e só depois virava "Sem acesso", deixando 403 no caminho).
+  const [permissoesProntas, setPermissoesProntas] = useState(false);
   useEffect(() => {
     if (!getToken()) return;
     let vivo = true;
-    api.get<{ permissions?: string[] }>('/auth/me')
-      .then(({ data }) => { if (vivo && Array.isArray(data?.permissions)) setPermissoes(data.permissions); })
-      .catch(() => { /* sem resposta: mostra o menu inteiro; o servidor continua barrando */ });
+    // sem resposta: mostra o menu inteiro; o servidor continua barrando
+    void carregarPermissoes().then((p) => { if (vivo) { setPermissoes(p); setPermissoesProntas(true); } });
     return () => { vivo = false; };
   }, []);
   // Etapa B (SaaS): situação da assinatura (faixa de aviso) e módulos do plano.
   // `modulos` null = sem restrição (empresas antigas e quem não escolheu plano).
   const [assin, setAssin] = useState<{ nivel: string; motivo: string; modulos: string[] | null } | null>(null);
+  const [assinPronta, setAssinPronta] = useState(false);
   const [adminPlataforma, setAdminPlataforma] = useState(false);
+  const [plataformaPronta, setPlataformaPronta] = useState(false);
   // 04/12 — avisos do NEXUS (manutenção, novidade, cobrança) publicados no NEXUS Admin.
   const [avisos, setAvisos] = useState<Array<{ id: string; titulo: string; texto: string; nivel: string }>>([]);
   const [avisosFechados, setAvisosFechados] = useState<string[]>([]);
@@ -165,22 +170,34 @@ export default function DashboardLayout({
       .catch(falhaIgnorada('layout'));
     api.get<{ acesso: { nivel: string; motivo: string }; modulos: string[] | null }>('/assinatura/acesso')
       .then(({ data }) => { if (vivo && data?.acesso) setAssin({ nivel: data.acesso.nivel, motivo: data.acesso.motivo, modulos: data.modulos ?? null }); })
-      .catch(falhaIgnorada('layout'));
+      .catch(falhaIgnorada('layout'))
+      .finally(() => { if (vivo) setAssinPronta(true); });
     api.get<{ ok: boolean }>('/plataforma/acesso')
       .then(({ data }) => { if (vivo) setAdminPlataforma(Boolean(data?.ok)); })
-      .catch(falhaIgnorada('layout'));
+      .catch(falhaIgnorada('layout'))
+      .finally(() => { if (vivo) setPlataformaPronta(true); });
     return () => { vivo = false; };
   }, []);
   // 05/12 — Central de Integrações em todos os planos: Focus NFe, Mercado Pago, Asaas e e-mail
   // valem no Essencial; dentro dela, os canais do adicional aparecem com cadeado.
   const SEMPRE_VISIVEIS = ['/', '/assinatura', '/configuracoes', '/ajuda', '/central-integracoes'];
+  // C-09 (Fase 5): telas próprias de um ramo e as do plano Completo. Abertas pelo endereço direto
+  // fora do plano/ramo, mostram o aviso em vez da tela (o servidor já recusava com 403).
+  const TELAS_DE_RAMO_OU_PLANO = ['/gondola', '/moda', '/mesas', '/cozinha', '/ia', '/metas', '/indicadores', '/rh', '/ponto', '/radar-organizacional'];
   const visivelNoPlano = (href: string) => {
     if (href === '/plataforma') return adminPlataforma;
     if (SEMPRE_VISIVEIS.includes(href) || !assin?.modulos) return true;
     return assin.modulos.includes(href.replace(/^\//, ''));
   };
   const mostrar = (href: string) => podeAcessar(href, permissoes) && visivelNoPlano(href);
-  const semAcesso = !!pathname && !podeAcessar(pathname, permissoes);
+  // C-09: tela de outro ramo (ou fora do plano) aberta pelo endereço direto.
+  const rotaAtual = pathname ? `/${pathname.split('/').filter(Boolean)[0] ?? ''}` : '/';
+  // NEXUS Admin (/plataforma) é só da equipe da plataforma: pelo endereço, os demais veem "Sem acesso".
+  const ehPlataforma = rotaAtual === '/plataforma';
+  const semAcesso = (!!pathname && !podeAcessar(pathname, permissoes)) || (ehPlataforma && plataformaPronta && !adminPlataforma);
+  const telaDePlano = TELAS_DE_RAMO_OU_PLANO.includes(rotaAtual);
+  const foraDoPlano = telaDePlano && assinPronta && !visivelNoPlano(rotaAtual);
+  const aguardandoCargo = !!pathname && ((!permissoesProntas && exigePermissao(pathname)) || (telaDePlano && !assinPronta) || (ehPlataforma && !plataformaPronta));
   const [notificacoes, setNotificacoes] = useState<Array<{ id: string; lida?: boolean; titulo?: string }>>([]);
   const notifRef = useRef<HTMLDivElement>(null);
   const buscaRef = useRef<HTMLDivElement>(null);
@@ -697,10 +714,16 @@ export default function DashboardLayout({
               </button>
             </div>
           ))}
-          {semAcesso ? (
+          {aguardandoCargo ? null : semAcesso ? (
             <div className="nx-card" style={{ maxWidth: 520, margin: '48px auto', padding: 28, textAlign: 'center' }}>
               <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>Sem acesso a esta área</h2>
               <p style={{ opacity: 0.7, fontSize: 14, marginBottom: 16 }}>O seu cargo não permite abrir esta tela. Se precisar, peça ao gestor.</p>
+              <Link href="/" className="admin-primary" style={{ display: 'inline-block', padding: '8px 16px', borderRadius: 10 }}>Voltar ao início</Link>
+            </div>
+          ) : foraDoPlano ? (
+            <div className="nx-card" style={{ maxWidth: 520, margin: '48px auto', padding: 28, textAlign: 'center' }}>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>Tela fora do seu plano</h2>
+              <p style={{ opacity: 0.7, fontSize: 14, marginBottom: 16 }}>Esta tela é de outro ramo ou não faz parte do plano da empresa. Veja os planos e complementos em Assinatura.</p>
               <Link href="/" className="admin-primary" style={{ display: 'inline-block', padding: '8px 16px', borderRadius: 10 }}>Voltar ao início</Link>
             </div>
           ) : children}

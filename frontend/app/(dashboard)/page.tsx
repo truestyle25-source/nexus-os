@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Bell, ChevronDown, Database, Download, RefreshCw } from 'lucide-react';
 
 import api, { getToken } from '@/lib/api';
+import { carregarPermissoes, pode } from '@/lib/permissoes';
 import { lerPrefs } from '@/lib/prefs';
 import { formatBRL, formatDate, formatDayLabel, formatNumber, formatPct } from '@/lib/format';
 import {
@@ -214,6 +215,8 @@ export default function Dashboard() {
   const alertasAbertos = alertasSafe.filter((a) => !a.status || a.status === 'ABERTO');
 
   const [falhas, setFalhas] = useState<Falhas>({});
+  // Fase 5 (C-10): painéis que o cargo não vê não são pedidos ao servidor (antes viravam 403 e "Painéis sem carregar").
+  const [semPermissao, setSemPermissao] = useState<Record<string, true>>({});
   const [loading, setLoading] = useState(true);
   const [abaFinanceiro, setAbaFinanceiro] = useState<AbaFinanceiro>('saldo');
   const [kpisRecolhidos, setKpisRecolhidos] = useState(false);
@@ -236,6 +239,8 @@ export default function Dashboard() {
   const carregar = useCallback(async () => {
     setLoading(true);
     setFalhas({});
+    const permissoes = await carregarPermissoes();
+    const negados: Record<string, true> = {};
 
     const params = {
       periodoInicio: comFuso(periodo.inicio, '00:00'),
@@ -246,7 +251,11 @@ export default function Dashboard() {
       periodoFim: comFuso(janelaAnterior.fim, '23:59'),
     };
 
-    const busca = async <T,>(chave: string, requisicao: () => Promise<{ data: T }>) => {
+    const busca = async <T,>(chave: string, requisicao: () => Promise<{ data: T }>, exige?: string) => {
+      if (exige && !pode(permissoes, exige)) {
+        negados[chave] = true;
+        return null;
+      }
       try {
         const { data } = await requisicao();
         return data;
@@ -266,15 +275,16 @@ export default function Dashboard() {
         busca('serieAnterior', () =>
           api.get<DashboardSerie>('/dashboard/serie', { params: paramsAnterior }),
         ),
-        busca('fluxo', () => api.get<FluxoCaixa>('/fluxo-caixa', { params })),
-        busca('dre', () => api.get<{ detalhes: DreDetalhes }>('/dre', { params })),
-        busca('roi', () => api.get<RoiResposta>('/roi', { params })),
+        busca('fluxo', () => api.get<FluxoCaixa>('/fluxo-caixa', { params }), 'financeiro:visualizar'),
+        busca('dre', () => api.get<{ detalhes: DreDetalhes }>('/dre', { params }), 'financeiro:visualizar'),
+        busca('roi', () => api.get<RoiResposta>('/roi', { params }), 'financeiro:visualizar'),
         busca('metas', () => api.get<{ metas: Meta[] }>('/metas')),
         busca('estoque', () => api.get<EstoqueResposta>('/estoque', { params: { resumo: '1' } })),
-        busca('rh', () => api.get<RhResposta>('/rh/indicadores')),
+        busca('rh', () => api.get<RhResposta>('/rh/indicadores'), 'rh:visualizar'),
         busca('alertas', () => api.get<Alerta[]>('/alertas')),
       ]);
 
+    setSemPermissao(negados);
     setStats(rStats);
     setSerie(rSerie);
     setSerieAnterior(rSerieAnterior);
@@ -348,6 +358,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
   const ind = estoque?.indicadores;
 
   const statusDe = (chave: string) => {
+    if (semPermissao[chave]) return 'Sem permissão';
     const f = falhas[chave];
     if (!f) return null;
     return /permiss/i.test(f) ? 'Sem permissão' : 'Indisponível';
@@ -367,7 +378,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
 
   const reais = (chave: string, v: number | null | undefined) => numero(chave, v, formatBRL);
   const contagem = (chave: string, v: number | null | undefined) => numero(chave, v, formatNumber);
-  const subDe = (chave: string, padrao: string) => falhas[chave] ?? padrao;
+  const subDe = (chave: string, padrao: string) => (semPermissao[chave] ? 'Permissão negada' : falhas[chave] ?? padrao);
 
   const kpis: Array<{
     titulo: string;
@@ -1020,7 +1031,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
                   ['Fonte', 'Situação', 'Descrição'],
                   FONTES_DE_DADOS.map((f) => [
                     f.endpoint,
-                    falhas[f.chave] ? `ERRO: ${falhas[f.chave]}` : 'OK',
+                    semPermissao[f.chave] ? 'SEM PERMISSÃO' : falhas[f.chave] ? `ERRO: ${falhas[f.chave]}` : 'OK',
                     f.descricao,
                   ]),
                 )
@@ -1045,7 +1056,9 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
                 <p className="text-[11px] text-white/35 mt-1 leading-relaxed">{f.descricao}</p>
               </div>
               <div className="shrink-0">
-                {falhas[f.chave] ? (
+                {semPermissao[f.chave] ? (
+                  <Badge tone="neutral">Sem permissão</Badge>
+                ) : falhas[f.chave] ? (
                   <Badge tone="amber">{traduzir('dash_indisponivel', 'Indisponível')}</Badge>
                 ) : loading ? (
                   <Badge tone="neutral">{traduzir('dash_consultando', 'Consultando…')}</Badge>

@@ -12,6 +12,7 @@ import Condicionais from '@/components/fases/moda/Condicionais';
 import GradeCanais from '@/components/fases/moda/GradeCanais';
 import Vendedores from '@/components/fases/moda/Vendedores';
 import Reposicao from '@/components/fases/moda/Reposicao';
+import { carregarPermissoes, pode, usePermissoes } from '@/lib/permissoes';
 
 /**
  * Moda (etapa E, lojas de roupa e calçado): grade de tamanho e cor, troca com
@@ -36,19 +37,27 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const msgErro = (e: any, padrao: string) => e?.response?.data?.error ?? e?.message ?? padrao;
 const lista = (t: string) => t.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
 
+/** Permissão que cada aba exige no servidor (as demais seguem o acesso da tela). */
+const EXIGE_ABA = { comissao: 'vendas:visualizar', vendedores: 'vendas:visualizar', crediario: 'financeiro:visualizar' } as const;
+
 export default function ModaPage() {
   const [aba, setAba] = useState<Aba>('grade');
+  // Fase 5 (C-10): aba que o cargo não pode usar não aparece (o servidor recusaria).
+  const permissoes = usePermissoes();
+  const abaPermitida = (a: Aba) => !(a in EXIGE_ABA) || pode(permissoes, EXIGE_ABA[a as keyof typeof EXIGE_ABA]);
+  const abas = ABAS.filter((a) => abaPermitida(a.key));
+
   return (
     <main className="p-6 md:p-8 space-y-5 max-w-[1400px] mx-auto">
       <ModuleHeader kicker="Loja de roupas" title="Moda" subtitle="Grade de tamanho e cor, trocas, crediário, condicionais, marketplaces e vendedores." />
-      <TabsPill fixa items={ABAS} value={aba} onChange={setAba} />
+      <TabsPill fixa items={abas} value={aba} onChange={setAba} />
       {aba === 'grade' && <Grade />}
       {aba === 'trocas' && <Trocas />}
-      {aba === 'comissao' && <Comissao />}
-      {aba === 'crediario' && <Crediario />}
+      {aba === 'comissao' && abaPermitida('comissao') && <Comissao />}
+      {aba === 'crediario' && abaPermitida('crediario') && <Crediario />}
       {aba === 'condicionais' && <Condicionais />}
       {aba === 'canais' && <GradeCanais />}
-      {aba === 'vendedores' && <Vendedores />}
+      {aba === 'vendedores' && abaPermitida('vendedores') && <Vendedores />}
       {aba === 'reposicao' && <Reposicao />}
     </main>
   );
@@ -211,9 +220,13 @@ function Trocas() {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      api.get('/vendas', { params: { status: 'FINALIZADA', take: 15, ...(busca.trim() ? { busca: busca.trim() } : {}) } })
-        .then(({ data }) => setVendas(data.vendas ?? []))
-        .catch((e) => { setVendas([]); setErro(msgErro(e, 'Não foi possível listar as vendas.')); });
+      void carregarPermissoes().then((perms) => {
+        // Fase 5 (C-10): cargo sem acesso a vendas não pede a lista (o vale-troca continua consultável).
+        if (!pode(perms, 'vendas:visualizar')) { setVendas([]); setErro('Seu cargo não consulta vendas. A troca é feita por quem tem acesso a Vendas; o vale-troca pode ser consultado aqui.'); return; }
+        api.get('/vendas', { params: { status: 'FINALIZADA', take: 15, ...(busca.trim() ? { busca: busca.trim() } : {}) } })
+          .then(({ data }) => setVendas(data.vendas ?? []))
+          .catch((e) => { setVendas([]); setErro(msgErro(e, 'Não foi possível listar as vendas.')); });
+      });
     }, 250);
     return () => clearTimeout(t);
   }, [busca]);

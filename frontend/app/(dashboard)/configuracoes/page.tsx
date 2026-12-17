@@ -12,6 +12,7 @@ import { definirIdioma, t as traduzir, tAba } from '@/lib/i18n';
 import PixSettingsTab from '@/components/PixSettingsTab';
 import { Badge, EmptyState, toneForStatus } from '@/components/ui';
 import { formatDate } from '@/lib/format';
+import { carregarPermissoes, pode } from '@/lib/permissoes';
 import { podeVerAbaConfig } from '@/lib/acessoMenu';
 import { PainelFerramentas, PainelFiliais, PainelParametros, PainelPerfis, PainelSessoes } from '@/components/configuracoes/ConfiguracoesERP';
 import ModeloRamo from '@/components/fases/gestao/ModeloRamo';
@@ -983,15 +984,18 @@ export default function ConfiguracoesPage() {
   const carregarTudo = useCallback(async (silencioso = false) => {
     if (!silencioso) setAtualizando(true);
 
+    // Fase 5 (C-10): o que o cargo não vê não é pedido (antes: 4 respostas 403 para o caixa).
+    const perms = await carregarPermissoes();
+    const semPedir = <T,>(valor: T) => Promise.resolve({ data: valor });
     const [rEmp, rUsu, rInt, rChv] = await Promise.allSettled([
-      api.get<Empresa[]>('/empresas'),
-      api.get<UsuarioResumo[]>('/usuarios'),
+      pode(perms, 'empresa:visualizar') ? api.get<Empresa[]>('/empresas') : semPedir<Empresa[]>([]),
+      pode(perms, 'usuarios:visualizar') ? api.get<UsuarioResumo[]>('/usuarios') : semPedir<UsuarioResumo[]>([]),
       // ATENÇÃO: antes era `/integracoes/central`, que responde
       // { pdv, ponto, gemini, apiPublica } — um formato diferente. A tela lia
       // `resumo`/`itens`, que só existem em `/integracoes`, então a lista de
       // integrações aparecia SEMPRE vazia mesmo havendo integrações.
-      api.get<IntegracaoCentral>('/integracoes'),
-      api.get<ChaveApi[]>('/api-publica/chaves'),
+      pode(perms, 'integracoes:visualizar') ? api.get<IntegracaoCentral>('/integracoes') : semPedir<IntegracaoCentral | null>(null),
+      pode(perms, 'api_publica:visualizar') ? api.get<ChaveApi[]>('/api-publica/chaves') : semPedir<ChaveApi[]>([]),
     ]);
 
     const proximosErros: Record<string, string> = {};

@@ -66,6 +66,7 @@ import {
 import ModuleHeader from '@/components/ModuleHeader';
 import { EmptyState, Panel, SectionTitle } from '@/components/ui';
 import api, { getToken } from '@/lib/api';
+import { carregarPermissoes, pode } from '@/lib/permissoes';
 import { formatBRL, formatNumber, formatPct } from '@/lib/format';
 import {
   comFuso,
@@ -1308,10 +1309,12 @@ export default function IndicadoresPage() {
 
       // `Promise.allSettled`: uma permissão negada não pode derrubar a tela
       // inteira — cada indicador simplesmente fica "—" se não tiver fonte.
+      // Fase 5 (C-10): DRE e ROI são do financeiro; sem a permissão nem pede (fica "—").
+      const veFinanceiro = pode(await carregarPermissoes(), 'financeiro:visualizar');
       const [serie, dre, roi] = await Promise.allSettled([
         api.get<DashboardSerie>('/dashboard/serie', { params }),
-        api.get<{ detalhes: DreDetalhes }>('/dre', { params }),
-        api.get<RoiResposta>('/roi', { params }),
+        veFinanceiro ? api.get<{ detalhes: DreDetalhes }>('/dre', { params }) : Promise.resolve({ data: null }),
+        veFinanceiro ? api.get<RoiResposta>('/roi', { params }) : Promise.resolve({ data: null }),
       ]);
 
       const falhas = [serie, dre, roi].filter((r) => r.status === 'rejected').length;

@@ -46,6 +46,11 @@ function rotaBase(caminho: string): string {
   return partes.length ? `/${partes[0]}` : '/';
 }
 
+/** A tela exige alguma permissão? (Dashboard, Configurações e Ajuda não exigem.) */
+export function exigePermissao(caminho: string): boolean {
+  return Boolean(ACESSO_POR_ROTA[rotaBase(caminho)]);
+}
+
 /**
  * `permissoes` null = ainda carregando/indisponível: mostra tudo
  * (o servidor continua barrando o que não pode).

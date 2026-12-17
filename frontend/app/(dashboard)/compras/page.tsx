@@ -8,6 +8,7 @@ import { fmtData, fmtNum, fmtQtd, mensagemDeErro } from '@/lib/produto-ficha';
 import { ROTULO_STATUS, TOM_STATUS, compraApi, type Painel } from '@/lib/compra-ficha';
 import EntradaXml from '@/components/compra/EntradaXml';
 import Cotacoes from '@/components/fases/compras/Cotacoes';
+import api from '@/lib/api';
 
 type Aba = 'pedidos' | 'recebimentos' | 'notas' | 'historico' | 'cotacoes';
 const ABAS: Array<[Aba, string]> = [['pedidos', 'Pedidos'], ['recebimentos', 'Recebimentos'], ['notas', 'Notas Fiscais'], ['historico', 'Histórico'], ['cotacoes', 'Cotação de rede']];
@@ -30,6 +31,17 @@ export default function ComprasPage() {
     try { setPainel(await compraApi.painel()); } catch (e) { setErro(mensagemDeErro(e)); }
   }, []);
   useEffect(() => { void carregarPainel(); }, [carregarPainel]);
+  // C-09 (Fase 5): a cotação de rede é do varejo (mercado). Em outro ramo a aba não aparece
+  // (o servidor recusa com FORA_DO_PLANO). Sem resposta da assinatura, nada é escondido.
+  const [semCotacao, setSemCotacao] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    api.get<{ modulos?: string[] | null }>('/assinatura/acesso')
+      .then(({ data }) => { if (vivo && Array.isArray(data?.modulos)) setSemCotacao(!data.modulos.includes('varejo')); })
+      .catch(() => { /* sem resposta: a aba fica e o servidor decide */ });
+    return () => { vivo = false; };
+  }, []);
+  const abas = semCotacao ? ABAS.filter(([k]) => k !== 'cotacoes') : ABAS;
 
   const carregar = useCallback(async () => {
     if (aba === 'cotacoes') { setCarregando(false); return; }
@@ -95,10 +107,10 @@ export default function ComprasPage() {
       )}
 
       <nav className={cx(s.abas, 'nx-abas-fixas')} role="tablist" aria-label="Seções de compras">
-        {ABAS.map(([k, tx]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={cx(s.aba, aba === k && s.abaAtiva)} onClick={() => { if (k === aba) return; setLinhas([]); setAba(k); }}>{tx}</button>)}
+        {abas.map(([k, tx]) => <button key={k} type="button" role="tab" aria-selected={aba === k} className={cx(s.aba, aba === k && s.abaAtiva)} onClick={() => { if (k === aba) return; setLinhas([]); setAba(k); }}>{tx}</button>)}
       </nav>
 
-      {aba === 'cotacoes' && <Cotacoes fornecedores={fornecedores} filiais={painel?.filiais ?? []} />}
+      {aba === 'cotacoes' && !semCotacao && <Cotacoes fornecedores={fornecedores} filiais={painel?.filiais ?? []} />}
 
       {aba !== 'cotacoes' && <Secao titulo={ABAS.find(([k]) => k === aba)![1]}>
         {aba !== 'historico' && (
