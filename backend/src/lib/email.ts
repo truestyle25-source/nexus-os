@@ -72,6 +72,8 @@ export async function enviarEmail(params: { para: string | string[]; cc?: string
         ...(params.anexos?.length ? { attachments: params.anexos.map((a) => ({ filename: a.nome, content: a.base64 })) } : {}),
         ...(params.responderPara ? { reply_to: params.responderPara } : {}),
       }),
+      // Fase 7: sem tempo limite, uma Resend lenta prendia a requisição (ex.: "Esqueci minha senha").
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (!resposta.ok) {

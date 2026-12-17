@@ -156,10 +156,14 @@ export interface ContaVinculada {
   email: string | null;
 }
 
+/** Fase 7 (17/12/2026): chamadas ao Mercado Livre (OAuth e /users/me) com tempo limite. */
+const TIMEOUT_ML_MS = 15_000;
+
 async function trocarCodigoPorToken({ code, redirectUri, clientId, clientSecret }: { code: string; redirectUri: string; clientId: string; clientSecret: string; }): Promise<{ status: number | null; data: Record<string, unknown> }> {
   const tokenUrl = process.env.MERCADOLIVRE_TOKEN_URL || 'https://api.mercadolibre.com/oauth/token';
   const resp = await fetch(tokenUrl, {
     method: 'POST',
+    signal: AbortSignal.timeout(TIMEOUT_ML_MS),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
@@ -178,6 +182,7 @@ async function validarConta(accessToken: string): Promise<ContaVinculada> {
   const userUrl = process.env.MERCADOLIVRE_USER_URL || 'https://api.mercadolibre.com/users/me';
   const resp = await fetch(userUrl, {
     headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(TIMEOUT_ML_MS),
   });
   if (resp.status === 401) {
     throw new ErroDeNegocio('Acesso negado: token expirado ou conta encerrada no Mercado Livre.', 401);
@@ -345,6 +350,7 @@ async function executarRenovacaoToken(
   try {
     resp = await fetch(tokenUrl, {
       method: 'POST',
+      signal: AbortSignal.timeout(TIMEOUT_ML_MS),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
@@ -415,6 +421,7 @@ export async function testarConectividade(empresaId: string, id: string) {
   try {
     resp = await fetch(userUrl, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(TIMEOUT_ML_MS),
     });
   } catch {
     throw new ErroDeNegocio('Falha de rede ao validar a conta no Mercado Livre. Tente novamente.', 502);
@@ -426,6 +433,7 @@ export async function testarConectividade(empresaId: string, id: string) {
       const novo = await obterCadastro(empresaId, id);
       const repetido = await fetch(userUrl, {
         headers: { Authorization: `Bearer ${decryptSecret(novo.accessToken!) as string}` },
+        signal: AbortSignal.timeout(TIMEOUT_ML_MS),
       });
       resp = repetido;
     } catch {
@@ -470,6 +478,7 @@ export async function revogarCadastro(empresaId: string, id: string) {
     const clientSecret = registro.clientSecret ? (decryptSecret(registro.clientSecret!) as string) : '';
     await fetch(`${process.env.MERCADOLIVRE_TOKEN_URL || 'https://api.mercadolibre.com/oauth/token'}`, {
       method: 'POST',
+      signal: AbortSignal.timeout(TIMEOUT_ML_MS),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'revoke',
