@@ -288,7 +288,7 @@ Abas de Configurações por cargo:
 - Isolamento entre empresas: 0 vazamento (Fase 4).
 
 ## Para o dono decidir (mudança visual, só com seu ok)
-- **Alertas para quem não vê regras** (caixa): sem a coluna "Regras de automação", a lista de alertas ficou na metade
+- **Alertas para quem não vê regras** (caixa) — APROVADO pelo dono 17/12 e FEITO: sem a coluna "Regras de automação", a lista ocupa a largura toda. Antes ficava na metade
   esquerda e a direita ficou vazia (foto `caixa-alertas-depois.png`). Proposta: a lista ocupar a largura toda quando a
   coluna de regras não aparece. Não fiz porque muda o desenho da tela.
 

@@ -1440,7 +1440,8 @@ export default function Alertas() {
         </div>
 
         {/* --------------------------- grid principal --------------------------- */}
-        <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-6 items-start">
+        {/* Fase 5 (ok do dono 17/12): sem a coluna de regras, a lista ocupa a largura toda. */}
+        <div className={`grid grid-cols-1 ${veRegras ? 'xl:grid-cols-[1.15fr_0.85fr]' : ''} gap-6 items-start`}>
           {/* Coluna esquerda: alertas + notificacoes */}
           <div className="space-y-6 min-w-0">
             <section className={CARD} aria-labelledby="titulo-alertas">
