@@ -82,7 +82,14 @@ async function requestFull<T>(
     {
       ...options,
       headers: {
-        'Content-Type': 'application/json',
+        // Só quando há corpo. Um POST/PUT/PATCH sem corpo com
+        // `Content-Type: application/json` é recusado pelo Fastify com 400
+        // ("Body cannot be empty when content-type is set to 'application/json'")
+        // antes de chegar na rota: era o que quebrava "Duplicar" da Compra,
+        // "Enviar agora", "Encerrar promoção", "Aceitar pedido QR" etc.
+        ...(options.body !== undefined && options.body !== null
+          ? { 'Content-Type': 'application/json' }
+          : {}),
         ...(token
           ? { Authorization: `Bearer ${token}` }
           : {}),
