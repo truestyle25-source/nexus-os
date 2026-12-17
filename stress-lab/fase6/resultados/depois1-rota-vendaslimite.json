@@ -1,0 +1,38 @@
+{
+ "rotulo": "depois1-rota-vendaslimite",
+ "quando": "2026-12-17T19:35:45.505Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/vendas?limite=50"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 1253,
+   "porSegundo": 125,
+   "p50": 199,
+   "p95": 256,
+   "p99": 283,
+   "status": {
+    "200": 1253
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 199,
+   "memoriaMbMedia": 364,
+   "memoriaMbPico": 417,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 4,
+   "rotas": {
+    "/vendas?limite=50": {
+     "n": 1253,
+     "p50": 199,
+     "p95": 256,
+     "p99": 283
+    }
+   }
+  }
+ ]
+}

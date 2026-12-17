@@ -1,0 +1,38 @@
+{
+ "rotulo": "antes-rota-vendaslimite",
+ "quando": "2026-12-17T19:24:27.302Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/vendas?limite=50"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 1271,
+   "porSegundo": 127,
+   "p50": 194,
+   "p95": 254,
+   "p99": 279,
+   "status": {
+    "200": 1271
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 199,
+   "memoriaMbMedia": 414,
+   "memoriaMbPico": 479,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 2,
+   "rotas": {
+    "/vendas?limite=50": {
+     "n": 1271,
+     "p50": 194,
+     "p95": 254,
+     "p99": 279
+    }
+   }
+  }
+ ]
+}

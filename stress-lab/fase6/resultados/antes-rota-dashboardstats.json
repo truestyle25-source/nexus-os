@@ -1,0 +1,38 @@
+{
+ "rotulo": "antes-rota-dashboardstats",
+ "quando": "2026-12-17T19:22:52.804Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/dashboard/stats"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 2387,
+   "porSegundo": 239,
+   "p50": 104,
+   "p95": 132,
+   "p99": 155,
+   "status": {
+    "200": 2387
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 181,
+   "memoriaMbMedia": 324,
+   "memoriaMbPico": 330,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 3,
+   "rotas": {
+    "/dashboard/stats": {
+     "n": 2387,
+     "p50": 104,
+     "p95": 132,
+     "p99": 155
+    }
+   }
+  }
+ ]
+}

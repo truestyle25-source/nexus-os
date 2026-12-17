@@ -1,0 +1,38 @@
+{
+ "rotulo": "depois1-rota-clientesstatusATIVO",
+ "quando": "2026-12-17T19:38:54.690Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/clientes?status=ATIVO"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 320,
+   "porSegundo": 32,
+   "p50": 823,
+   "p95": 1036,
+   "p99": 1193,
+   "status": {
+    "200": 320
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 215,
+   "memoriaMbMedia": 516,
+   "memoriaMbPico": 550,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 4,
+   "rotas": {
+    "/clientes?status=ATIVO": {
+     "n": 320,
+     "p50": 823,
+     "p95": 1036,
+     "p99": 1193
+    }
+   }
+  }
+ ]
+}

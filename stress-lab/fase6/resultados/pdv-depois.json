@@ -1,0 +1,18 @@
+{
+ "rotulo": "pdv-depois",
+ "quando": "2026-12-17T19:55:24.711Z",
+ "caixasSimultaneos": 17,
+ "duracaoS": 20,
+ "vendas": 1345,
+ "porSegundo": 67.3,
+ "p50": 240,
+ "p95": 370,
+ "p99": 494,
+ "status": {
+  "201": 1345
+ },
+ "falhasRede": 0,
+ "vendasGravadas": 1345,
+ "chavesDuplicadas": 0,
+ "estoquesNegativos": 0
+}

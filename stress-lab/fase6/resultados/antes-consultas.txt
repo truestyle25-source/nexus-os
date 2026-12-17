@@ -1,0 +1,15 @@
+1560|30683|3935008|SELECT "public"."Cliente"."id", "public"."Cliente"."empresaId", "public"."Cliente"."nome", "public"."Cliente"."documento
+16504|13128|16504|SELECT u."id", u."status"::text AS "status", u."empresaId", u."sessoesValidasDesde", u."cargo", u."doisFatoresAtivoEm", 
+316|9179|1896|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $12)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+317|8360|7291|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $30)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+13939760|8291|13939760|SELECT nullif(current_setting($1, $2), $3)
+3180|7190|3180|SELECT SUM("valor") FROM (SELECT "public"."Financeiro"."valor" FROM "public"."Financeiro" WHERE ("public"."Financeiro"."
+3180|6643|3180|SELECT SUM("valor") FROM (SELECT "public"."Financeiro"."valor" FROM "public"."Financeiro" WHERE ("public"."Financeiro"."
+317|5478|4438|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $20)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+1590|4804|318000|SELECT "public"."Financeiro"."id", "public"."Financeiro"."empresaId", "public"."Financeiro"."filialId", "public"."Financ
+318|4035|2862|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $15)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+315|3869|13545|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $52)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+1565|3370|1565|SELECT SUM("total") FROM (SELECT "public"."Venda"."total" FROM "public"."Venda" WHERE ("public"."Venda"."empresaId" = $1
+5084168|3101|5084168|SELECT coalesce(current_setting($1, $2), $3) = $4
+1590|3051|1590|SELECT COUNT(*) FROM (SELECT "public"."Financeiro"."id" FROM "public"."Financeiro" WHERE "public"."Financeiro"."empresaI
+1566|2785|1566|SELECT COUNT(*) FROM (SELECT "public"."Venda"."id" FROM "public"."Venda" WHERE "public"."Venda"."empresaId" = $1 OFFSET 

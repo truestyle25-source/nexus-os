@@ -1,0 +1,38 @@
+{
+ "rotulo": "antes-rota-clientesstatusATIVO",
+ "quando": "2026-12-17T19:27:37.231Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/clientes?status=ATIVO"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 276,
+   "porSegundo": 28,
+   "p50": 941,
+   "p95": 1205,
+   "p99": 1404,
+   "status": {
+    "200": 276
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 234,
+   "memoriaMbMedia": 481,
+   "memoriaMbPico": 542,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 0,
+   "rotas": {
+    "/clientes?status=ATIVO": {
+     "n": 276,
+     "p50": 941,
+     "p95": 1205,
+     "p99": 1404
+    }
+   }
+  }
+ ]
+}

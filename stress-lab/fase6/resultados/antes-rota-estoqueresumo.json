@@ -1,0 +1,38 @@
+{
+ "rotulo": "antes-rota-estoqueresumo",
+ "quando": "2026-12-17T19:23:40.009Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/estoque?resumo=1"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 4142,
+   "porSegundo": 414,
+   "p50": 59,
+   "p95": 87,
+   "p99": 113,
+   "status": {
+    "200": 4142
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 165,
+   "memoriaMbMedia": 351,
+   "memoriaMbPico": 429,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 2,
+   "rotas": {
+    "/estoque?resumo=1": {
+     "n": 4142,
+     "p50": 59,
+     "p95": 87,
+     "p99": 113
+    }
+   }
+  }
+ ]
+}
