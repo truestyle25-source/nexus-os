@@ -16,6 +16,7 @@
 import { prisma } from '../../lib/prisma.js';
 import { Conflito, ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../../lib/erros.js';
 import { haProvedorPixDeTeste, ID_GRAVADO_PARA, mensagemPixSemProvedor, provedorPixDaEmpresa } from './pix-dinamico.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const arred2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const centavos = (v: unknown) => Math.round(Number(v) * 100);
@@ -126,7 +127,7 @@ export async function devolverPixDaVenda(p: {
       await prisma.pixDevolucao.update({ where: { id: linha.id }, data: { status: r.status, idDevolucao: r.idDevolucao, statusProvedor: r.statusProvedor.slice(0, 40) } });
       partes.push({ id: linha.id, valor: parte, status: r.status, provedor: c.provedor });
     } catch (e: any) {
-      await prisma.pixDevolucao.update({ where: { id: linha.id }, data: { status: 'FALHOU', erro: String(e?.message ?? e).slice(0, 300) } }).catch(() => undefined);
+      await prisma.pixDevolucao.update({ where: { id: linha.id }, data: { status: 'FALHOU', erro: String(e?.message ?? e).slice(0, 300) } }).catch(falhaIgnorada('payments/pix-devolucao'));
       throw e;
     }
     falta = arred2(falta - parte);

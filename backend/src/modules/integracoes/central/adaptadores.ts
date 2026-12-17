@@ -34,6 +34,7 @@ import { testarMelhorEnvio, testarNuvemshop, testarShopify } from './lojas-onlin
 import { testarIfood } from './ifood.js';
 import { distanciaPelaRuaGoogle, ErroMapas, geocodificarGoogle } from '../../clube/mapas-google.js';
 import { DestinoBloqueado, exigirHostPublico, getHttpsFixado, PORTAS_IMAP, PORTAS_SMTP, resolverUrlHttpsPublica } from '../../../lib/destino-seguro.js';
+import { falhaIgnorada } from '../../../lib/logger.js';
 
 const TIMEOUT_MS = 10_000;
 const USER_AGENT = 'NexusOS/1.0';
@@ -302,7 +303,7 @@ const email: Adaptador = {
         await cliente.connect();
         const st = await cliente.status('INBOX', { messages: true });
         caixa = st ? ` Caixa de entrada acessível (${st.messages ?? 0} mensagens).` : ' Caixa de entrada acessível.';
-      } catch (e) { return erroDeEmail(e, 'IMAP'); } finally { await cliente.logout().catch(() => {}); }
+      } catch (e) { return erroDeEmail(e, 'IMAP'); } finally { await cliente.logout().catch(falhaIgnorada('integracoes/central/adaptadores')); }
     }
     return { ok: true, codigo: 'OK', mensagem: `Servidor SMTP autenticado.${caixa}`, conta: { nome: config.emailRemetente } };
   },

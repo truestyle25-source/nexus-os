@@ -12,6 +12,7 @@ import { credenciaisInternas } from '../../integracoes/central/central.service.j
 import { resumoDoItemEnviado } from '../tributos.js';
 import { cstSped, gerarEfdIcmsIpi, type Contador, type DocumentoFiscal, type ItemCadastro, type ItemDoc, type Participante } from './efd-icms-ipi.js';
 import { gerarEfdContribuicoes } from './efd-contribuicoes.js';
+import { falhaIgnorada } from '../../../lib/logger.js';
 
 const so = (v: unknown) => String(v ?? '').replace(/\D/g, '');
 const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -182,7 +183,7 @@ export async function gerarSpedFiscal(empresaId: string, mes: string, filialId: 
   const filiais = await prisma.filial.findMany({ where: { empresaId }, select: { id: true, cnpj: true } });
   const doEstab = filiais.filter((f) => (so(f.cnpj) || so(empresa.cnpj)) === cnpj).map((f) => f.id);
   const col = await colher(empresaId, doEstab, inicio, fimExclusivo, simples);
-  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(() => null))?.config ?? {};
+  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(falhaIgnorada('fiscal/sped/sped.service', null)))?.config ?? {};
   const anterior = await prisma.apuracaoFiscal.findFirst({ where: { empresaId, filialId, tipo: 'EFD_ICMS_IPI', mes: mesAnterior(mes) }, orderBy: { createdAt: 'desc' } });
   const saldoCredorAnterior = Number((anterior?.valores as any)?.saldoCredorTransportar ?? 0);
   const dia = Number(cfg.icmsDiaVencimento);
@@ -213,7 +214,7 @@ export async function gerarSpedContribuicoes(empresaId: string, mes: string, usu
   if (!empresa) throw NaoEncontrado('Empresa não encontrada.');
   const avisos: string[] = [];
   if (!empresa.regimeTributario || empresa.regimeTributario.startsWith('SIMPLES')) avisos.push('Empresa do Simples Nacional: não entrega EFD-Contribuições (o PIS/COFINS vai no DAS).');
-  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(() => null))?.config ?? {};
+  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(falhaIgnorada('fiscal/sped/sped.service', null)))?.config ?? {};
   const regime = cfg.regimePisCofins === 'NAO_CUMULATIVO' ? 'NAO_CUMULATIVO' : 'CUMULATIVO';
   const filiais = await prisma.filial.findMany({ where: { empresaId }, orderBy: { createdAt: 'asc' } });
   const porCnpj = new Map<string, typeof filiais>();

@@ -22,6 +22,7 @@ import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { permissoesDoCargo } from '../../lib/permissoes-catalogo.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { emailsAdminPlataforma, emailsEquipeSuporte, papelNaPlataforma } from '../assinatura/acesso.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 export const CARGO_SUPORTE = 'SUPORTE_NEXUS';
 const NOME_SUPORTE = 'Suporte NEXUS';
@@ -168,7 +169,7 @@ export async function suporteConversaRoutes(app: FastifyInstance) {
         para, assunto: `[NEXUS] Acesso liberado: ${e?.nome ?? 'cliente'}`.slice(0, 180),
         texto: `Empresa: ${e?.nome ?? '-'}\nNível: ${d.nivel === 'VER' ? 'só ver' : 'ver e mexer'}\nVale por ${d.horas} h.\nEntre pelo NEXUS Admin › Acesso às contas.`,
         html: `<p>Empresa: <b>${(e?.nome ?? '-').replace(/</g, '&lt;')}</b></p><p>Nível: ${d.nivel === 'VER' ? 'só ver' : 'ver e mexer'} · vale por ${d.horas} h.</p><p>Entre pelo NEXUS Admin › Acesso às contas.</p>`,
-      })))).catch(() => undefined);
+      })))).catch(falhaIgnorada('suporte/suporte-conversa.routes'));
     }
     return reply.status(201).send({ ...a, situacao: 'ATIVO' });
   });

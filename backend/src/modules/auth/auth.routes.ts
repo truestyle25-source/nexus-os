@@ -21,6 +21,7 @@ import { criarCategoriasDoRamo } from '../assinatura/guia.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 import { foraDoHorario } from '../parametros/acesso-regras.js';
 import { registrarAceite } from '../termos/termos.routes.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 // Tempo de validade de um token de recuperação de senha (Seção 5).
 const VALIDADE_TOKEN_RECUPERACAO_MS = 60 * 60 * 1000; // 1 hora
@@ -197,7 +198,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   async function concluirLogin(req: FastifyRequest, usuario: { id: string; empresaId: string; email: string; nome: string }) {
     // Configurações › Segurança: horário de acesso da equipe e tempo da sessão.
     const dados = await prisma.usuario.findUnique({ where: { id: usuario.id }, select: { cargo: true } });
-    const faixa = await foraDoHorario(usuario.empresaId, dados?.cargo ?? null).catch(() => null);
+    const faixa = await foraDoHorario(usuario.empresaId, dados?.cargo ?? null).catch(falhaIgnorada('auth/auth.routes', null));
     if (faixa) throw new ErroDeNegocio(`Fora do horário de acesso da equipe (${faixa.replace('-', ' às ')}). Fale com o gerente.`, 403);
     const horas = await parametroNumero(usuario.empresaId, 'seguranca.sessaoHoras');
     await prisma.usuario.update({ where: { id: usuario.id }, data: { ultimoLogin: new Date() } });
@@ -210,7 +211,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         navegador: String(req.headers['user-agent'] ?? '').slice(0, 200) || null,
         expiraEm: new Date(Date.now() + horas * 3_600_000),
       },
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('auth/auth.routes'));
     await registrarAuditoria({
       usuarioId: usuario.id,
       empresaId: usuario.empresaId,
@@ -260,7 +261,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         create: { jti, expiraEm: new Date(exp * 1000) },
       });
     }
-    if (jti) await prisma.sessaoLogin.updateMany({ where: { jti, encerradaEm: null }, data: { encerradaEm: new Date() } }).catch(() => undefined);
+    if (jti) await prisma.sessaoLogin.updateMany({ where: { jti, encerradaEm: null }, data: { encerradaEm: new Date() } }).catch(falhaIgnorada('auth/auth.routes'));
     await registrarAuditoria({ usuarioId: id, empresaId, acao: 'LOGOUT', entidade: 'Usuario', entidadeId: id, origem: 'MANUAL', ip: req.ip });
     if (sessaoCookieLigada()) reply.clearCookie(COOKIE_SESSAO, { ...opcoesDoCookie(0), maxAge: undefined })
     return { ok: true };

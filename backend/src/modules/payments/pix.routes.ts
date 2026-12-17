@@ -8,6 +8,7 @@ import { FuncionalidadeNaoConfigurada } from '../../lib/erros.js';
 import { mensagemPixProviderIndisponivel, pixDisponivel } from './pixProvider.js';
 import { consultarPixPdv, gerarPixPdv } from './pix-dinamico.js';
 import { filialDoUsuario, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const TIPOS_CHAVE = ['CPF', 'CNPJ', 'PHONE', 'EMAIL', 'RANDOM'] as const;
 
@@ -118,7 +119,7 @@ export async function pixRoutes(app: FastifyInstance): Promise<void> {
       await registrarAuditoria({
         usuarioId: user.id, empresaId: user.empresaId, acao: 'CRIAR', entidade: 'PixCobranca', entidadeId: r.txid,
         valorNovo: { valor: r.valor, provedor: r.provedor } as never, origem: 'MANUAL', ip: (req as any).ip,
-      }).catch(() => undefined);
+      }).catch(falhaIgnorada('payments/pix.routes'));
       return r;
     },
   );

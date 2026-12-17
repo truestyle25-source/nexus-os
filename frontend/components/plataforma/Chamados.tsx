@@ -6,6 +6,7 @@ import { Panel, SectionTitle, EmptyState, Badge } from '@/components/ui';
 import { formatDate } from '@/lib/format';
 import ConversaChamado from '@/components/suporte/ConversaChamado';
 import { entrarComoSuporte } from '@/lib/suporte-sessao';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 // Etapa F · S7 — chamados de suporte de todas as empresas.
 // 16/12/2026: virou conversa (texto, foto, áudio) com a lista ao lado, e dá para entrar
@@ -36,7 +37,7 @@ export default function Chamados({ abertos }: { abertos: number }) {
   useEffect(() => {
     setAcessos([]);
     if (!aberto) return;
-    api.get<{ acessos: AcessoResumo[] }>(`/plataforma/chamados/${aberto}/mensagens`).then(({ data }) => setAcessos(data.acessos ?? [])).catch(() => undefined);
+    api.get<{ acessos: AcessoResumo[] }>(`/plataforma/chamados/${aberto}/mensagens`).then(({ data }) => setAcessos(data.acessos ?? [])).catch(falhaIgnorada('plataforma/Chamados'));
   }, [aberto]);
 
   const atual = lista?.find((c) => c.id === aberto) ?? null;

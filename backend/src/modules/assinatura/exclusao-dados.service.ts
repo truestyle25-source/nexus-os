@@ -29,6 +29,7 @@ import { enviarEmail } from '../../lib/email.js';
 import { logDe } from '../../lib/logger.js';
 import { CARENCIA_DIAS } from './planos.js';
 import { cancelarAssinatura } from './cobranca-plataforma.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const log = logDe('exclusao-dados');
 const DIA = 86_400_000;
@@ -127,7 +128,7 @@ export async function anonimizarEmpresa(empresaId: string, agora: Date = new Dat
       },
     });
   }
-  await prisma.tokenRecuperacaoSenha.deleteMany({ where: { usuario: { empresaId } } }).catch(() => undefined);
+  await prisma.tokenRecuperacaoSenha.deleteMany({ where: { usuario: { empresaId } } }).catch(falhaIgnorada('assinatura/exclusao-dados.service'));
   return { clientes: clientes.count, usuarios: usuarios.length };
 }
 
@@ -202,7 +203,7 @@ export async function processarExclusoes(agora: Date = new Date(), opcoes: { exe
       }
     } catch (e) {
       // Falhou no meio: solta a etapa para tentar de novo na próxima volta.
-      await prisma.exclusaoDados.delete({ where: { id: reservada.id } }).catch(() => undefined);
+      await prisma.exclusaoDados.delete({ where: { id: reservada.id } }).catch(falhaIgnorada('assinatura/exclusao-dados.service'));
       log.error({ empresaId: a.empresaId, etapa, err: e instanceof Error ? e.message : 'erro' }, 'falha na exclusão de dados');
     }
   }

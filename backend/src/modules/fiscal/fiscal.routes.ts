@@ -12,6 +12,7 @@ import { apuracaoDoMes, gerarSpedContribuicoes, gerarSpedFiscal } from './sped/s
 import { cadastrarNaFocus, situacaoCertificado } from './focus-revenda.service.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { emitirCartaCorrecao, inutilizarNumeracao, lacunasNumeracao, listarPendencias, pacoteDoMes, reprocessarPendencias } from './fiscal-atencao.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
   app.get(
@@ -117,13 +118,13 @@ export async function fiscalRoutes(app: FastifyInstance): Promise<void> {
     if (!venda) throw NaoEncontrado('Venda não encontrada.');
     exigirFilialPermitida(await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS), venda.filialId);
     const [provedor, doc] = await Promise.all([
-      provedorFiscalDaEmpresa(user.empresaId).catch(() => null),
+      provedorFiscalDaEmpresa(user.empresaId).catch(falhaIgnorada('fiscal/fiscal.routes', null)),
       prisma.fiscalDocumento.findFirst({ where: { empresaId: user.empresaId, vendaId, modelo: 'NFCE' }, select: { status: true, ambiente: true, numero: true, serie: true, chave: true, protocolo: true, qrcodeUrl: true, urlConsulta: true, autorizadaEm: true } }),
     ]);
     const automatica = !!provedor?.emitirAutomatico;
     if (!doc || doc.status !== 'AUTORIZADO' || !doc.chave) return { automatica, status: doc?.status ?? null };
     const qrcode = doc.qrcodeUrl && /^https:\/\//.test(doc.qrcodeUrl)
-      ? await QRCode.toDataURL(doc.qrcodeUrl, { errorCorrectionLevel: 'M', margin: 1, width: 240 }).catch(() => null)
+      ? await QRCode.toDataURL(doc.qrcodeUrl, { errorCorrectionLevel: 'M', margin: 1, width: 240 }).catch(falhaIgnorada('fiscal/fiscal.routes', null))
       : null;
     return {
       automatica, status: doc.status, ambiente: doc.ambiente, numero: doc.numero, serie: doc.serie, chave: doc.chave,

@@ -6,6 +6,7 @@ import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { logDe } from '../../lib/logger.js';
 const log = logDe('mercadolivre');
 import { Prisma } from '@prisma/client';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 /** Valores aceitos na coluna `status` do `IntegracaoExterno`. */
 export type StatusIntegracaoExterno = | 'NAO_CONFIGURADO' | 'CONECTANDO' | 'CONECTADO' | 'EXPIRADO' | 'ERRO' | 'REAUTENTICAR' | 'REVOGADO';
@@ -476,7 +477,7 @@ export async function revogarCadastro(empresaId: string, id: string) {
         client_id: clientId,
         client_secret: clientSecret,
       }),
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('integracoes/mercadolivre.service'));
   }
   await prisma.integracaoExterno.delete({ where: { id } });
   await registrarAuditoria({

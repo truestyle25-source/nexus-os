@@ -53,6 +53,7 @@ import type { TipoAviso } from './verbas.js';
 import { apurarFgtsDaFolha, apurarFgtsRescisao, enquadrarFgts, estimarDepositosFgts, fgtsSobreValor } from '../../lib/fgts.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 import { ehDataOuInstanteValido, zDataOuInstante, zDia } from '../../lib/data-calendario.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 /**
  * Gerador de PDF mínimo, sem dependência externa.
@@ -1216,10 +1217,10 @@ export async function rhRoutes(app: FastifyInstance) {
       if (resp.ok) {
         status = 'CONECTADO'; detalhe = null;
         const b: any = resp.json();
-        if (b?.session) await chamarEquipamento(integracao.url, `/logout.fcgi?session=${encodeURIComponent(b.session)}`).catch(() => undefined);
+        if (b?.session) await chamarEquipamento(integracao.url, `/logout.fcgi?session=${encodeURIComponent(b.session)}`).catch(falhaIgnorada('rh/rh.routes'));
       } else { status = 'ERRO'; detalhe = `Equipamento respondeu HTTP ${resp.status}`; }
     } catch (e: any) { status = 'ERRO'; detalhe = e?.message || 'Equipamento inacessível'; }
-    if (status !== integracao.status) await prisma.integracaoPonto.update({ where: { id: integracao.id }, data: { status } }).catch(() => undefined);
+    if (status !== integracao.status) await prisma.integracaoPonto.update({ where: { id: integracao.id }, data: { status } }).catch(falhaIgnorada('rh/rh.routes'));
     return {
       configurado: true,
       id: integracao.id,

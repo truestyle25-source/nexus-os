@@ -431,7 +431,7 @@ export async function logout() {
     await request('/auth/logout', {
       method: 'POST',
     });
-  } catch {}
+  } catch { /* sem conexão ou sessão já encerrada: o token local é limpo abaixo de qualquer jeito */ }
 
   clearToken();
 }

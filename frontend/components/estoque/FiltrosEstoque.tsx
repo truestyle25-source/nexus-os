@@ -11,6 +11,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronDown, Printer } from 'lucide-react';
 import api from '@/lib/api';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 export type Opcao = { id: string; nome: string };
 export type FiltroValor = { de: string; ate: string; grupoId: string; tipoProdutoId: string };
@@ -48,7 +49,7 @@ export function useOpcoesFiltro(): { grupos: Opcao[]; tipos: Opcao[] } {
     let vivo = true;
     api.get<{ grupos: Opcao[]; tipos: Opcao[] }>('/estoque/filtros')
       .then((r) => { if (vivo) setOpcoes({ grupos: r.data?.grupos ?? [], tipos: r.data?.tipos ?? [] }); })
-      .catch(() => {});
+      .catch(falhaIgnorada('estoque/FiltrosEstoque'));
     return () => { vivo = false; };
   }, []);
   return opcoes;

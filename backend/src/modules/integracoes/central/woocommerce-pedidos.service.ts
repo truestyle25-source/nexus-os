@@ -28,6 +28,7 @@ import { aplicarMovimento } from '../../estoque/estoque.service.js';
 import { resolverUrlHttpsPublica } from '../../../lib/destino-seguro.js';
 import { getLojaWoo } from './adaptadores.js';
 import { credenciaisInternas, registrarEvento } from './central.service.js';
+import { falhaIgnorada } from '../../../lib/logger.js';
 
 export interface PedidoWoo {
   id: number | string;
@@ -129,7 +130,7 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
   };
   let aquisicao = await adquirir();
   if (aquisicao?.duplicada && aquisicao.status === 'REJEITADA') {
-    await prisma.idempotencyKey.delete({ where: { id: aquisicao.id } }).catch(() => undefined);
+    await prisma.idempotencyKey.delete({ where: { id: aquisicao.id } }).catch(falhaIgnorada('integracoes/central/woocommerce-pedidos.service'));
     aquisicao = await adquirir();
   }
   if (!aquisicao) return { pedido: idPedido, vendaId: null, acao: 'duplicada', detalhe: 'Pedido sendo importado por outra execução.' };
@@ -163,7 +164,7 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
     return { pedido: idPedido, vendaId, acao: 'importada' };
   } catch (err) {
     const msg = err instanceof Error ? err.message.slice(0, 300) : 'Falha ao gravar a venda.';
-    await concluirIdempotencia(aquisicao.id, { status: 'REJEITADA', responseStatus: 400, responseBody: { erro: msg } }).catch(() => undefined);
+    await concluirIdempotencia(aquisicao.id, { status: 'REJEITADA', responseStatus: 400, responseBody: { erro: msg } }).catch(falhaIgnorada('integracoes/central/woocommerce-pedidos.service'));
     return { pedido: idPedido, vendaId: null, acao: 'erro', detalhe: msg };
   }
 }

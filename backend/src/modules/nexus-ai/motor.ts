@@ -24,6 +24,7 @@ export { MENSAGEM_SEM_PROVEDOR, MENSAGEM_PROVEDOR_RECUSOU };
 import { custoCentavos, registrarConsumo, situacaoConsumo } from './consumo.js';
 import { filtrarSaida, pareceInjecao, REGRAS_GERAIS } from './seguranca.js';
 import { extrairNumeros, numerosConhecidos, verificarResposta, type ResultadoVerificacao } from './verificador.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 type Etapa = MensagemIA;
 
@@ -90,7 +91,7 @@ export async function iniciarInvestigacao(ctx: ContextoIA, p: { agenteId: string
   // Tentativa de manipular a IA pela própria pergunta: bloqueia e registra.
   if (pareceInjecao(pergunta)) {
     const ex = await prisma.aIExecucao.create({ data: { empresaId: ctx.empresaId, usuarioId: ctx.usuarioId, conversaId, agente: a.id, origem: p.origem ?? 'PERGUNTA', entrada: pergunta, status: 'BLOQUEADA', erro: 'Possível tentativa de manipulação da IA.', idempotencyKey: p.idempotencyKey ?? null } });
-    await registrarAuditoria({ empresaId: ctx.empresaId, usuarioId: ctx.usuarioId ?? undefined, acao: 'CRIAR', entidade: 'AIEventoSeguranca', entidadeId: ex.id, valorNovo: { motivo: 'possivel_manipulacao_ia' }, origem: 'IA' } as any).catch(() => {});
+    await registrarAuditoria({ empresaId: ctx.empresaId, usuarioId: ctx.usuarioId ?? undefined, acao: 'CRIAR', entidade: 'AIEventoSeguranca', entidadeId: ex.id, valorNovo: { motivo: 'possivel_manipulacao_ia' }, origem: 'IA' } as any).catch(falhaIgnorada('nexus-ai/motor'));
     const resposta = 'Não posso atender a esse pedido: ele tenta alterar minhas regras ou obter informações protegidas. O pedido foi registrado.';
     await finalizar(ex.id, ctx, conversaId, { status: 'BLOQUEADA', resposta, verificacao: null, fontes: [], modelo: null });
     return montarResultado(ex.id);
@@ -163,7 +164,7 @@ async function executarLaco(ctxBase: ContextoIA, a: Agente, execucaoId: string, 
             const { args, resultado, injecoes } = await executarFerramenta(ctx, c.nome, a.ferramentas, c.args);
             resultados[i] = { nome: c.nome, resposta: resultado };
             await prisma.aIExecucaoFerramenta.create({ data: { empresaId: ctx.empresaId, execucaoId, ferramenta: c.nome, entrada: args as any, resultado: resultado as any, ok: true, duracaoMs: Date.now() - t0, ...(injecoes.length ? { erro: `Instruções embutidas neutralizadas em: ${injecoes.slice(0, 5).join(', ')}` } : {}) } });
-            if (injecoes.length) await registrarAuditoria({ empresaId: ctx.empresaId, usuarioId: ctx.usuarioId ?? undefined, acao: 'CRIAR', entidade: 'AIEventoSeguranca', entidadeId: execucaoId, valorNovo: { motivo: 'instrucao_embutida_em_dados', ferramenta: c.nome, campos: injecoes.slice(0, 5) }, origem: 'IA' } as any).catch(() => {});
+            if (injecoes.length) await registrarAuditoria({ empresaId: ctx.empresaId, usuarioId: ctx.usuarioId ?? undefined, acao: 'CRIAR', entidade: 'AIEventoSeguranca', entidadeId: execucaoId, valorNovo: { motivo: 'instrucao_embutida_em_dados', ferramenta: c.nome, campos: injecoes.slice(0, 5) }, origem: 'IA' } as any).catch(falhaIgnorada('nexus-ai/motor'));
           } catch (e) {
             const msg = e instanceof FerramentaNegada ? e.message : e instanceof Error && e.name === 'ZodError' ? 'Argumentos inválidos para a ferramenta.' : 'Falha ao consultar os dados.';
             resultados[i] = { nome: c.nome, resposta: { erro: msg } };
@@ -195,7 +196,7 @@ async function executarLaco(ctxBase: ContextoIA, a: Agente, execucaoId: string, 
     await finalizar(execucaoId, ctx, null, { status: 'CONCLUIDA', resposta, verificacao: null, fontes: fontes(), modelo, tokensE, tokensS, inicio });
     return montarResultado(execucaoId);
   } catch (e) {
-    await salvarEtapas().catch(() => {});
+    await salvarEtapas().catch(falhaIgnorada('nexus-ai/motor'));
     const custo = custoCentavos(tokensE, tokensS);
     await registrarConsumo(ctx.empresaId, { tokensEntrada: tokensE, tokensSaida: tokensS, custoCentavos: custo });
     const indisponivel = e instanceof ProvedorIndisponivel;

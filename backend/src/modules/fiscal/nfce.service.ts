@@ -24,6 +24,7 @@ import { credenciaisInternas } from '../integracoes/central/central.service.js';
 import { basicAuth, FOCUS_BASE } from '../integracoes/central/adaptadores.js';
 import { ehHomologacao } from '../../lib/ambiente.js';
 import { impostosDoItem, totaisIbsCbs } from './tributos.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const log = logDe('fiscal-nfce');
 
@@ -171,7 +172,7 @@ function provedorFocus(token: string, ambiente: 'HOMOLOGACAO' | 'PRODUCAO', emit
 
 export async function provedorFiscalDaEmpresa(empresaId: string): Promise<ProvedorFiscal | null> {
   if (provedorDeTeste) return provedorDeTeste(empresaId);
-  const cred = await credenciaisInternas(empresaId, 'focusnfe').catch(() => null);
+  const cred = await credenciaisInternas(empresaId, 'focusnfe').catch(falhaIgnorada('fiscal/nfce.service', null));
   if (!cred || cred.status !== 'CONECTADO' || !cred.segredos.token) return null;
   // Homologação do NEXUS nunca emite nota com validade fiscal (lib/ambiente.ts).
   const ambiente = cred.config.ambiente === 'PRODUCAO' && !ehHomologacao() ? 'PRODUCAO' : 'HOMOLOGACAO';
@@ -194,7 +195,7 @@ const SKU_TAXA_SERVICO = 'NXC-TAXA-SERVICO';
  */
 export const PADRAO_FISCAL_TAXAS = { modalidadeFrete: '3', gorjetaCstIcms: '40', gorjetaCsosn: '400', gorjetaCstPisCofins: '49', gorjetaNcm: '00' } as const;
 async function configFiscalTaxas(empresaId: string) {
-  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(() => null))?.config ?? {};
+  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(falhaIgnorada('fiscal/nfce.service', null)))?.config ?? {};
   const cod = (v: unknown, padrao: string, re: RegExp) => (typeof v === 'string' && re.test(v.trim()) ? v.trim() : padrao);
   return {
     modalidadeFrete: Number(cod(cfg.modalidadeFreteEntrega, PADRAO_FISCAL_TAXAS.modalidadeFrete, /^[0-4]$/)),
@@ -205,7 +206,7 @@ async function configFiscalTaxas(empresaId: string) {
 }
 /** Reforma tributária (IBS/CBS) ligada na Central › Focus NFe › avançadas (padrão: desligada). */
 export async function configIbsCbs(empresaId: string) {
-  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(() => null))?.config ?? {};
+  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(falhaIgnorada('fiscal/nfce.service', null)))?.config ?? {};
   const t = (v: unknown, re: RegExp) => (typeof v === 'string' && re.test(v.trim()) ? v.trim() : null);
   return { ligado: cfg.reformaIbsCbs === 'SIM', cstPadrao: t(cfg.ibsCbsCstPadrao, /^\d{3}$/), classTribPadrao: t(cfg.ibsCbsClassTribPadrao, /^\d{6}$/) };
 }
@@ -439,7 +440,7 @@ export async function montarNfe(empresaId: string, vendaId: string): Promise<{ n
 }
 
 async function registrar(empresaId: string, documentoId: string, tipo: string, resultado: string, mensagem: string | null | undefined, usuarioId: string | null) {
-  await prisma.fiscalEvento.create({ data: { empresaId, documentoId, tipo, resultado: resultado.slice(0, 40), mensagem: mensagem ? String(mensagem).slice(0, 1000) : null, usuarioId } }).catch(() => undefined);
+  await prisma.fiscalEvento.create({ data: { empresaId, documentoId, tipo, resultado: resultado.slice(0, 40), mensagem: mensagem ? String(mensagem).slice(0, 1000) : null, usuarioId } }).catch(falhaIgnorada('fiscal/nfce.service'));
 }
 
 function dadosAutorizados(r: RespostaFiscal) {

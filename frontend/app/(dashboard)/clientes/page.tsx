@@ -21,6 +21,7 @@ import PainelClube from '@/components/clube-admin/PainelClube';
 // Respeita Moeda / Idioma / Formato de hora da aba Configuracoes.
 import { formatBRL } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 type StatusCliente = 'ATIVO' | 'INATIVO' | 'ARQUIVADO';
 type TabCliente = 'TODOS' | StatusCliente;
@@ -189,7 +190,7 @@ export default function ClientesPage() {
   const [visao, setVisao] = useState<'cadastro' | 'clube'>('cadastro');
   const [permissoes, setPermissoes] = useState<Set<string>>(new Set());
   useEffect(() => {
-    api.get<{ permissions?: string[] }>('/auth/me').then((r) => setPermissoes(new Set(r.data.permissions ?? []))).catch(() => undefined);
+    api.get<{ permissions?: string[] }>('/auth/me').then((r) => setPermissoes(new Set(r.data.permissions ?? []))).catch(falhaIgnorada('clientes/page'));
   }, []);
   const [ordem, setOrdem] = useState<Ordenacao>('valor');
   const [form, setForm] = useState<ClienteForm>(FORM_VAZIO);

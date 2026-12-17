@@ -13,6 +13,7 @@ import { enviarEmail } from '../../lib/email.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { emailsAdminPlataforma, papelNaPlataforma } from '../assinatura/acesso.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 export const CATEGORIAS_CHAMADO = ['DUVIDA', 'PROBLEMA', 'FISCAL', 'COBRANCA', 'SUGESTAO'] as const;
 const HORA = 3_600_000;
@@ -42,7 +43,7 @@ export async function suporteRoutes(app: FastifyInstance) {
         para, assunto: `[NEXUS] Novo chamado (${d.categoria}): ${d.assunto}`.slice(0, 180),
         texto: `Empresa: ${e?.nome ?? '-'}\nAssunto: ${d.assunto}\nResponda no painel Plataforma › Chamados.`,
         html: `<p>Empresa: <b>${(e?.nome ?? '-').replace(/</g, '&lt;')}</b></p><p>Assunto: ${d.assunto.replace(/</g, '&lt;')}</p><p>Responda no painel Plataforma › Chamados.</p>`,
-      })))).catch(() => undefined);
+      })))).catch(falhaIgnorada('suporte/suporte.routes'));
     }
     return reply.status(201).send(c);
   });

@@ -13,6 +13,7 @@ import { enviarEmail as enviarPelaPlataforma } from '../../lib/email.js';
 import { logDe } from '../../lib/logger.js';
 import { credenciaisInternas } from '../integracoes/central/central.service.js';
 import { enviarEmail as enviarPelaEmpresa } from '../integracoes/central/email.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const log = logDe('alertas-email');
 /** Alertas mais antigos que isto não entram no resumo (já perderam o sentido). */
@@ -36,7 +37,7 @@ export function montarResumo(nome: string, empresa: string, alertas: Array<{ tit
 }
 
 async function enviar(empresaId: string, usuarioId: string, para: string, m: { assunto: string; html: string; texto: string }): Promise<{ ok: boolean; erro?: string; naoConfigurado?: boolean }> {
-  const central = await credenciaisInternas(empresaId, 'email-conta').catch(() => null);
+  const central = await credenciaisInternas(empresaId, 'email-conta').catch(falhaIgnorada('ia/alertas-email', null));
   if (central?.status === 'CONECTADO') {
     try {
       const r = await enviarPelaEmpresa(empresaId, usuarioId, { para: [para], assunto: m.assunto, html: m.html, texto: m.texto, origem: 'ALERTAS' });

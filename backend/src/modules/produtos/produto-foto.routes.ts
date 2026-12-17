@@ -25,6 +25,7 @@ import { VALIDADE_LINK_FICHA_S, chavesDaFoto, formatoPeloConteudo, linksDasFotos
 import {
   ENTIDADE_USO_IA, LIMITE_MENSAL_FOTOS_IA, PASTA_FOTO_IA, gerarImagemProduto, iaDeImagemConfigurada, modeloDeImagem, montarPromptFoto, umaPorVez, usoDoMes,
 } from './produto-foto-ia.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 /** Folga acima dos 5 MB (base64 ≈ +33%) para que 6–8 MB recebam a mensagem clara de tamanho, e não o 413 genérico. */
 const LIMITE_CORPO = 12 * 1024 * 1024;
@@ -64,7 +65,7 @@ export async function produtoFotoRoutes(app: FastifyInstance): Promise<void> {
         enviadas.push(chaves[nome]);
       }
     } catch (e) {
-      for (const c of enviadas) await removerObjeto(c).catch(() => undefined);
+      for (const c of enviadas) await removerObjeto(c).catch(falhaIgnorada('produtos/produto-foto.routes'));
       req.log.error({ err: e }, 'foto do produto: falha no envio ao armazenamento');
       throw new ErroDeNegocio('Não foi possível guardar a foto agora. Tente de novo.', 502);
     }

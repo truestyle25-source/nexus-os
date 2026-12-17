@@ -16,6 +16,7 @@ import { ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../../lib/erros.js'
 import { credenciaisInternas } from '../integracoes/central/central.service.js';
 import { distanciaPelaRuaGoogle, ErroMapas, geocodificarGoogle, type Ponto, type PontoEncontrado } from './mapas-google.js';
 import { normalizarBairro, taxaDoBairro } from './loja-clube.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 export type ModoTaxa = 'BAIRRO' | 'DISTANCIA';
 
@@ -37,7 +38,7 @@ export const MSG_SEM_MAPAS = 'Para cobrar por distância, conecte o Google Maps 
 
 export async function provedorMapas(empresaId: string): Promise<ProvedorMapas | null> {
   if (provedorDeTeste) return provedorDeTeste(empresaId);
-  const cred = await credenciaisInternas(empresaId, 'google-maps').catch(() => null);
+  const cred = await credenciaisInternas(empresaId, 'google-maps').catch(falhaIgnorada('clube/taxa-entrega', null));
   const chave = cred?.segredos.apiKey;
   if (!cred || !chave || cred.status === 'DESCONECTADO') return null;
   return {

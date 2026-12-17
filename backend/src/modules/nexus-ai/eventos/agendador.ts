@@ -17,6 +17,7 @@ import { contexto, recuperarInterrompidas } from '../motor.js';
 import { registrarEventos, varrer, type EventoDetectado } from './regras.js';
 import { processarFila } from './worker.js';
 import { vigiar } from './vigia.js';
+import { falhaIgnorada } from '../../../lib/logger.js';
 
 const log = logDe('nexus-ai-monitor');
 let timer: NodeJS.Timeout | null = null;
@@ -98,7 +99,7 @@ async function cicloVigia(agora = new Date()) {
     if (r.novos) log.info({ ...r, evento: 'vigia_ciclo' }, 'vigia de hora em hora');
     await concluirExecucao('nexus-ai-vigia', { sucesso: true });
   } catch (err) {
-    await concluirExecucao('nexus-ai-vigia', { sucesso: false, erro: err instanceof Error ? err.message : String(err) }).catch(() => undefined);
+    await concluirExecucao('nexus-ai-vigia', { sucesso: false, erro: err instanceof Error ? err.message : String(err) }).catch(falhaIgnorada('nexus-ai/eventos/agendador'));
     throw err;
   }
 }

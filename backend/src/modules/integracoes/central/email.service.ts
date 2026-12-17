@@ -11,6 +11,7 @@ import { ErroDeNegocio } from '../../../lib/erros.js';
 import { credenciaisInternas, registrarEvento } from './central.service.js';
 import { envioPeloNexus, opcoesImap, opcoesSmtp, validarDestinosEmail } from './adaptadores.js';
 import { enviarEmail as enviarPeloResend } from '../../../lib/email.js';
+import { falhaIgnorada } from '../../../lib/logger.js';
 
 const EMAIL = /^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$/;
 const LIMITE_ANEXOS = 10 * 1024 * 1024;
@@ -137,7 +138,7 @@ export async function caixaDeEntrada(empresaId: string, limite = 20) {
   } catch (err: any) {
     throw new ErroDeNegocio(err?.authenticationFailed ? 'IMAP: usuário ou senha recusados.' : 'IMAP: falha de comunicação com o servidor.', 502);
   } finally {
-    await cliente.logout().catch(() => {});
+    await cliente.logout().catch(falhaIgnorada('integracoes/central/email.service'));
   }
   return itens.reverse();
 }

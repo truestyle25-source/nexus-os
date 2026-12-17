@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import LoginCrew from '@/components/login/LoginCrew';
 import { LoginCliente } from '@/components/club/LoginCliente';
 import { clubApi } from '@/lib/club/api';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 export default function LoginPage() {
 const router = useRouter();
@@ -18,7 +19,7 @@ useEffect(() => {
     if (!vivo) return;
     setClubeAtivo(!!s.habilitado);
     if (s.habilitado && new URLSearchParams(window.location.search).get('aba') === 'cliente') setTab('cliente');
-  }).catch(() => undefined);
+  }).catch(falhaIgnorada('login/page'));
   return () => { vivo = false; };
 }, []);
 const [showSenha, setShowSenha] = useState(false);

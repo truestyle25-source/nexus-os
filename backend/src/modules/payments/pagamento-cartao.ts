@@ -20,6 +20,7 @@
 import { prisma } from '../../lib/prisma.js';
 import { ErroDeNegocio, FuncionalidadeNaoConfigurada, NaoEncontrado } from '../../lib/erros.js';
 import { credenciaisInternas } from '../integracoes/central/central.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 export const mensagemCartaoSemProvedor =
   'Cartão indisponível: conecte o Mercado Pago e informe a maquininha Point em Central de Integrações para cobrar cartão no caixa.';
@@ -114,7 +115,7 @@ function provedorPoint(token: string, deviceId: string): ProvedorCartao {
 
 export async function provedorCartaoDaEmpresa(empresaId: string): Promise<ProvedorCartao | null> {
   if (provedorDeTeste) return provedorDeTeste(empresaId);
-  const cred = await credenciaisInternas(empresaId, 'mercadopago').catch(() => null);
+  const cred = await credenciaisInternas(empresaId, 'mercadopago').catch(falhaIgnorada('payments/pagamento-cartao', null));
   const deviceId = String(cred?.config?.pointDeviceId ?? '').trim();
   if (!cred || cred.status !== 'CONECTADO' || !cred.segredos.accessToken || !/^[A-Za-z0-9_.-]{3,100}$/.test(deviceId)) return null;
   return provedorPoint(cred.segredos.accessToken, deviceId);
@@ -139,7 +140,7 @@ export async function cobrarCartaoPdv(p: { empresaId: string; usuarioId: string;
     await prisma.cartaoCobranca.update({ where: { id: linha.id }, data: { idIntencao } });
     return { id: linha.id, status: 'PENDENTE' as const, valor, tipo: p.tipo, parcelas };
   } catch (e) {
-    await prisma.cartaoCobranca.update({ where: { id: linha.id }, data: { status: 'CANCELADO', statusProvedor: 'FALHA_AO_ENVIAR' } }).catch(() => undefined);
+    await prisma.cartaoCobranca.update({ where: { id: linha.id }, data: { status: 'CANCELADO', statusProvedor: 'FALHA_AO_ENVIAR' } }).catch(falhaIgnorada('payments/pagamento-cartao'));
     throw e;
   }
 }

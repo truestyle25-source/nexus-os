@@ -19,6 +19,7 @@ import { ErroDeNegocio, FuncionalidadeNaoConfigurada, NaoEncontrado } from '../.
 import { logDe } from '../../lib/logger.js';
 import { credenciaisInternas } from '../integracoes/central/central.service.js';
 import { enviarDocumento, mensagemFiscalSemProvedor, provedorFiscalDaEmpresa } from './nfce.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const log = logDe('notas-avulsas');
 const arred2 = (v: number) => Math.round(v * 100) / 100;
@@ -32,7 +33,7 @@ export const PADRAO_FISCAL_AVULSAS = {
 } as const;
 
 async function configAvulsas(empresaId: string) {
-  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(() => null))?.config ?? {};
+  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(falhaIgnorada('fiscal/notas-avulsas.service', null)))?.config ?? {};
   const cod = (v: unknown, padrao: string, re: RegExp) => (typeof v === 'string' && re.test(v.trim()) ? v.trim() : padrao);
   return {
     devolucaoCsosn: cod(cfg.devolucaoCsosn, PADRAO_FISCAL_AVULSAS.devolucaoCsosn, /^\d{3}$/),

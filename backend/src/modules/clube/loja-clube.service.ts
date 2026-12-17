@@ -20,6 +20,7 @@ import { travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
 import { gerarPixPdv, pixDisponivel } from '../payments/pix-dinamico.js';
 import { calcularTaxaEntrega, configTaxaDe } from './taxa-entrega.js';
 import { carregarPromocoesClube, dividirLinhaPeloClube, valorBeneficioClube, distribuirBeneficio } from './preco-clube-pdv.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 type Tx = Prisma.TransactionClient;
 const arred2 = (v: number) => Math.round(v * 100) / 100;
@@ -342,7 +343,7 @@ export async function gerarPixDoPedido(
     return pix;
   } catch (e) {
     if (criando) {
-      await prisma.pedidoClube.updateMany({ where: { id: pedido.id, status: 'AGUARDANDO_PAGAMENTO' }, data: { status: 'CANCELADO', canceladoMotivo: 'Não foi possível gerar o PIX.' } }).catch(() => undefined);
+      await prisma.pedidoClube.updateMany({ where: { id: pedido.id, status: 'AGUARDANDO_PAGAMENTO' }, data: { status: 'CANCELADO', canceladoMotivo: 'Não foi possível gerar o PIX.' } }).catch(falhaIgnorada('clube/loja-clube.service'));
     }
     throw e;
   }

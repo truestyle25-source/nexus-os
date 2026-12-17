@@ -16,6 +16,7 @@ import { definirIdioma, t as traduzir, tMenu, tGrupo, getIdioma } from '@/lib/i1
 import { lerPrefs } from '@/lib/prefs';
 import { podeAcessar } from '@/lib/acessoMenu';
 import AceiteTermosModal from '@/components/AceiteTermosModal';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 /**
  * Shell do dashboard — fiel ao Layout Mestre V2.1:
@@ -161,13 +162,13 @@ export default function DashboardLayout({
     try { setAvisosFechados(JSON.parse(sessionStorage.getItem('nexus_avisos_fechados') || '[]')); } catch { /* sem armazenamento */ }
     api.get<Array<{ id: string; titulo: string; texto: string; nivel: string }>>('/assinatura/avisos')
       .then(({ data }) => { if (vivo && Array.isArray(data)) setAvisos(data); })
-      .catch(() => {});
+      .catch(falhaIgnorada('layout'));
     api.get<{ acesso: { nivel: string; motivo: string }; modulos: string[] | null }>('/assinatura/acesso')
       .then(({ data }) => { if (vivo && data?.acesso) setAssin({ nivel: data.acesso.nivel, motivo: data.acesso.motivo, modulos: data.modulos ?? null }); })
-      .catch(() => {});
+      .catch(falhaIgnorada('layout'));
     api.get<{ ok: boolean }>('/plataforma/acesso')
       .then(({ data }) => { if (vivo) setAdminPlataforma(Boolean(data?.ok)); })
-      .catch(() => {});
+      .catch(falhaIgnorada('layout'));
     return () => { vivo = false; };
   }, []);
   // 05/12 — Central de Integrações em todos os planos: Focus NFe, Mercado Pago, Asaas e e-mail
@@ -213,7 +214,7 @@ export default function DashboardLayout({
     api
       .get<Array<{ id: string; lida?: boolean; titulo?: string }>>('/notificacoes')
       .then(({ data }) => { if (ativo) setNotificacoes(data); })
-      .catch(() => {})
+      .catch(falhaIgnorada('layout'))
       .finally(() => { if (ativo) { /* dados vazios são aceitáveis */ } });
     return () => { ativo = false; };
   }, [router]);

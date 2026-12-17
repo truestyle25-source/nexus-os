@@ -15,6 +15,7 @@ import { prisma } from '../../lib/prisma.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { credenciaisInternas } from '../integracoes/central/central.service.js';
 import { enviarWhatsApp, telefoneWhatsApp } from '../integracoes/central/whatsapp.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const JANELA_MS = 24 * 60 * 60 * 1000;
 
@@ -52,7 +53,7 @@ const selecaoFornecedor = {
 } as const;
 
 async function estadoWhatsApp(empresaId: string) {
-  const cred = await credenciaisInternas(empresaId, 'whatsapp').catch(() => null);
+  const cred = await credenciaisInternas(empresaId, 'whatsapp').catch(falhaIgnorada('fornecedores/chat-fornecedor.service', null));
   const modelo = cred?.config?.modeloConversa && /^[a-z0-9_]{1,512}$/.test(cred.config.modeloConversa) ? cred.config.modeloConversa : null;
   return {
     conectado: cred?.status === 'CONECTADO',

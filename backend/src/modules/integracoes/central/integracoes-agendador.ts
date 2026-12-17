@@ -21,6 +21,7 @@ import { importarPedidosLoja } from './pedidos-lojas.service.js';
 const PROVEDOR_DO_TIPO: Record<string, 'woocommerce' | 'shopify' | 'nuvemshop'> = { WOOCOMMERCE: 'woocommerce', SHOPIFY: 'shopify', NUVEMSHOP: 'nuvemshop' };
 import { registrarEvento } from './central.service.js';
 import { processarExclusoes } from '../../assinatura/exclusao-dados.service.js';
+import { falhaIgnorada } from '../../../lib/logger.js';
 
 const log = logDe('agendador-integracoes');
 const TICK_MS = 60_000;
@@ -61,7 +62,7 @@ export async function executarLojaWoo(job: { id: string; empresaId: string; fili
     if (!operador) throw new Error('Empresa sem usuário ativo para registrar a importação.');
     if (provedor === 'woocommerce') await importarPedidosWoo(job.empresaId, operador.id, job.filialId, 50);
     else await importarPedidosLoja(provedor, job.empresaId, operador.id, job.filialId, 50);
-    await prisma.integracaoExterno.update({ where: { id: job.id }, data: { erros: undefined } }).catch(() => {});
+    await prisma.integracaoExterno.update({ where: { id: job.id }, data: { erros: undefined } }).catch(falhaIgnorada('integracoes/central/integracoes-agendador'));
   } catch (e) {
     const falhas = await prisma.integracaoEvento.count({ where: { empresaId: job.empresaId, provedor, operacao: 'SINCRONIZAR', resultado: 'FALHA', createdAt: { gte: new Date(Date.now() - 6 * 3600_000) } } });
     proximo = Math.min(6 * 3600_000, INTERVALO_WOO_MS * 2 ** Math.min(falhas, 5));

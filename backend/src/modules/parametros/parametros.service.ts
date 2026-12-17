@@ -11,6 +11,7 @@ import { prisma } from '../../lib/prisma.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { PARAMETRO_POR_CHAVE, resolverValores, validarValor, type ValorParametro } from './catalogo.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 type Linha = { filialId: string; chave: string; valor: unknown };
 const TTL_MS = 30_000;
@@ -150,7 +151,7 @@ export async function gravarParametros(
       usuarioId: autor.usuarioId, empresaId, acao: 'ALTERAR_CONFIG', entidade: 'Parametro', entidadeId: filialId || empresaId,
       valorNovo: Object.fromEntries(normalizados.filter((n) => alterados.includes(n.chave)).map((n) => [n.chave, n.valor])) as Prisma.InputJsonValue,
       origem: 'MANUAL', ip: autor.ip, contexto: `Configurações (${origem.toLowerCase()}): ${alterados.length} item(ns)${filialId ? ' na filial' : ' da empresa'}`,
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('parametros/parametros.service'));
   }
   return { alterados };
 }
