@@ -7,18 +7,26 @@ import { ErroDeNegocio } from './erros.js';
  * Regra (a mesma que o Fluxo de Caixa já usa em `escopoFilial`):
  *  - usuário COM filial definida (Usuario.filialId) opera e enxerga só a sua filial;
  *  - usuário SEM filial definida ("Todas as filiais") opera em todas;
- *  - quem tem `<módulo>:administrar` em algum dos módulos informados opera em todas.
+ *  - quem tem `<módulo>:administrar` em algum dos módulos informados opera em todas;
+ *  - EXCETO o gerente de filial (cargo GERENTE, decisão do dono em 17/12/2026): mesmo com
+ *    `administrar`, ele vê e opera só a filial dele.
  *
  * Devolve o id da filial a que o usuário está limitado, ou null quando não há limite.
  */
 export async function filialDoUsuario(usuarioId: string, empresaId: string, modulosGestao: string[]): Promise<string | null> {
   const [usuario, gestor] = await Promise.all([
-    prisma.usuario.findFirst({ where: { id: usuarioId, empresaId }, select: { filialId: true } }),
+    prisma.usuario.findFirst({ where: { id: usuarioId, empresaId }, select: { filialId: true, cargo: true } }),
     prisma.permissao.findFirst({ where: { usuarioId, permitido: true, acao: 'administrar', modulo: { in: modulosGestao } }, select: { id: true } }),
   ]);
   if (!usuario) throw new ErroDeNegocio('Usuário fora desta empresa.', 403);
+  if (usuario.filialId && cargoPresoAFilial(usuario.cargo)) return usuario.filialId;
   if (gestor || !usuario.filialId) return null;
   return usuario.filialId;
+}
+
+/** Cargos que ficam presos à filial mesmo com `administrar` (hoje: gerente de filial). */
+export function cargoPresoAFilial(cargo: string | null | undefined): boolean {
+  return String(cargo ?? '').toUpperCase() === 'GERENTE';
 }
 
 /** 403 quando o usuário limitado tenta operar ou consultar outra filial. */

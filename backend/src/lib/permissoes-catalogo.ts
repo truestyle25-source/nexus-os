@@ -87,14 +87,24 @@ export function todasPermissoes(): Array<{ modulo: Modulo; acao: Acao }> {
  * gravadas por trás. Qualquer módulo que não aparece aqui fica BLOQUEADO
  * para o cargo (o menu esconde e o servidor recusa).
  */
-export const CARGOS = ['OPERADOR', 'SUPERVISOR', 'FINANCEIRO', 'GESTOR'] as const;
+export const CARGOS = ['OPERADOR', 'SUPERVISOR', 'FINANCEIRO', 'GERENTE', 'GESTOR'] as const;
 export type Cargo = (typeof CARGOS)[number];
 export const ROTULO_CARGO: Record<Cargo, string> = {
   OPERADOR: 'Operador',
   SUPERVISOR: 'Supervisor',
   FINANCEIRO: 'Financeiro / RH',
+  GERENTE: 'Gerente de filial',
   GESTOR: 'Gestor',
 };
+
+/**
+ * Gerente de filial (17/12/2026, decisão do dono): tudo o que o Gestor faz na operação,
+ * mas SÓ na filial dele (a trava está em lib/escopo-filial.ts → cargoPresoAFilial).
+ * Fica de fora o que é da empresa inteira (e ainda não se separa por filial): dados da empresa e
+ * filiais, usuários e acessos, assinatura, integrações, API pública, automações, importação,
+ * auditoria, financeiro/DRE/ROI e RH (salários). No ponto, só as próprias batidas.
+ */
+const FORA_DO_GERENTE = new Set(['empresa', 'usuarios', 'assinatura', 'integracoes', 'api_publica', 'automacao', 'importacao', 'auditoria', 'financeiro', 'dre', 'roi', 'rh', 'ponto']);
 
 type Regra = Record<string, string[]>;
 const V = ['visualizar'];
@@ -153,6 +163,13 @@ const FINANCEIRO: Regra = {
 export function permissoesDoCargo(cargo: Cargo): Array<{ modulo: string; acao: string }> {
   if (cargo === 'GESTOR') {
     return [...todasPermissoes(), ...PERMISSOES_ESPECIAIS.map((p) => ({ modulo: p.modulo, acao: p.acao }))];
+  }
+  if (cargo === 'GERENTE') {
+    return [
+      ...todasPermissoes().filter((p) => !FORA_DO_GERENTE.has(p.modulo)),
+      ...PERMISSOES_ESPECIAIS.map((p) => ({ modulo: p.modulo, acao: p.acao })),
+      { modulo: 'ponto', acao: 'proprio' },
+    ];
   }
   const regra = cargo === 'OPERADOR' ? OPERADOR : cargo === 'SUPERVISOR' ? SUPERVISOR : FINANCEIRO;
   return Object.entries(regra).flatMap(([modulo, acoes]) => acoes.map((acao) => ({ modulo, acao })));

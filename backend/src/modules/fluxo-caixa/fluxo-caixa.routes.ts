@@ -9,6 +9,7 @@ import {
   FORMAS, LIMITE_EXCECAO_GESTOR, esperadoPorForma, montarConferencia, nivelExigido, proximoStatus,
   lerExtrato, calcularCartao, type StatusAprov,
 } from './fluxo-caixa.service.js';
+import { cargoPresoAFilial } from '../../lib/escopo-filial.js';
 import { zDataOuInstante } from '../../lib/data-calendario.js';
 
 /**
@@ -31,24 +32,26 @@ const OPERAR = [{ modulo: 'pdv', acao: 'editar' }, { modulo: 'pdv', acao: 'super
 const FIN_VER = [{ modulo: 'financeiro', acao: 'visualizar' }];
 const FIN_EDITAR = [{ modulo: 'financeiro', acao: 'editar' }];
 
-type Ctx = { id: string; empresaId: string; filialId: string | null; supervisor: boolean; gestor: boolean; financeiro: boolean };
+type Ctx = { id: string; empresaId: string; filialId: string | null; supervisor: boolean; gestor: boolean; financeiro: boolean; gerenteDeFilial: boolean };
 
 async function contexto(req: any): Promise<Ctx> {
   const id = String(req.user.id);
   const empresaId = String(req.user.empresaId);
   const [u, perms] = await Promise.all([
-    prisma.usuario.findFirst({ where: { id, empresaId }, select: { filialId: true } }),
+    prisma.usuario.findFirst({ where: { id, empresaId }, select: { filialId: true, cargo: true } }),
     prisma.permissao.findMany({ where: { usuarioId: id, permitido: true, modulo: { in: ['pdv', 'financeiro'] } }, select: { modulo: true, acao: true } }),
   ]);
   if (!u) throw new ErroDeNegocio('Usuário fora desta empresa.', 403);
   const tem = (m: string, a: string) => perms.some((p) => p.modulo === m && p.acao === a);
   const gestor = tem('pdv', 'administrar');
-  return { id, empresaId, filialId: u.filialId ?? null, gestor, supervisor: gestor || tem('pdv', 'supervisor'), financeiro: tem('financeiro', 'visualizar') };
+  // Gerente de filial (cargo GERENTE): decide como gestor, mas só na própria filial.
+  const gerenteDeFilial = Boolean(u.filialId) && cargoPresoAFilial(u.cargo);
+  return { id, empresaId, filialId: u.filialId ?? null, gestor, supervisor: gestor || tem('pdv', 'supervisor'), financeiro: tem('financeiro', 'visualizar'), gerenteDeFilial };
 }
 
-/** Filtro de filial: quem tem filial fixa e não é gestor fica nela. */
+/** Filtro de filial: quem tem filial fixa e não é gestor fica nela (gerente de filial também). */
 function escopoFilial(ctx: Ctx, pedida?: string) {
-  if (ctx.filialId && !ctx.gestor) return ctx.filialId;
+  if (ctx.filialId && (!ctx.gestor || ctx.gerenteDeFilial)) return ctx.filialId;
   return pedida || undefined;
 }
 
@@ -241,7 +244,7 @@ export async function fluxoCaixaRoutes(app: FastifyInstance): Promise<void> {
   // Só o gestor muda o limite; vale para as próximas solicitações e fica auditado.
   app.put('/fluxo/configuracao/limite-gestor', { preHandler: [auth, await permissaoQualquerDas(VER)] }, async (req: any) => {
     const ctx = await contexto(req);
-    if (!ctx.gestor) throw new ErroDeNegocio('Só o gestor pode mudar o limite de aprovação.', 403);
+    if (!ctx.gestor || ctx.gerenteDeFilial) throw new ErroDeNegocio('Só o gestor pode mudar o limite de aprovação.', 403);
     const body = z.object({
       valor: z.coerce.number().min(0, 'O limite não pode ser negativo.').max(1_000_000, 'Limite alto demais.'),
       justificativa: z.string().trim().min(5, 'Explique o motivo da mudança (mínimo 5 caracteres).').max(500),

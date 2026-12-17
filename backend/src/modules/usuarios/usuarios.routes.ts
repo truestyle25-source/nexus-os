@@ -55,6 +55,8 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
         origem: origemSchema.default('MANUAL'),
       });
       const data = schema.parse(req.body);
+      // Gerente de filial sem filial veria todas: a filial é obrigatória para esse cargo.
+      if (data.cargo === 'GERENTE' && !data.filialId) throw new ErroDeNegocio('Escolha a filial do gerente.', 422);
       // D8 (SIM-C), 04/12 — limite de usuários do plano; acima dele, confirma o valor do usuário extra.
       const depoisCobranca = await exigirLimiteDoPlano(req.user.empresaId, 'usuarios', valorExtraConfirmado(req as any));
       if (data.filialId) {
@@ -110,8 +112,9 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
       const { id } = req.params as { id: string };
       const { cargo } = z.object({ cargo: z.enum(CARGOS) }).parse(req.body);
       if (id === req.user.id) return reply.code(403).send({ error: 'Você não pode trocar o próprio cargo. Peça a outro gestor.' });
-      const alvo = await prisma.usuario.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { id: true, cargo: true } });
+      const alvo = await prisma.usuario.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { id: true, cargo: true, filialId: true } });
       if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
+      if (cargo === 'GERENTE' && !alvo.filialId) throw new ErroDeNegocio('Defina antes a filial do usuário: o gerente de filial vê só a filial dele.', 422);
       const anterior = await prisma.permissao.findMany({ where: { usuarioId: id }, select: { modulo: true, acao: true, permitido: true } });
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         esquecerPermissoesDaRequisicao(); // permissões mudaram: checagens seguintes desta requisição voltam ao banco
@@ -147,8 +150,9 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
       const { id } = req.params as { id: string };
       const { filialId } = z.object({ filialId: z.string().min(1).nullable() }).parse(req.body);
       if (id === req.user.id) return reply.code(403).send({ error: 'Você não pode trocar a própria filial. Peça a outro gestor.' });
-      const alvo = await prisma.usuario.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { id: true, filialId: true } });
+      const alvo = await prisma.usuario.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { id: true, filialId: true, cargo: true } });
       if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
+      if (!filialId && alvo.cargo === 'GERENTE') throw new ErroDeNegocio('O gerente de filial precisa de uma filial. Para ver todas, troque o cargo para Gestor.', 422);
       if (filialId) {
         const filial = await prisma.filial.findFirst({ where: { id: filialId, empresaId: req.user.empresaId }, select: { id: true } });
         if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');

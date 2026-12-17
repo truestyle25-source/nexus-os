@@ -1,6 +1,7 @@
 ﻿import { FastifyInstance } from "fastify"
 import { prisma } from "../../lib/prisma.js"
 import { permissaoMiddleware } from "../../middlewares/auth.js"
+import { filialDoUsuario, GESTAO_RELATORIOS } from "../../lib/escopo-filial.js"
 import { temPermissao } from "../../lib/permissoes.js"
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -78,6 +79,10 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
           })
         }
 
+        // Fase 4: quem está preso a uma filial (operador, estoquista, gerente de filial) vê só os números dela.
+        const filialId = await filialDoUsuario(req.user.id, empresaId, GESTAO_RELATORIOS)
+        const daFilial = filialId ? { filialId } : {}
+
         const agora = new Date()
 
         const inicioMes = new Date(
@@ -110,6 +115,7 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
           },
           where: {
             empresaId,
+            ...daFilial,
             status: "FINALIZADA",
             createdAt: {
               gte: inicioMes
@@ -119,6 +125,7 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
         prisma.venda.count({
           where: {
             empresaId,
+            ...daFilial,
             status: "FINALIZADA",
             createdAt: {
               gte: inicioHoje,
@@ -135,6 +142,7 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
         prisma.usuario.count({
           where: {
             empresaId,
+            ...daFilial,
             status: "ATIVO"
           }
         })
@@ -190,9 +198,11 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
         const porDia = granularidade !== "mes"
         const podeVerCusto = await temPermissao(req.user.id, "custos", "visualizar")
 
+        const filialId = await filialDoUsuario(req.user.id, empresaId, GESTAO_RELATORIOS)
         const vendas = await prisma.venda.findMany({
           where: {
             empresaId,
+            ...(filialId ? { filialId } : {}),
             status: "FINALIZADA",
             createdAt: { gte: inicio, lte: fim }
           },
@@ -296,11 +306,13 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
         // que já compraram. Não é projeção nem estimativa.
         const [historico, clientesComHistorico] = await Promise.all([
           prisma.venda.aggregate({
-            where: { empresaId, status: "FINALIZADA" },
+            where: { empresaId, ...(filialId ? { filialId } : {}), status: "FINALIZADA" },
             _sum: { total: true }
           }),
           // count(DISTINCT) no banco (o `distinct` do Prisma carregava todas as vendas do histórico na memória).
-          prisma.$queryRaw<{ n: number }[]>`SELECT count(DISTINCT "clienteId")::int AS n FROM "Venda" WHERE "empresaId" = ${empresaId} AND status = 'FINALIZADA' AND "clienteId" IS NOT NULL`
+          filialId
+            ? prisma.$queryRaw<{ n: number }[]>`SELECT count(DISTINCT "clienteId")::int AS n FROM "Venda" WHERE "empresaId" = ${empresaId} AND "filialId" = ${filialId} AND status = 'FINALIZADA' AND "clienteId" IS NOT NULL`
+            : prisma.$queryRaw<{ n: number }[]>`SELECT count(DISTINCT "clienteId")::int AS n FROM "Venda" WHERE "empresaId" = ${empresaId} AND status = 'FINALIZADA' AND "clienteId" IS NOT NULL`
         ])
 
         const clientesDistintosHistorico = Number(clientesComHistorico[0]?.n ?? 0)

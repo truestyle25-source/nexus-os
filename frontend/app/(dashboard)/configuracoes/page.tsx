@@ -243,6 +243,8 @@ const CARGOS_USUARIO: Array<{ valor: string; rotulo: string }> = [
   { valor: 'OPERADOR', rotulo: 'Operador' },
   { valor: 'SUPERVISOR', rotulo: 'Supervisor' },
   { valor: 'FINANCEIRO', rotulo: 'Financeiro / RH' },
+  // Gerente de filial: como o Gestor, mas vê e opera só a filial dele (a filial é obrigatória).
+  { valor: 'GERENTE', rotulo: 'Gerente de filial' },
   { valor: 'GESTOR', rotulo: 'Gestor' },
 ];
 

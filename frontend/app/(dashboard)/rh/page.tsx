@@ -31,7 +31,7 @@ import { t as traduzir, tMenu } from '@/lib/i18n';
 import GestaoTempoPainel from '@/components/rh/GestaoTempoPainel';
 
 /** Cargos do login (definidos em Configurações → Usuários), só para exibir. */
-const CARGOS_REFERENCIA = [{ valor: 'OPERADOR', rotulo: 'Operador' }, { valor: 'SUPERVISOR', rotulo: 'Supervisor' }, { valor: 'FINANCEIRO', rotulo: 'Financeiro / RH' }, { valor: 'GESTOR', rotulo: 'Gestor' }];
+const CARGOS_REFERENCIA = [{ valor: 'OPERADOR', rotulo: 'Operador' }, { valor: 'SUPERVISOR', rotulo: 'Supervisor' }, { valor: 'FINANCEIRO', rotulo: 'Financeiro / RH' }, { valor: 'GERENTE', rotulo: 'Gerente de filial' }, { valor: 'GESTOR', rotulo: 'Gestor' }];
 const rotuloCargoLogin = (c?: string | null) => CARGOS_REFERENCIA.find((x) => x.valor === c)?.rotulo ?? 'Sem cargo';
 
 type Aba = 'funcionarios' | 'presenca' | 'desempenho' | 'advertencias' | 'suspensoes' | 'desligamento' | 'folha' | 'espelho' | 'escala';
