@@ -86,7 +86,8 @@ function erroDaDevolucao(nome: string, r: { status: number; json: any }): ErroDe
   return new ErroDeNegocio(`${nome} recusou a devolução do PIX: ${String(detalhe).slice(0, 200)}`, 502);
 }
 
-function provedorAsaas(cred: { config: Record<string, string>; segredos: Record<string, string> }): ProvedorPix {
+/** Exportado só para o teste de contrato (tests/pix-provedores-contrato.test.ts). */
+export function provedorAsaas(cred: { config: Record<string, string>; segredos: Record<string, string> }): ProvedorPix {
   const base = ASAAS_BASE[cred.config.ambiente] ?? ASAAS_BASE.PRODUCAO;
   const h = { access_token: cred.segredos.apiKey };
   return {
@@ -132,7 +133,8 @@ function provedorAsaas(cred: { config: Record<string, string>; segredos: Record<
   };
 }
 
-function provedorMercadoPago(cred: { segredos: Record<string, string> }): ProvedorPix {
+/** Exportado só para o teste de contrato (tests/pix-provedores-contrato.test.ts). */
+export function provedorMercadoPago(cred: { segredos: Record<string, string> }): ProvedorPix {
   const h = { Authorization: `Bearer ${cred.segredos.accessToken}` };
   return {
     id: 'mercadopago',
