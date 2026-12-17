@@ -20,6 +20,7 @@ import { ADICIONAIS, calcularMensalidade, normalizarTabela, tabelaPadrao } from 
 import { atualizarMensalidade, salvarTabelaDePrecos, tabelaDePrecos } from './licenca.service.js';
 import { esquecerAvisos } from './avisos.service.js';
 import { processarExclusoes, exclusaoLigada } from './exclusao-dados.service.js';
+import { zDataReal } from '../../lib/data-calendario.js';
 
 const DIA = 86_400_000;
 const CONTEXTO = 'NEXUS Admin';
@@ -387,7 +388,7 @@ export async function plataformaRoutes(app: FastifyInstance) {
       empresaClienteId: z.string().min(1).max(64).nullable().default(null),
       titulo: z.string().trim().min(3).max(120), texto: z.string().trim().min(3).max(600),
       nivel: z.enum(['INFO', 'ALERTA']).default('INFO'),
-      inicio: z.coerce.date().optional(), fim: z.coerce.date().nullable().optional(),
+      inicio: zDataReal().optional(), fim: zDataReal().nullable().optional(),
     }).parse(req.body);
     return comoSistema('plataforma:aviso-criar', async () => {
       if (d.empresaClienteId && !(await prisma.empresa.findUnique({ where: { id: d.empresaClienteId }, select: { id: true } }))) throw NaoEncontrado('Empresa não encontrada.');

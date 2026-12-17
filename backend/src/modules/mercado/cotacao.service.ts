@@ -15,12 +15,13 @@ import { calcularTotais, proximoNumeroCompra } from '../compras/compra.service.j
 import { enviarPedidoPorEmail, enviarPedidoPorWhatsApp, linkConversaWhatsApp } from '../compras/canais-envio.js';
 import { transferirEstoque } from '../estoque/estoque.service.js';
 import { emitirAposTransferencia } from '../fiscal/notas-avulsas.service.js';
+import { zDataReal } from '../../lib/data-calendario.js';
 
 const qtd3 = z.number().finite().positive().max(1_000_000).refine((n) => Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-8, 'Até 3 casas decimais.');
 export const CotacaoEntrada = z.object({
   titulo: z.string().trim().min(3).max(120),
   filialCompraId: z.string().min(1),
-  prazoResposta: z.coerce.date().optional().nullable(),
+  prazoResposta: zDataReal().optional().nullable(),
   observacoes: z.string().trim().max(500).optional().nullable(),
   fornecedorIds: z.array(z.string().min(1)).min(1, 'Escolha ao menos um fornecedor.').max(30),
   itens: z.array(z.object({

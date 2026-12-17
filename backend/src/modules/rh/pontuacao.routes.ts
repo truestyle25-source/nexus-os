@@ -9,6 +9,7 @@ import {
   validarCriterio, validarLancamentoManual,
   type EventoPontuacao, type PeriodoCriterio,
 } from './pontuacao.js';
+import { zDia } from '../../lib/data-calendario.js';
 
 /**
  * ROTAS — PONTUAÇÃO CONFIGURÁVEL (Ciclo 5)
@@ -73,7 +74,7 @@ const lancamentoSchema = z.object({
   funcionarioId: z.string().min(1),
   pontos: z.number().int(),
   descricao: z.string().min(3, 'Descreva o motivo.').max(500),
-  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  data: zDia().optional(),
 });
 
 
@@ -440,7 +441,7 @@ export async function pontuacaoRoutes(app: FastifyInstance): Promise<void> {
         periodo: z.enum(PERIODOS).default('MENSAL'),
         // Sem `ref`, avalia o período que contém hoje. O parâmetro existe para
         // o gestor reprocessar um mês fechado depois de corrigir a política.
-        ref: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        ref: zDia().optional(),
         simular: z.boolean().default(false),
         criterioId: z.string().optional(),
       }).parse(req.body ?? {});

@@ -9,6 +9,7 @@ import {
   FORMAS, LIMITE_EXCECAO_GESTOR, esperadoPorForma, montarConferencia, nivelExigido, proximoStatus,
   lerExtrato, calcularCartao, type StatusAprov,
 } from './fluxo-caixa.service.js';
+import { zDataOuInstante } from '../../lib/data-calendario.js';
 
 /**
  * Fluxo de Caixa — painel gerencial dos caixas do PDV.
@@ -54,8 +55,8 @@ function escopoFilial(ctx: Ctx, pedida?: string) {
 const num = (v: unknown) => (v == null ? null : Number(v));
 
 const periodo = z.object({
-  inicio: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'inicio inválido').optional(),
-  fim: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'fim inválido').optional(),
+  inicio: zDataOuInstante('inicio inválido').optional(),
+  fim: zDataOuInstante('fim inválido').optional(),
 });
 
 function janela(q: { inicio?: string; fim?: string }, diasPadrao = 30) {

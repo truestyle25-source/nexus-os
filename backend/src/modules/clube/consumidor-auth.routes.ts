@@ -29,6 +29,7 @@ import { clubeHabilitado, hashCpf } from './clube-config.js';
 import { emitirCrachaConsumidor, lerCrachaConsumidor, VALIDADE_SESSAO_CONSUMIDOR_S, type CrachaConsumidor } from './token-consumidor.js';
 import { TERMOS_OBRIGATORIOS_CADASTRO, termosPendentes, termosVigentes } from './consentimento.service.js';
 import { enviarEmailRedefinicaoClube, enviarEmailTentativaCadastroClube, enviarEmailVerificacaoClube } from './emails-clube.js';
+import { zDia } from '../../lib/data-calendario.js';
 
 const VALIDADE_VERIFICACAO_MS = 24 * 60 * 60 * 1000;
 const VALIDADE_REDEFINICAO_MS = 60 * 60 * 1000;
@@ -130,7 +131,7 @@ export async function consumidorAuthRoutes(app: FastifyInstance): Promise<void> 
       senha: senhaSchema,
       celular: telefone,
       whatsapp: telefone,
-      nascimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data de nascimento inválida.').optional().nullable(),
+      nascimento: zDia('Data de nascimento inválida.').optional().nullable(),
       aceites: z.array(z.string().min(1)).max(10),
     }).parse(req.body);
     if (!isValidCpf(d.cpf)) return reply.status(400).send({ error: 'CPF inválido.' });
@@ -339,7 +340,7 @@ export async function consumidorAuthRoutes(app: FastifyInstance): Promise<void> 
       nome: z.string().trim().min(2).max(120).optional(),
       celular: telefone,
       whatsapp: telefone,
-      nascimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+      nascimento: zDia().optional().nullable(),
     }).strict().parse(req.body ?? {}); // e-mail e CPF não mudam por aqui
     const nascimento = d.nascimento === undefined ? undefined : d.nascimento ? new Date(`${d.nascimento}T00:00:00Z`) : null;
     if (nascimento && (Number.isNaN(nascimento.getTime()) || nascimento > new Date())) return reply.status(400).send({ error: 'Data de nascimento inválida.' });

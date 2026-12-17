@@ -16,6 +16,7 @@ import { fecharParaCaixa } from './comandas.service.js';
 import { acertoEntregadores, acompanhamento, criarPedido, listarEntregadores, listarPedidos, mudarStatus, salvarEntregador, STATUS_DELIVERY } from './delivery.service.js';
 import { avisarIfood, motivosCancelamentoIfood, processarEventosIfood } from './ifood.service.js';
 import { faltasDeIngredientes, fichasSemBaixa, listarHorarios, obterOperacao, salvarHorario, salvarOperacao } from './operacao-restaurante.service.js';
+import { zDataReal } from '../../lib/data-calendario.js';
 
 const Endereco = z.object({ logradouro: z.string().max(120).optional(), numero: z.string().max(20).optional(), complemento: z.string().max(80).optional(), bairro: z.string().max(80).optional(), cidade: z.string().max(80).optional(), referencia: z.string().max(120).optional() });
 const Horario = z.object({
@@ -104,7 +105,7 @@ export async function deliveryRoutes(app: FastifyInstance) {
     return salvarEntregador(req.user.empresaId, req.user.id, d, z.object({ id: z.string().min(1) }).parse(req.params).id);
   });
   app.get('/delivery/acerto-entregadores', ver, async (req: any) => {
-    const q = z.object({ de: z.coerce.date(), ate: z.coerce.date(), filialId: z.string().optional() }).parse(req.query);
+    const q = z.object({ de: zDataReal(), ate: zDataReal(), filialId: z.string().optional() }).parse(req.query);
     return acertoEntregadores(req.user.empresaId, q.de, q.ate, filtroDeFilial(await limite(req), q.filialId) ?? null);
   });
 

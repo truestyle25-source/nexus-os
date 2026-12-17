@@ -11,8 +11,9 @@ import { exigirFilialPermitida, filialDoUsuario, GESTAO_FINANCEIRO, GESTAO_PDV_V
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { analisarCredito, carneDoContrato, carteira, estornarRecebimento, extratoDoCliente, receberParcela, salvarCadastro } from './crediario.service.js';
 import { CondicionalEntrada, abrirCondicional, concluirCompra, devolverPecas, listarCondicionais, prepararCompra } from './condicional.service.js';
+import { zDia } from '../../lib/data-calendario.js';
 
-const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dia = zDia();
 const idParam = z.object({ id: z.string().min(1) });
 
 export async function crediarioCondicionalRoutes(app: FastifyInstance) {

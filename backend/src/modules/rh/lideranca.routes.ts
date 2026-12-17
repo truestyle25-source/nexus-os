@@ -10,6 +10,7 @@ import {
   resumoJornada, resumoLideranca, acompanhamentoVencido, sugerirLideranca,
   type ContextoLideranca, type ResumoJornadaPessoa,
 } from './lideranca.js';
+import { ehDiaValido, zDia } from '../../lib/data-calendario.js';
 
 /**
  * ROTAS — CICLO 3
@@ -43,7 +44,6 @@ function hojeUtc(): Date {
 const hojeIso = () => chaveDiaSql(hojeUtc());
 const periodoCorrente = () => hojeIso().slice(0, 7);
 
-const DIAS_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PERIODO_RE = /^\d{4}-\d{2}$/;
 
 async function nomesUsuarios(ids: Array<string | null>): Promise<Map<string, string>> {
@@ -55,12 +55,12 @@ async function nomesUsuarios(ids: Array<string | null>): Promise<Map<string, str
 
 const criarSchema = z.object({
   funcionarioId: z.string().min(1),
-  data: z.string().regex(DIAS_RE, 'Data deve estar em AAAA-MM-DD.'),
+  data: zDia('Data deve estar em AAAA-MM-DD.'),
   tipo: z.enum(TIPOS_FEEDBACK),
   pontosPositivos: z.string().min(3, 'Descreva o que foi reconhecido.').max(2000),
   pontosADesenvolver: z.string().min(3, 'Descreva o que precisa desenvolver.').max(2000),
   acordos: z.string().max(2000).optional().nullable(),
-  proximoAcompanhamento: z.string().regex(DIAS_RE, 'Data deve estar em AAAA-MM-DD.').optional().nullable(),
+  proximoAcompanhamento: zDia('Data deve estar em AAAA-MM-DD.').optional().nullable(),
   observacoes: z.string().max(2000).optional().nullable(),
 });
 
@@ -68,11 +68,11 @@ const atualizarSchema = z.object({
   pontosPositivos: z.string().min(3).max(2000).optional(),
   pontosADesenvolver: z.string().min(3).max(2000).optional(),
   acordos: z.string().max(2000).optional().nullable(),
-  proximoAcompanhamento: z.string().regex(DIAS_RE).optional().nullable(),
+  proximoAcompanhamento: zDia().optional().nullable(),
   observacoes: z.string().max(2000).optional().nullable(),
   /** Marca o acompanhamento como等都 feito (ou cancelado). */
   status: z.enum(STATUS_ACOMPANHAMENTO).optional(),
-  realizadoEm: z.string().regex(DIAS_RE).optional().nullable(),
+  realizadoEm: zDia().optional().nullable(),
 });
 
 const analisarSchema = z.object({
@@ -144,8 +144,8 @@ export async function liderancaRoutes(app: FastifyInstance): Promise<void> {
     try {
       const empresaId = empresaDoRequisicao(req);
       const q = req.query ?? {};
-      const de = typeof q.de === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.de) ? q.de : null;
-      const ate = typeof q.ate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.ate) ? q.ate : null;
+      const de = typeof q.de === 'string' && ehDiaValido(q.de) ? q.de : null;
+      const ate = typeof q.ate === 'string' && ehDiaValido(q.ate) ? q.ate : null;
       const fim = ate ?? hojeIso();
       const inicio = de ?? `${fim.slice(0, 7)}-01`;
       const ini = new Date(`${inicio}T12:00:00`);

@@ -20,12 +20,13 @@ import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js'
 import { STATUS_QUE_RECEBEM_PEDIDO, proximoCodigo } from '../fornecedores/fornecedor-ficha.service.js';
 import { calcularTotais, confirmarRecebimento, numeroExibido, proximoNumeroCompra } from './compra.service.js';
 import { registrarLote } from '../mercado/mercado.service.js';
+import { ehDiaValido } from '../../lib/data-calendario.js';
 
 type Tx = Prisma.TransactionClient;
 const arred2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const numero = (v: string | null) => (v == null ? 0 : Number(v));
 const digitos = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '');
-const dataXml = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T12:00:00.000Z`) : null);
+const dataXml = (v: string | null) => (v && ehDiaValido(v) ? new Date(`${v}T12:00:00.000Z`) : null);
 
 export interface ItemNota {
   nItem: number; codigo: string; ean: string | null; descricao: string; ncm: string | null; cfop: string | null;
@@ -104,7 +105,7 @@ export function lerNotaEntrada(xml: string): NotaEntrada {
   const outros = Math.max(0, arred2(total - (produtos - desconto + frete)));
   const duplicatas = filhos(filho(inf, 'cobr'), 'dup')
     .map((d) => ({ numero: texto(d, 'nDup'), vencimento: texto(d, 'dVenc'), valor: numero(texto(d, 'vDup')) }))
-    .filter((d) => d.vencimento && /^\d{4}-\d{2}-\d{2}$/.test(d.vencimento) && d.valor > 0)
+    .filter((d) => d.vencimento && ehDiaValido(d.vencimento) && d.valor > 0)
     .map((d) => ({ numero: d.numero, vencimento: new Date(`${d.vencimento}T12:00:00.000Z`), valor: d.valor }));
   return {
     chave, numero: texto(inf, 'ide/nNF') ?? '?', serie: texto(inf, 'ide/serie'),

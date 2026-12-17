@@ -54,6 +54,7 @@ import {
   montarNivelSimulacao,
 } from './radar.resumo.js';
 import { gerarSinais, gerarSinaisArea, LIMITES, STATUS_NO_RADAR } from './radar.regras.js';
+import { zDia } from '../../lib/data-calendario.js';
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -804,7 +805,7 @@ export async function radarRoutes(app: FastifyInstance) {
     funcionarioId: z.string().optional().nullable(),
     acoes: z.array(z.object({ texto: z.string().min(1), concluida: z.boolean() })).min(1),
     responsavelId: z.string().optional().nullable(),
-    prazo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+    prazo: zDia().optional().nullable(),
     observacoes: z.string().max(2000).optional().nullable(),
   });
 
@@ -866,7 +867,7 @@ export async function radarRoutes(app: FastifyInstance) {
      * plano ficava gravado com um prazo diferente do que o gestor informava.
      * `undefined` significa "não mexeu no prazo" (PATCH preserva o valor).
      */
-    prazo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+    prazo: zDia().optional().nullable(),
   });
 
   app.patch('/acoes/:id', escrita, async (req: any, reply) => {
@@ -1052,7 +1053,7 @@ export async function radarRoutes(app: FastifyInstance) {
      * que decide o perfil que o Radar mostra. O servidor é a única fonte da
      * data quando ela não é informada explicitamente.
      */
-    dataAvaliacao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    dataAvaliacao: zDia().optional(),
   });
 
   app.post('/disc/avaliar', discEscrita, async (req: any, reply) => {
@@ -1223,7 +1224,7 @@ export async function radarRoutes(app: FastifyInstance) {
     perfil: z.enum(['D', 'I', 'S', 'C']).nullable(),
     scores: z.record(z.string(), z.number().int().min(0).max(100)).nullable().optional(),
     observacoes: z.string().max(2000).optional().nullable(),
-    dataAvaliacao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    dataAvaliacao: zDia(),
   });
 
   app.post('/avaliacoes', escrita, async (req: any, reply) => {
@@ -1294,7 +1295,7 @@ export async function radarRoutes(app: FastifyInstance) {
      */
     nota: z.coerce.number().int().min(0).max(100, 'A nota de bem-estar vai de 0 a 100.'),
     resposta: z.string().max(2000).optional().nullable(),
-    dataPesquisa: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    dataPesquisa: zDia(),
   });
 
   app.post('/bem-estar', escrita, async (req: any, reply) => {
@@ -1347,7 +1348,7 @@ export async function radarRoutes(app: FastifyInstance) {
     regraId: z.string().max(80).optional().nullable(),
     eventoOrigem: z.string().max(80).optional().nullable(),
     eventoId: z.string().max(80).optional().nullable(),
-    data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    data: zDia(),
   });
 
   app.post('/gamificacao', escrita, async (req: any, reply) => {

@@ -10,6 +10,7 @@ import { ErroDeNegocio } from '../../lib/erros.js';
 import { filialDoUsuario, GESTAO_FINANCEIRO } from '../../lib/escopo-filial.js';
 import { ehSoData, instanteDoDiaLocal } from '../../lib/periodo-relatorio.js';
 import { valoresEfetivos } from '../parametros/parametros.service.js';
+import { zDataOuInstante, zDia } from '../../lib/data-calendario.js';
 
 /**
  * Categorias de lançamento que entram como DEDUÇÃO DA RECEITA, e não como
@@ -165,12 +166,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
       // "abc" e virava `new Date("abc")` → `Invalid Date`, que o Prisma
       // rejeitava com erro interno. Aceita o ISO que o frontend envia e o
       // formato `YYYY-MM-DD` do `<input type="date">`.
-      vencimento: z
-        .string()
-        .optional()
-        .refine((v) => v === undefined || !Number.isNaN(new Date(v).getTime()), {
-          message: 'Vencimento inválido. Use uma data real.',
-        }),
+      vencimento: zDataOuInstante('Vencimento inválido. Use uma data real.').optional(),
       // P7: VENCIDO é calculado na leitura (PENDENTE com vencimento passado) e
       // CANCELADO só existe por `POST /financeiro/:id/cancelar`, com motivo e
       // auditoria. Na criação, só PENDENTE ou PAGO (já quitado).
@@ -250,7 +246,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const empresaId = req.user.empresaId;
     const body = z.object({
       // Dia do pagamento (AAAA-MM-DD). Sem ele, hoje. Não aceita data futura.
-      dataPagamento: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a data no formato AAAA-MM-DD.').optional(),
+      dataPagamento: zDia('Use a data no formato AAAA-MM-DD.').optional(),
     }).parse(req.body ?? {});
     const f = await tituloDaEmpresa(id, empresaId);
     if (f.status !== 'PENDENTE') throw new ErroDeNegocio(`Este lançamento já está ${f.status === 'PAGO' ? 'pago' : 'cancelado'}.`, 409);
@@ -318,12 +314,8 @@ export async function gestaoRoutes(app: FastifyInstance) {
     // não diz nada ao usuário. Aqui a data é validada na entrada, devolvendo
     // 400 com o motivo (tratado pelo handler global de ZodError).
     const query = z.object({
-      periodoInicio: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), {
-        message: 'periodoInicio inválido. Use uma data real.',
-      }).optional(),
-      periodoFim: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), {
-        message: 'periodoFim inválido. Use uma data real.',
-      }).optional(),
+      periodoInicio: zDataOuInstante('periodoInicio inválido. Use uma data real.').optional(),
+      periodoFim: zDataOuInstante('periodoFim inválido. Use uma data real.').optional(),
     }).parse(req.query);
     const hoje = new Date(); hoje.setHours(0,0,0,0);
     const inicio = query.periodoInicio ? new Date(query.periodoInicio) : new Date(hoje.getFullYear(), hoje.getMonth(), 1);
@@ -417,12 +409,8 @@ export async function gestaoRoutes(app: FastifyInstance) {
     // Mesma validação de `/fluxo-caixa`: `new Date('lixo')` é `Invalid Date` e
     // quebrava a comparação no Prisma, devolvendo 500 em vez de dizer o motivo.
     const query = z.object({
-      periodoInicio: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), {
-        message: 'periodoInicio inválido. Use uma data real.',
-      }).optional(),
-      periodoFim: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), {
-        message: 'periodoFim inválido. Use uma data real.',
-      }).optional(),
+      periodoInicio: zDataOuInstante('periodoInicio inválido. Use uma data real.').optional(),
+      periodoFim: zDataOuInstante('periodoFim inválido. Use uma data real.').optional(),
       filialId: z.string().optional(),
     }).parse(req.query);
     const { periodoInicio, periodoFim, filialId } = query as any;

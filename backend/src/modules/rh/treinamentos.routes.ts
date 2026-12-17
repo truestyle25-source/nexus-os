@@ -12,6 +12,7 @@ import {
   COMPETENCIAS_TREINAMENTO,
   type ContextoCapacitacao,
 } from './treinamentos.js';
+import { zDia } from '../../lib/data-calendario.js';
 
 /**
  * ROTAS — TREINAMENTOS (Ciclo 2)
@@ -53,7 +54,6 @@ const hoje = () => {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
 };
 
-const DIAS_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const PERIODO_RE = /^\d{4}-\d{2}$/;
 
@@ -68,7 +68,7 @@ const criarSchema = z.object({
   objetivo: z.string().min(5, 'Informe o objetivo.').max(600),
   instrutor: z.string().min(2, 'Informe o instrutor.').max(120),
   responsavelId: z.string().optional().nullable(),
-  data: z.string().regex(DIAS_RE, 'Data deve estar em AAAA-MM-DD.'),
+  data: zDia('Data deve estar em AAAA-MM-DD.'),
   // `HH:MM` como texto, pelo mesmo motivo de `Funcionario.horarioEntradaPrevisto`.
   horaInicio: z.string().regex(HHMM_RE, 'Horário deve estar em HH:MM.'),
   horaFim: z.string().regex(HHMM_RE, 'Horário deve estar em HH:MM.'),
@@ -88,7 +88,7 @@ const atualizarSchema = z.object({
   objetivo: z.string().min(5).max(600).optional(),
   instrutor: z.string().min(2).max(120).optional(),
   responsavelId: z.string().optional().nullable(),
-  data: z.string().regex(DIAS_RE).optional(),
+  data: zDia().optional(),
   horaInicio: z.string().regex(HHMM_RE).optional(),
   horaFim: z.string().regex(HHMM_RE).optional(),
   local: z.string().min(2).max(160).optional(),

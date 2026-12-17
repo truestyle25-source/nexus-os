@@ -9,6 +9,7 @@ import { ErroDeNegocio } from '../../lib/erros.js';
 import { exigirFilialPermitida, filialDoUsuario, filtroDeFilial, GESTAO_ESTOQUE, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
 import { CANAIS_GRADE, desvincular, enviarEstoqueNuvemshop, listarVinculos, previa, publicar, vincularAutomatico, vincularManual } from './grade-canais.service.js';
 import { curvaDeTamanhos, intervaloDoMes, listarRegras, precoEmLote, rankingDoMes, reposicaoDaGrade, salvarMetas, salvarRegras, transferirGrade } from './vendedores.service.js';
+import { zDataReal } from '../../lib/data-calendario.js';
 
 const canal = z.enum(CANAIS_GRADE as [string, ...string[]]);
 const mes = z.string().regex(/^\d{4}-\d{2}$/);
@@ -72,7 +73,7 @@ export async function gradeVendedoresRoutes(app: FastifyInstance) {
   });
 
   app.get('/moda/grade/curva-tamanhos', verVendas, async (req: any) => {
-    const q = z.object({ de: z.coerce.date(), ate: z.coerce.date(), filialId: z.string().optional(), categoriaId: z.string().optional() }).parse(req.query);
+    const q = z.object({ de: zDataReal(), ate: zDataReal(), filialId: z.string().optional(), categoriaId: z.string().optional() }).parse(req.query);
     const filialId = filtroDeFilial(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_RELATORIOS), q.filialId) ?? null;
     return curvaDeTamanhos({ empresaId: req.user.empresaId, de: q.de, ate: q.ate, filialId, categoriaId: q.categoriaId ?? null });
   });

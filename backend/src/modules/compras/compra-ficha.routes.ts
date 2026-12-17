@@ -13,6 +13,7 @@ import {
   EDITAVEIS, ENVIAVEIS, RECEBEM, ROTULO_STATUS, calcularTotais, confirmarRecebimento, cronograma, numeroExibido, pdfDoPedido, proximoNumeroCompra,
 } from './compra.service.js';
 import { canaisDaEmpresa, enviarPedidoPorEmail, enviarPedidoPorWhatsApp, linkConversaWhatsApp, type ResultadoCanal } from './canais-envio.js';
+import { zDia } from '../../lib/data-calendario.js';
 
 /**
  * Módulo Compras — ficha completa e telas de acompanhamento (prefixo /api/v1/compras).
@@ -21,7 +22,7 @@ import { canaisDaEmpresa, enviarPedidoPorEmail, enviarPedidoPorWhatsApp, linkCon
  */
 
 const num = (v: Prisma.Decimal | number | null | undefined) => (v == null ? null : Number(v));
-const data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional();
+const data = zDia().nullable().optional();
 const dinheiro = z.number().finite().min(0).max(1e10);
 
 const itemSchema = z.object({

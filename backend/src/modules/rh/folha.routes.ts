@@ -8,6 +8,7 @@ import { apurarFolha } from '../../lib/folha.js';
 import { apurarFgtsDaFolha, efeitoNaBaseFgts, ehEmpregado, enquadrarFgts, fgtsSobreValor, OBS_SOMA_MANUAL } from '../../lib/fgts.js';
 import { gerarPdf, type Bloco } from '../../lib/pdf.js';
 import { dataBr, valorBr, empresaDoUsuario } from './rh.utils.js';
+import { zDia } from '../../lib/data-calendario.js';
 
 /**
  * Folha de Pagamento \u2014 rotas.
@@ -502,8 +503,8 @@ export async function folhaRoutes(app: FastifyInstance) {
 
     const d = z.object({
       status: z.enum(['PENDENTE', 'PAGO']).optional(),
-      dataPrevista: z.string().nullable().optional(),
-      dataPagamento: z.string().nullable().optional(),
+      dataPrevista: z.union([z.literal(''), zDia()]).nullable().optional(),
+      dataPagamento: z.union([z.literal(''), zDia()]).nullable().optional(),
       formaPagamento: z.string().max(40).nullable().optional(),
       valorPago: z.number().min(0).nullable().optional(),
       observacoes: z.string().max(500).nullable().optional(),
@@ -856,7 +857,7 @@ export async function folhaRoutes(app: FastifyInstance) {
   app.put('/rh/decimo-terceiro/:id/pagamento', { preHandler: [(app as any).authenticate, await permissaoMiddleware('rh', 'editar')] }, async (req: any) => {
     const { parcela, dataPagamento, observacoes } = z.object({
       parcela: z.enum(['PRIMEIRA', 'SEGUNDA']),
-      dataPagamento: z.string().optional(),
+      dataPagamento: z.union([z.literal(''), zDia()]).optional(),
       observacoes: z.string().max(500).optional(),
     }).parse(req.body ?? {});
 

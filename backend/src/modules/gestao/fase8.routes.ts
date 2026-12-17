@@ -20,8 +20,9 @@ import {
 } from '../rh/escala-banco.service.js';
 import { solicitarFerias, aprovarFerias, recusarFerias, desistirDoPedido, listarPedidos, funcionarioDoUsuario } from '../rh/ferias-pedido.service.js';
 import { simularModelo, aplicarModelo } from '../parametros/modelo-ramo.service.js';
+import { zDia } from '../../lib/data-calendario.js';
 
-const DATA = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data em AAAA-MM-DD.');
+const DATA = zDia('Data em AAAA-MM-DD.');
 const PERIODO = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Período em AAAA-MM.');
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora em HH:MM.');
 

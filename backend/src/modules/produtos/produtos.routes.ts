@@ -12,6 +12,7 @@ import {
   registrarHistoricoPrecos, sincronizarCodigoPrincipal, soCamposErp, validarReferenciasDosCampos,
 } from './produto-campos.js';
 import { validarMudancaDeTipo } from './kit.service.js';
+import { zDataOuInstante } from '../../lib/data-calendario.js';
 
 const origemSchema = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO']);
 const codigoBarrasSchema = z.string().regex(/^(?:\d{8}|\d{12}|\d{13})$/, 'Código de barras deve ser um GTIN-8, UPC-A ou EAN-13 válido.').refine((codigo) => {
@@ -245,7 +246,7 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
         promocaoInicio: z.string().datetime().optional(),
         promocaoFim: z.string().datetime().optional(),
         promocaoLimite: z.number().int().positive().optional(),
-        validade: z.string().optional(),
+        validade: z.union([z.literal(''), zDataOuInstante()]).optional(),
         descricao: z.string().optional(),
         origem: origemSchema.default('MANUAL'),
       }).merge(camposErpSchema);
@@ -358,7 +359,7 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
           peso: z.string().optional(),
           ncm: z.string().optional(),
           descricao: z.string().optional(),
-          validade: z.string().optional(),
+          validade: z.union([z.literal(''), zDataOuInstante()]).optional(),
           quantidadeInicial: z.number().int().min(0).default(0),
           filialId: z.string().optional(),
           local: z.string().optional(),
@@ -495,7 +496,7 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
         promocaoInicio: z.string().datetime().nullable().optional(),
         promocaoFim: z.string().datetime().nullable().optional(),
         promocaoLimite: z.number().int().positive().nullable().optional(),
-        validade: z.string().nullable().optional(),
+        validade: z.union([z.literal(''), zDataOuInstante()]).nullable().optional(),
         descricao: z.string().nullable().optional(),
         origem: origemSchema.optional(),
       }).merge(camposErpSchema);
