@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 /**
  * Voz do NEXUS — a inteligência do NEXUS OS.
@@ -67,6 +68,6 @@ export async function gerarVozNatural(texto: string, voz = VOZ_NEXUS.voz): Promi
     await tts.ttsPromise(cleanText, tempFile);
     return await fs.readFile(tempFile);
   } finally {
-    await fs.unlink(tempFile).catch(() => undefined);
+    await fs.unlink(tempFile).catch(falhaIgnorada('tts/tts.service'));
   }
 }

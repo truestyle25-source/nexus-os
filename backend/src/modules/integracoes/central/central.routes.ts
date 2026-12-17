@@ -24,6 +24,7 @@ import { testarServidor } from './servidor.service.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { definirSistemaDaRequisicao } from '../../../lib/tenant-context.js';
 import { createRateLimiter } from '../../../middlewares/rateLimiter.js';
+import { falhaIgnorada } from '../../../lib/logger.js';
 
 // Limites (janela persistida no Postgres, vale entre instâncias). Testar/salvar fazem o
 // servidor conectar em hosts externos escolhidos pelo usuário: sem limite, a rota viraria
@@ -210,7 +211,7 @@ export async function whatsappWebhookRoutes(app: FastifyInstance): Promise<void>
     if (!cred) return reply.code(401).send();
     if (!assinaturaValida(bruto, req.headers['x-hub-signature-256'], cred.segredos.appSecret)) {
       // Registrado para o monitoramento de segurança da NEXUS AI (regra WEBHOOK_INVALIDO).
-      await registrarEvento({ empresaId: cred.empresaId, provedor: 'whatsapp', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'ASSINATURA_INVALIDA', mensagem: 'Aviso de webhook recusado: assinatura inválida.' }).catch(() => undefined);
+      await registrarEvento({ empresaId: cred.empresaId, provedor: 'whatsapp', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'ASSINATURA_INVALIDA', mensagem: 'Aviso de webhook recusado: assinatura inválida.' }).catch(falhaIgnorada('integracoes/central/central.routes'));
       return reply.code(401).send();
     }
     let payload: unknown;
@@ -272,7 +273,7 @@ export async function cobrancasWebhookRoutes(app: FastifyInstance): Promise<void
     const esperado = Buffer.from(cred?.segredos.webhookToken ?? '');
     if (!cred) return reply.code(401).send();
     if (!esperado.length || recebido.length !== esperado.length || !timingSafeEqual(recebido, esperado)) {
-      await registrarEvento({ empresaId: cred.empresaId, provedor: 'asaas', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'ASSINATURA_INVALIDA', mensagem: 'Aviso de webhook recusado: token inválido.' }).catch(() => undefined);
+      await registrarEvento({ empresaId: cred.empresaId, provedor: 'asaas', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'ASSINATURA_INVALIDA', mensagem: 'Aviso de webhook recusado: token inválido.' }).catch(falhaIgnorada('integracoes/central/central.routes'));
       return reply.code(401).send();
     }
     const evento = String(req.body?.event ?? '');
@@ -299,7 +300,7 @@ export async function cobrancasWebhookRoutes(app: FastifyInstance): Promise<void
       assinatura: req.headers['x-signature'], requestId: req.headers['x-request-id'],
       dataId: String(req.query?.['data.id'] ?? req.body?.data?.id ?? ''), segredo: segredoWebhook,
     })) {
-      await registrarEvento({ empresaId: cred.empresaId, provedor: 'mercadopago', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'ASSINATURA_INVALIDA', mensagem: 'Aviso de webhook recusado: assinatura inválida.' }).catch(() => undefined);
+      await registrarEvento({ empresaId: cred.empresaId, provedor: 'mercadopago', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'ASSINATURA_INVALIDA', mensagem: 'Aviso de webhook recusado: assinatura inválida.' }).catch(falhaIgnorada('integracoes/central/central.routes'));
       return reply.code(401).send();
     }
     if (tipo === 'payment' && id) await conferirPagamento(cred.empresaId, 'mercadopago', id);

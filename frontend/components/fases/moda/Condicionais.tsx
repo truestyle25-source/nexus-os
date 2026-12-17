@@ -6,6 +6,7 @@ import api from '@/lib/api';
 import { Panel, SectionTitle, EmptyState, Badge } from '@/components/ui';
 import { formatBRL, formatDate } from '@/lib/format';
 import { campo, botao, botao2, th, tr, msgErro, num, chave, Aviso, Carregando, BuscaCliente, BuscaProduto, useFiliais, SeletorFilial, type ClienteResumo, type ProdutoResumo } from '../base';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 type Filtro = 'ABERTA' | 'vencidas' | 'ENCERRADA';
 
@@ -128,7 +129,7 @@ function Detalhe({ c, aoMudar }: { c: any; aoMudar: () => void }) {
   async function comprar() {
     setEnviando(true); setErro(null); setOk(null);
     try {
-      const cx = await api.get('/pdv/caixa/atual').then(({ data }) => data).catch(() => null);
+      const cx = await api.get('/pdv/caixa/atual').then(({ data }) => data).catch(falhaIgnorada('fases/moda/Condicionais', null));
       const valor = Math.round(valorMarcado * 100) / 100;
       await api.post(`/condicionais/${c.id}/comprar`, { itens: marcadas, caixaId: cx?.id ?? cx?.caixa?.id ?? undefined, formaPagamento: forma, pagamentos: [{ forma, valor }] }, { headers: { 'x-idempotency-key': chave() } });
       setOk(`Venda de ${formatBRL(valor)} registrada no caixa.`); setQtd({}); aoMudar();

@@ -27,6 +27,7 @@ import {
   type OrderML,
   type RelatorioItemProduto,
 } from './mercadolivre-sync.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 /** Tópicos que alteram PEDIDOS (inclui pagamentos de pedidos). */
 const TOPICOS_DE_PEDIDO = new Set(['order', 'orders', 'orders_v2', 'payments']);
@@ -340,7 +341,7 @@ export async function processarNotificacaoML(notificacao: NotificacaoML): Promis
     const msg = err instanceof Error ? err.message : 'Falha ao processar a notificação.';
     await concluirIdempotencia(aquisicao.id, {
       status: 'REJEITADA', responseStatus: 502, responseBody: { recurso, erro: msg },
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('integracoes/mercadolivre-notificacoes.service'));
     const classificacao = classificarFalhaNotificacaoML(err instanceof ErroDeNegocio ? err.status : undefined);
     return { classificacao, processada: false, detalhe: msg };
   }

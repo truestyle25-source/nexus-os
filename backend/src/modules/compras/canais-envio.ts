@@ -138,9 +138,10 @@ export async function enviarPorWhatsApp(p: { telefone: string; mensagem: string;
 import { credenciaisInternas } from '../integracoes/central/central.service.js';
 import { enviarDocumentoWhatsApp } from '../integracoes/central/whatsapp.service.js';
 import { enviarEmail as enviarEmailDaEmpresa } from '../integracoes/central/email.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 async function conectadoNaCentral(empresaId: string, provedor: 'whatsapp' | 'email-conta') {
-  const c = await credenciaisInternas(empresaId, provedor).catch(() => null);
+  const c = await credenciaisInternas(empresaId, provedor).catch(falhaIgnorada('compras/canais-envio', null));
   return c && c.status === 'CONECTADO' ? c : null;
 }
 

@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import api, { getToken } from '@/lib/api';
 import { mensagemDeErro } from '@/lib/produto-ficha';
 import { Alternador, Aviso, Botao, CampoSelecao, Grade, Metrica, Secao, Selo, Tabela, estilos as s, type Coluna } from '@/components/produto/ui';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 type Campo = string;
 type DefCampo = { campo: Campo; rotulo: string; obrigatorio?: boolean; ajuda?: string };
@@ -181,7 +182,7 @@ function ImportacaoConteudo() {
         setFiliais(l);
         if (l.length === 1) setFilialId(l[0].id);
       })
-      .catch(() => {});
+      .catch(falhaIgnorada('importacao/page'));
   }, []);
 
   async function abrirArquivo(f: File | undefined) {

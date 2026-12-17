@@ -17,6 +17,7 @@ import {
   type ModeloFiscal,
 } from './nfce.service.js';
 import { reemitirDocumentoAvulso } from './notas-avulsas.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 /* ------------------------- 1.2 Motivo em português ------------------------- */
 
@@ -69,7 +70,7 @@ export async function listarPendencias(empresaId: string, limiteFilial: string |
   const docs = todos.filter((d) => !(d.vendaId && canceladas.has(d.vendaId) && (d.status === 'REJEITADO' || d.status === 'PENDENTE_DADOS' || d.status === 'PENDENTE')));
 
   // Vendas finalizadas dos últimos 7 dias sem nenhuma nota, quando a empresa emite automaticamente.
-  const provedor = await provedorFiscalDaEmpresa(empresaId).catch(() => null);
+  const provedor = await provedorFiscalDaEmpresa(empresaId).catch(falhaIgnorada('fiscal/fiscal-atencao.service', null));
   let semNota: Array<{ id: string; filialId: string | null; total: unknown; createdAt: Date }> = [];
   if (provedor?.emitirAutomatico) {
     const desde = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
@@ -258,7 +259,7 @@ export async function pacoteDoMes(empresaId: string, mes: string, limiteFilial: 
   const totalDe = new Map(vendas.map((v) => [v.id, Number(v.total)]));
   const inutilizacoes = await prisma.fiscalInutilizacao.findMany({ where: { empresaId, ...filtroFilial, status: 'AUTORIZADO', createdAt: { gte: inicio, lt: fim } } });
 
-  const provedor = await provedorFiscalDaEmpresa(empresaId).catch(() => null);
+  const provedor = await provedorFiscalDaEmpresa(empresaId).catch(falhaIgnorada('fiscal/fiscal-atencao.service', null));
   const zip = new JSZip();
   const faltando: string[] = [];
   const baixar = async (url: string | null | undefined, caminho: string) => {

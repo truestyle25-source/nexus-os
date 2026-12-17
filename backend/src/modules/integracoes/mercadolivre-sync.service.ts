@@ -50,6 +50,7 @@ import { chamarML } from './mercadolivre-api.client.js';
 import { adquirirIdempotencia, concluirIdempotencia } from '../../lib/idempotencia.js';
 import { dataOperacionalDate } from '../../lib/fuso.js';
 import { aplicarMovimento } from '../estoque/estoque.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 // ---------------------------------------------------------------------------
 // Tipos dos recursos da API (somente os campos que a integração usa)
@@ -411,7 +412,7 @@ export async function sincronizarProdutos(params: {
       qtdTotal: consultados,
       qtdImportada: 0,
       qtdErro: Math.max(falhas.length, 1),
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('integracoes/mercadolivre-sync.service'));
     throw err;
   }
 }
@@ -641,7 +642,7 @@ export async function sincronizarEstoque(params: {
       qtdTotal: relatorio.length,
       qtdImportada: 0,
       qtdErro: Math.max(falhas.length, 1),
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('integracoes/mercadolivre-sync.service'));
     throw err;
   }
 }
@@ -873,7 +874,7 @@ export async function importarPedidoML(params: {
   if (aquisicao.duplicada && aquisicao.status === 'REJEITADA') {
     // Tentativa anterior falhou SEM criar venda: libera reprocessamento com
     // a MESMA chave (nunca uma segunda venda — camada 1 já garantiu isso).
-    await prisma.idempotencyKey.delete({ where: { id: aquisicao.id } }).catch(() => undefined);
+    await prisma.idempotencyKey.delete({ where: { id: aquisicao.id } }).catch(falhaIgnorada('integracoes/mercadolivre-sync.service'));
     aquisicao = await adquirirIdempotencia(inputAquisicao);
   }
   if (aquisicao.duplicada) {
@@ -956,7 +957,7 @@ export async function importarPedidoML(params: {
       status: 'REJEITADA',
       responseStatus: 400,
       responseBody: { erro: msg },
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('integracoes/mercadolivre-sync.service'));
     return { acao: 'erro', vendaId: null, detalhe: msg };
   }
 }
@@ -1100,7 +1101,7 @@ export async function sincronizarPedidos(params: {
       qtdTotal: consultados,
       qtdImportada: 0,
       qtdErro: Math.max(falhas.length, 1),
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('integracoes/mercadolivre-sync.service'));
     throw err;
   }
 }

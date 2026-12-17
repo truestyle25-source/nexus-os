@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import api from '@/lib/api';
 import { Panel, SectionTitle } from '@/components/ui';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 /**
  * Etapa B · S3 — primeiro acesso guiado. Aparece no Dashboard até o cliente concluir
@@ -18,7 +19,7 @@ export default function PrimeirosPassos() {
 
   useEffect(() => {
     let vivo = true;
-    api.get<Guia>('/empresa/guia').then(({ data }) => { if (vivo) setGuia(data); }).catch(() => {});
+    api.get<Guia>('/empresa/guia').then(({ data }) => { if (vivo) setGuia(data); }).catch(falhaIgnorada('assinatura/PrimeirosPassos'));
     return () => { vivo = false; };
   }, []);
 

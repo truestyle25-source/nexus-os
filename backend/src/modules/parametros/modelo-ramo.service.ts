@@ -18,6 +18,7 @@ import { garantirCatalogoPadrao } from '../produtos/catalogo-produtos.service.js
 import { MODELOS_POR_RAMO, type ValorParametro } from './catalogo.js';
 import { gravarParametros, type Autor } from './parametros.service.js';
 import { salvarJornada, type JornadaEntrada } from '../rh/escala-banco.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 export type RamoModelo = 'MERCADO' | 'ROUPAS' | 'ALIMENTACAO';
 
@@ -127,6 +128,6 @@ export async function aplicarModelo(empresaId: string, ramo: string, autor: Auto
   await registrarAuditoria({
     empresaId, usuarioId: autor.usuarioId, acao: 'ALTERAR_CONFIG', entidade: 'ModeloRamo', entidadeId: m.ramo, origem: 'MANUAL',
     valorNovo: { categorias: s.categorias.criar, parametros: parametrosGravados, setores: s.setores.criar, jornadas: s.jornadas.criar } as any,
-  }).catch(() => undefined);
+  }).catch(falhaIgnorada('parametros/modelo-ramo.service'));
   return { ...s, parametros: { ...s.parametros, gravados: parametrosGravados } };
 }

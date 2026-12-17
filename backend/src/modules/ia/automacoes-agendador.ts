@@ -15,6 +15,7 @@ import { concluirExecucao, reivindicarExecucaoPorIntervalo } from '../../lib/tar
 import { logDe } from '../../lib/logger.js';
 import { executarRegrasCadastradas } from './automacoes.service.js';
 import { enviarResumosDeAlertas } from './alertas-email.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const log = logDe('automacoes');
 const TAREFA = 'automacoes-regras';
@@ -60,7 +61,7 @@ export async function cicloAutomacoes(agora = new Date()): Promise<{ executou: b
     if (r.alertas || r.falhas) log.info({ ...r, evento: 'automacoes_ciclo' }, 'regras de automação executadas');
     return { executou: true, empresas: r.empresas, alertas: r.alertas };
   } catch (err) {
-    await concluirExecucao(TAREFA, { sucesso: false, erro: err instanceof Error ? err.message : String(err) }).catch(() => undefined);
+    await concluirExecucao(TAREFA, { sucesso: false, erro: err instanceof Error ? err.message : String(err) }).catch(falhaIgnorada('ia/automacoes-agendador'));
     throw err;
   }
 }

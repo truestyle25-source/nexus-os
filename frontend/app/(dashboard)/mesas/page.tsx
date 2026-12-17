@@ -10,6 +10,7 @@ import Delivery from '@/components/fases/mesas/Delivery';
 import Garcom from '@/components/fases/mesas/Garcom';
 import Operacao from '@/components/fases/mesas/Operacao';
 import SetoresQr from '@/components/fases/mesas/SetoresQr';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 /**
  * Mesas e comandas (etapa D, alimentação). Feita para o celular do garçom também:
@@ -66,7 +67,7 @@ function Salao() {
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get<{ filiais: Filial[] } | Filial[]>('/filiais').then(({ data }) => { const f = Array.isArray(data) ? data : data?.filiais ?? []; setFiliais(f); setFilialId((x) => x || f[0]?.id || ''); }).catch(() => {});
+    api.get<{ filiais: Filial[] } | Filial[]>('/filiais').then(({ data }) => { const f = Array.isArray(data) ? data : data?.filiais ?? []; setFiliais(f); setFilialId((x) => x || f[0]?.id || ''); }).catch(falhaIgnorada('mesas/page'));
   }, []);
   const carregar = useCallback(() => {
     if (!filialId) return;
@@ -394,10 +395,10 @@ function EditorOpcoes({ produto, aoFechar }: { produto: { id: string; nome: stri
   const [grupos, setGrupos] = useState<Grupo[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [adicionalBusca, setAdicionalBusca] = useState<{ g: number; o: number; termo: string; lista: Array<{ id: string; nome: string }> } | null>(null);
-  useEffect(() => { api.get<Grupo[]>(`/produtos/${produto.id}/opcoes-preparo`).then(({ data }) => setGrupos(data ?? [])).catch(() => {}); }, [produto.id]);
+  useEffect(() => { api.get<Grupo[]>(`/produtos/${produto.id}/opcoes-preparo`).then(({ data }) => setGrupos(data ?? [])).catch(falhaIgnorada('mesas/page')); }, [produto.id]);
   useEffect(() => {
     if (!adicionalBusca || adicionalBusca.termo.trim().length < 2) return;
-    const t = setTimeout(() => { api.get('/produtos', { params: { search: adicionalBusca.termo.trim() } }).then(({ data }) => setAdicionalBusca((a) => (a ? { ...a, lista: (data?.produtos ?? []).slice(0, 6) } : a))).catch(() => {}); }, 250);
+    const t = setTimeout(() => { api.get('/produtos', { params: { search: adicionalBusca.termo.trim() } }).then(({ data }) => setAdicionalBusca((a) => (a ? { ...a, lista: (data?.produtos ?? []).slice(0, 6) } : a))).catch(falhaIgnorada('mesas/page')); }, 250);
     return () => clearTimeout(t);
   }, [adicionalBusca?.termo]); // eslint-disable-line react-hooks/exhaustive-deps
   const mudar = (fn: (g: Grupo[]) => void) => setGrupos((atual) => { const c = JSON.parse(JSON.stringify(atual)); fn(c); return c; });

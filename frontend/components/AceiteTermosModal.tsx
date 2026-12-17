@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import api, { getToken } from '@/lib/api';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 interface Situacao {
   aceito: boolean;
@@ -27,7 +28,7 @@ export default function AceiteTermosModal() {
     let vivo = true;
     api.get<Situacao>('/termos/situacao')
       .then(({ data }) => { if (vivo && data) setSit(data); })
-      .catch(() => {});
+      .catch(falhaIgnorada('AceiteTermosModal'));
     return () => { vivo = false; };
   }, []);
 

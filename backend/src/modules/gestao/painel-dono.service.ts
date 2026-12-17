@@ -12,6 +12,7 @@ import { painelPerdas } from '../mercado/perdas-caixa.service.js';
 import { carteira } from '../roupas/crediario.service.js';
 import { horaLocal } from '../comandas/operacao-restaurante.service.js';
 import { diaLocal, equipeDoDia, linhasDaEquipe } from '../rh/equipe-do-dia.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const variacao = (a: number, b: number) => (b > 0 ? r2(((a - b) / b) * 100) : null);
@@ -60,11 +61,11 @@ export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; 
     FROM "Estoque" e JOIN "Produto" p ON p."id" = e."produtoId"
     WHERE e."empresaId" = ${empresaId} ${p.filialId ? Prisma.sql`AND e."filialId" = ${p.filialId}` : Prisma.empty}`);
   const [perdas, cred, delivery, equipe] = await Promise.all([
-    painelPerdas(empresaId, { de: p.de, ate: p.ate, filialId: p.filialId }).catch(() => null),
-    carteira(empresaId, { filialId: p.filialId, de: p.de, ate: p.ate }, hoje).catch(() => null),
+    painelPerdas(empresaId, { de: p.de, ate: p.ate, filialId: p.filialId }).catch(falhaIgnorada('gestao/painel-dono.service', null)),
+    carteira(empresaId, { filialId: p.filialId, de: p.de, ate: p.ate }, hoje).catch(falhaIgnorada('gestao/painel-dono.service', null)),
     prisma.pedidoDelivery.groupBy({ by: ['status'], where: { empresaId, createdAt: { gte: p.de, lt: p.ate }, ...(p.filialId ? { filialId: p.filialId } : {}) }, _count: { _all: true } }),
     // Quem trabalha, folga ou está de férias HOJE (escala do RH). Falha aqui não derruba o resumo.
-    equipeDoDia(empresaId, diaLocal(hoje), p.filialId).catch(() => null),
+    equipeDoDia(empresaId, diaLocal(hoje), p.filialId).catch(falhaIgnorada('gestao/painel-dono.service', null)),
   ]);
   const margem = r2(atual.total - atual.custo);
   const alertas: string[] = [];

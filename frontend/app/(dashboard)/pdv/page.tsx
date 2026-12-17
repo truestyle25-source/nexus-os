@@ -31,6 +31,7 @@ import { avaliarFormaOffline } from '@/lib/pdv/politicaOffline';
 import { recuperarCarrinho, salvarCarrinho, limparCarrinho as limparCarrinhoPersistido } from '@/lib/pdv/cartSession';
 import { adicionarEmbalagem, adicionarProduto, alterarQuantidade, removerProduto, subtotalDoCarrinho, totalComDesconto, aplicarPrecosClube, brutoDaLinha, descricaoPrecoDaLinha, beneficioDoMembro, type PrecoClube, type RegraBeneficioMembro } from '@/lib/pdv/carrinho';
 import type { ContextoLocal } from '@/lib/pdv/tipos';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 /** Uma parcela do pagamento múltiplo da venda. `recebido` = dinheiro entregue (troco = recebido − valor). */
 type PagamentoVenda = { id: string; forma: 'DINHEIRO' | 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'OUTRO'; valor: number; recebido?: number; referencia?: string; parcelas?: number };
@@ -738,7 +739,7 @@ export default function PDV() {
   useEffect(() => {
     if (loading || !contextoPdv || !filialId) return;
     if (carrinho.length === 0) {
-      void limparCarrinhoPersistido(contextoPdv).catch(() => undefined);
+      void limparCarrinhoPersistido(contextoPdv).catch(falhaIgnorada('pdv/page'));
       return;
     }
     void salvarCarrinho({

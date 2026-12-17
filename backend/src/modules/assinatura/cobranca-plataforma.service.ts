@@ -26,6 +26,7 @@ import { esquecerAcesso } from './acesso.service.js';
 import { CATALOGO_PLANOS, type Plano } from './planos.js';
 import { mensalidadeDaEmpresa, tabelaDePrecos, contarLojasCobradas } from './licenca.service.js';
 import type { Mensalidade } from './precos.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const BASE: Record<string, string> = { PRODUCAO: 'https://api.asaas.com/v3', SANDBOX: 'https://api-sandbox.asaas.com/v3' };
 const PAGO = new Set(['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH']);
@@ -230,7 +231,7 @@ export async function aplicarPagamentoConfirmado(pagamentoAsaasId: string) {
     const venc = p.dueDate ? new Date(`${p.dueDate}T12:00:00Z`) : new Date();
     const desde = assinatura.atrasadaDesde && assinatura.atrasadaDesde < venc ? assinatura.atrasadaDesde : venc;
     await prisma.assinatura.update({ where: { id: assinatura.id }, data: { status: 'ATRASADA', atrasadaDesde: desde } });
-    if (assinatura.status !== 'ATRASADA') void avisarAtraso(assinatura.empresaId, desde, p.invoiceUrl ?? null).catch(() => undefined);
+    if (assinatura.status !== 'ATRASADA') void avisarAtraso(assinatura.empresaId, desde, p.invoiceUrl ?? null).catch(falhaIgnorada('assinatura/cobranca-plataforma.service'));
   }
   esquecerAcesso(assinatura.empresaId);
   return { aplicado: true };

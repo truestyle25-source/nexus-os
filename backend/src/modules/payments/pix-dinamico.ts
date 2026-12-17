@@ -22,6 +22,7 @@ import { prisma } from '../../lib/prisma.js';
 import { ErroDeNegocio, FuncionalidadeNaoConfigurada, NaoEncontrado } from '../../lib/erros.js';
 import { credenciaisInternas } from '../integracoes/central/central.service.js';
 import { ASAAS_BASE } from '../integracoes/central/adaptadores.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 export const mensagemPixSemProvedor =
   'PIX indisponível: conecte o Asaas ou o Mercado Pago da empresa em Central de Integrações para gerar e confirmar o PIX no caixa.';
@@ -85,7 +86,8 @@ function erroDaDevolucao(nome: string, r: { status: number; json: any }): ErroDe
   return new ErroDeNegocio(`${nome} recusou a devolução do PIX: ${String(detalhe).slice(0, 200)}`, 502);
 }
 
-function provedorAsaas(cred: { config: Record<string, string>; segredos: Record<string, string> }): ProvedorPix {
+/** Exportado só para o teste de contrato (tests/pix-provedores-contrato.test.ts). */
+export function provedorAsaas(cred: { config: Record<string, string>; segredos: Record<string, string> }): ProvedorPix {
   const base = ASAAS_BASE[cred.config.ambiente] ?? ASAAS_BASE.PRODUCAO;
   const h = { access_token: cred.segredos.apiKey };
   return {
@@ -131,7 +133,8 @@ function provedorAsaas(cred: { config: Record<string, string>; segredos: Record<
   };
 }
 
-function provedorMercadoPago(cred: { segredos: Record<string, string> }): ProvedorPix {
+/** Exportado só para o teste de contrato (tests/pix-provedores-contrato.test.ts). */
+export function provedorMercadoPago(cred: { segredos: Record<string, string> }): ProvedorPix {
   const h = { Authorization: `Bearer ${cred.segredos.accessToken}` };
   return {
     id: 'mercadopago',
@@ -177,7 +180,7 @@ export async function provedorPixDaEmpresa(empresaId: string, preferido?: IdProv
     return p ? { ...p, registroId: null } : null;
   }
   for (const id of preferido ? [preferido] : (['asaas', 'mercadopago'] as const)) {
-    const cred = await credenciaisInternas(empresaId, id).catch(() => null);
+    const cred = await credenciaisInternas(empresaId, id).catch(falhaIgnorada('payments/pix-dinamico', null));
     if (!cred || cred.status !== 'CONECTADO') continue;
     const p = id === 'asaas' ? provedorAsaas(cred) : provedorMercadoPago(cred);
     return { ...p, registroId: cred.id };
@@ -211,7 +214,7 @@ export async function gerarPixPdv(p: { empresaId: string; usuarioId: string | nu
     await prisma.pixCobranca.update({ where: { id: linha.id }, data: { idProvedor: c.idProvedor, payload: c.copiaECola } });
     return { txid: linha.txid, payload: c.copiaECola, copiaECola: c.copiaECola, qrCodeBase64: c.qrCodeBase64, valor, expiraEm: expiraEm.toISOString(), provedor: NOME_GRAVADO[provedor.id] };
   } catch (e) {
-    await prisma.pixCobranca.update({ where: { id: linha.id }, data: { status: 'CANCELADO', statusProvedor: 'FALHA_AO_CRIAR' } }).catch(() => undefined);
+    await prisma.pixCobranca.update({ where: { id: linha.id }, data: { status: 'CANCELADO', statusProvedor: 'FALHA_AO_CRIAR' } }).catch(falhaIgnorada('payments/pix-dinamico'));
     throw e;
   }
 }

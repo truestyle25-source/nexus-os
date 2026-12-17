@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { abrirComanda, lancarItem, normalizarOpcoes, validarEscolhas } from './comandas.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -239,7 +240,7 @@ export async function aceitarPedidoQr(empresaId: string, usuarioId: string, id: 
     // e o pedido volta a esperar (o garçom vê o motivo). Aceitar de novo não duplica itens.
     if (lancados.length) {
       const idsLancados = lancados.map((x) => x.id);
-      await prisma.impressaoCozinha.deleteMany({ where: { empresaId, itemIds: { hasSome: idsLancados } } }).catch(() => undefined);
+      await prisma.impressaoCozinha.deleteMany({ where: { empresaId, itemIds: { hasSome: idsLancados } } }).catch(falhaIgnorada('comandas/alimentacao.service'));
       await prisma.comandaItem.deleteMany({ where: { empresaId, id: { in: idsLancados }, vendaId: null } });
     }
     await prisma.pedidoQr.update({ where: { id }, data: { status: 'AGUARDANDO', decididoPorId: null, decididoEm: null, motivo: e instanceof Error ? e.message.slice(0, 200) : 'Erro ao lançar' } });

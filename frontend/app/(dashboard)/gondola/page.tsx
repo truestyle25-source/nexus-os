@@ -8,6 +8,7 @@ import { formatBRL, formatDate } from '@/lib/format';
 import { svgEan } from '@/lib/codigo-barras-svg';
 import Promocoes from '@/components/fases/mercado/Promocoes';
 import Perdas from '@/components/fases/mercado/Perdas';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 /**
  * Gôndola (etapa C, mercados): validade e lote, sugestão de compra com curva ABC,
@@ -38,14 +39,14 @@ export default function GondolaPage() {
   const [filialId, setFilialId] = useState('');
   const [soBalanca, setSoBalanca] = useState(false);
   useEffect(() => {
-    api.get<{ filiais: Filial[] } | Filial[]>('/filiais').then(({ data }) => setFiliais(Array.isArray(data) ? data : data?.filiais ?? [])).catch(() => {});
+    api.get<{ filiais: Filial[] } | Filial[]>('/filiais').then(({ data }) => setFiliais(Array.isArray(data) ? data : data?.filiais ?? [])).catch(falhaIgnorada('gondola/page'));
     api.get<{ modulos: string[] | null }>('/assinatura/acesso')
       .then(({ data }) => {
         const so = Array.isArray(data?.modulos) && !data.modulos.includes('varejo');
         setSoBalanca(so);
         if (so) setAba('balanca');
       })
-      .catch(() => {});
+      .catch(falhaIgnorada('gondola/page'));
   }, []);
   const abas = soBalanca ? ABAS.filter((a) => !ABAS_VAREJO.includes(a.key)) : ABAS;
 
@@ -331,10 +332,10 @@ function Balanca({ filialId }: { filialId: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [resumo, setResumo] = useState<{ total: number; semCodigo: string[] } | null>(null);
   useEffect(() => {
-    api.get('/empresa/balanca').then(({ data }) => setCfg(data)).catch(() => {});
+    api.get('/empresa/balanca').then(({ data }) => setCfg(data)).catch(falhaIgnorada('gondola/page'));
   }, []);
   useEffect(() => {
-    api.get('/produtos/carga-balanca', { params: { formato: 'json', ...(filialId ? { filialId } : {}) } }).then(({ data }) => setResumo(data)).catch(() => {});
+    api.get('/produtos/carga-balanca', { params: { formato: 'json', ...(filialId ? { filialId } : {}) } }).then(({ data }) => setResumo(data)).catch(falhaIgnorada('gondola/page'));
   }, [filialId]);
   async function salvar() {
     if (!cfg) return;

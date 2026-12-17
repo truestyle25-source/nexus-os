@@ -7,6 +7,7 @@
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import { getApiBaseUrl } from '@/lib/api';
 import { formatBRL } from '@/lib/format';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 type Grupo = { grupo: string; obrigatorio: boolean; maximo: number; opcoes: Array<{ nome: string }> };
 type Item = { id: string; nome: string; descricao: string | null; grupo: string; preco: number; precoDe: number | null; foto: string | null; opcoes: Grupo[] };
@@ -35,7 +36,7 @@ export default function CardapioPublico({ params }: { params: Promise<{ token: s
   useEffect(() => { chamar<Cardapio>(`/publico/cardapio/${encodeURIComponent(token)}`).then(setC).catch((e) => setErro(e.message)); }, [token]);
   const acompanhar = useCallback(() => {
     if (!pedido || pedido.status !== 'AGUARDANDO') return;
-    chamar<{ id: string; status: string; motivo: string | null }>(`/publico/cardapio/${encodeURIComponent(token)}/pedidos/${pedido.id}`).then(setPedido).catch(() => undefined);
+    chamar<{ id: string; status: string; motivo: string | null }>(`/publico/cardapio/${encodeURIComponent(token)}/pedidos/${pedido.id}`).then(setPedido).catch(falhaIgnorada('cardapio/[token]/page'));
   }, [pedido, token]);
   useEffect(() => { const t = setInterval(acompanhar, 8000); return () => clearInterval(t); }, [acompanhar]);
 

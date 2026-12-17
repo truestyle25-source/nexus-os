@@ -27,6 +27,7 @@ import {
   type DadosFiscais, type Regime, type TipoCodigo,
 } from './produto-regras.js';
 import { zDataOuInstante } from '../../lib/data-calendario.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
@@ -646,7 +647,7 @@ export async function produtoFichaRoutes(app: FastifyInstance): Promise<void> {
       prisma.compraItem.findFirst({ where: { produtoId: id, compra: { empresaId } }, orderBy: { compra: { dataCompra: 'desc' } }, select: { compra: { select: { dataCompra: true } } } }),
       prisma.compra.findMany({ where: { empresaId, itens: { some: { produtoId: id } } }, select: { fornecedorId: true }, distinct: ['fornecedorId'] }),
       prisma.integracaoExterno.findFirst({ where: { empresaId, tipo: 'MERCADO_LIVRE' }, select: { status: true } }),
-      prisma.shopeeConexao.findFirst({ where: { empresaId }, select: { status: true } }).catch(() => null),
+      prisma.shopeeConexao.findFirst({ where: { empresaId }, select: { status: true } }).catch(falhaIgnorada('produtos/produto-ficha.routes', null)),
       prisma.chaveApi.count({ where: { empresaId, status: 'ATIVA' } }),
       prisma.empresa.findFirst({ where: { id: empresaId }, select: { regimeTributario: true } }),
     ]);

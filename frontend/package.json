@@ -6,7 +6,8 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "lint": "eslint ."
   },
   "dependencies": {
     "chart.js": "^4.5.1",
@@ -24,8 +25,10 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "10.4.20",
+    "eslint": "10.17.0",
+    "eslint-config-next": "16.5.1",
     "fake-indexeddb": "^6.2.5",
-    "postcss": "8.4.41",
+    "postcss": "8.5.35",
     "tailwindcss": "3.4.10",
     "tsx": "^4.23.15",
     "typescript": "5.5.4"

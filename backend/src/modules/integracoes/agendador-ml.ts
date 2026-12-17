@@ -41,6 +41,7 @@ import {
   sincronizarEstoque,
   sincronizarPedidos,
 } from './mercadolivre-sync.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 export type TipoTarefaML = 'MERCADO_LIVRE_PRODUTOS' | 'MERCADO_LIVRE_ESTOQUE' | 'MERCADO_LIVRE_PEDIDOS';
 
@@ -347,7 +348,7 @@ async function executarTarefa(tarefa: {
       log.error({ err: falhaDeGravacao, tarefaId: tarefa.id }, 'falha ao registrar erro da tarefa');
       await prisma.sincronizacaoTarefa
         .update({ where: { id: tarefa.id }, data: { status: 'AGUARDANDO', leaseExpiraEm: null, instanciaId: null } })
-        .catch(() => undefined);
+        .catch(falhaIgnorada('integracoes/agendador-ml'));
     }
     return true;
   }

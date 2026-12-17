@@ -30,6 +30,7 @@ import { emitirCrachaConsumidor, lerCrachaConsumidor, VALIDADE_SESSAO_CONSUMIDOR
 import { TERMOS_OBRIGATORIOS_CADASTRO, termosPendentes, termosVigentes } from './consentimento.service.js';
 import { enviarEmailRedefinicaoClube, enviarEmailTentativaCadastroClube, enviarEmailVerificacaoClube } from './emails-clube.js';
 import { zDia } from '../../lib/data-calendario.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const VALIDADE_VERIFICACAO_MS = 24 * 60 * 60 * 1000;
 const VALIDADE_REDEFINICAO_MS = 60 * 60 * 1000;
@@ -61,7 +62,7 @@ const auditar = (dados: { consumidorId?: string; contexto: string; ip?: string; 
   comoSistema('club:auditoria', () => registrarAuditoria({
     acao: 'EDITAR', entidade: 'ContaConsumidor', entidadeId: dados.consumidorId, origem: 'NEXUS_CLUB',
     ip: dados.ip, contexto: dados.contexto, valorNovo: dados.valorNovo,
-  })).catch(() => undefined);
+  })).catch(falhaIgnorada('clube/consumidor-auth.routes'));
 
 export async function exigirClube(_req: FastifyRequest, reply: FastifyReply) {
   if (!clubeHabilitado()) return reply.status(503).send({ error: 'O NEXUS CLUB ainda não está disponível.' });

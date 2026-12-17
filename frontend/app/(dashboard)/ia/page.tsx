@@ -37,6 +37,7 @@ import { DocumentosEmpresa, MemoriaEmpresa } from "@/components/nexus-ai/Conheci
 import { Aprovacoes, Automacoes, Inteligencia } from "@/components/nexus-ai/Automacoes";
 import { AvaliarResposta } from "@/components/nexus-ai/AvaliarResposta";
 import EsferaVoz from "@/components/nexus-ai/EsferaVoz";
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 type Message = { id: string; role: "user" | "assistant"; text: string; erro?: boolean; detalhes?: ResultadoIA["detalhes"]; execucaoId?: string | null; status?: string };
 type Painel = null | "historico" | "memoria" | "documentos" | "inteligencia" | "aprovacoes" | "automacoes";
@@ -181,7 +182,7 @@ export default function Page() {
       try {
         currentAudioRef.current.pause();
         currentAudioRef.current.currentTime = 0;
-      } catch {}
+      } catch { /* áudio já parado ou descartado pelo navegador: nada a fazer */ }
       currentAudioRef.current = null;
     }
   };
@@ -194,7 +195,7 @@ export default function Page() {
       try {
         const u = new URL(stored);
         if ((u.protocol === "http:" || u.protocol === "https:") && u.origin !== window.location.origin) baseUrl = u.origin;
-      } catch {}
+      } catch { /* endereço salvo inválido: usa o padrão */ }
     }
     const token = getToken();
     const response = await fetch(`${baseUrl}/api/v1/tts`, {
@@ -214,7 +215,7 @@ export default function Page() {
   const avisoTocandoRef = useRef<Promise<void> | null>(null);
   const prepararAvisos = () => {
     if (avisosRef.current.length) return;
-    void Promise.all(AVISOS_NEXUS.map((t) => obterAudioTTS(t).then((b) => URL.createObjectURL(b)).catch(() => null)))
+    void Promise.all(AVISOS_NEXUS.map((t) => obterAudioTTS(t).then((b) => URL.createObjectURL(b)).catch(falhaIgnorada('ia/page', null))))
       .then((urls) => { avisosRef.current = urls.filter((u): u is string => !!u); });
   };
   const tocarAviso = () => {
@@ -317,7 +318,7 @@ export default function Page() {
     if (!recognitionRef.current) return;
     try {
       recognitionRef.current.abort();
-    } catch {}
+    } catch { /* reconhecimento de voz ainda não tinha começado */ }
     try {
       recognitionRef.current.start();
       setIsRecording(true);
@@ -333,7 +334,7 @@ export default function Page() {
     if (!recognitionRef.current) return;
     try {
       recognitionRef.current.stop();
-    } catch {}
+    } catch { /* reconhecimento de voz já estava parado */ }
     setIsRecording(false);
   };
 

@@ -71,6 +71,8 @@ jobs:
         run: npx prisma generate
       - name: TypeScript
         run: npx tsc --noEmit -p tsconfig.json
+      - name: ESLint (só avisos por enquanto; não bloqueia)
+        run: npm run lint
       - name: Build
         run: npm run build
 
@@ -133,6 +135,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: TypeScript
         run: npx tsc --noEmit -p tsconfig.json
+      - name: ESLint (só avisos por enquanto; não bloqueia)
+        run: npm run lint
       - name: Testes
         run: npx tsx --test tests/*.test.ts
       - name: Build

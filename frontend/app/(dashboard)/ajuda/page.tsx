@@ -8,6 +8,7 @@ import { Panel, SectionTitle, EmptyState, Badge } from '@/components/ui';
 import { formatDate } from '@/lib/format';
 import ConversaChamado from '@/components/suporte/ConversaChamado';
 import AcessoDoSuporte from '@/components/suporte/AcessoDoSuporte';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 /**
  * Ajuda (etapa F · S7): artigos curtos por ramo e chamado de suporte com prazo de resposta.
@@ -40,7 +41,7 @@ export default function AjudaPage() {
   const [ramo, setRamo] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
   const [aberto, setAberto] = useState<string | null>(null);
-  useEffect(() => { api.get('/assinatura/acesso').then(({ data }) => setRamo(data.ramo ?? null)).catch(() => {}); }, []);
+  useEffect(() => { api.get('/assinatura/acesso').then(({ data }) => setRamo(data.ramo ?? null)).catch(falhaIgnorada('ajuda/page')); }, []);
 
   const artigos = useMemo(() => {
     const t = busca.trim().toLowerCase();
@@ -100,7 +101,7 @@ function NovoChamado() {
     } catch (e: any) { setAviso({ ok: false, texto: e?.response?.data?.error ?? e?.message ?? 'Não foi possível abrir o chamado.' }); } finally { setEnviando(false); }
   }
 
-  async function fechar(id: string) { await api.post(`/suporte/chamados/${id}/fechar`, {}).catch(() => undefined); carregar(); }
+  async function fechar(id: string) { await api.post(`/suporte/chamados/${id}/fechar`, {}).catch(falhaIgnorada('ajuda/page')); carregar(); }
 
   return (
     <div className="space-y-4">

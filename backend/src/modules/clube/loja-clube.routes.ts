@@ -37,6 +37,7 @@ import {
   STATUS_ABERTOS, STATUS_PARA_VENDA, atualizarPedidosPendentes, avancarPedido, cancelarPeloCliente, criarPedido, gerarPixDoPedido,
   lojaDoClube, normalizarBairro, pedidoParaCliente, precificar, produtoTaxaEntrega, quantidadeLivre, rotuloStatus,
 } from './loja-clube.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const quem = (req: FastifyRequest) => ((req as any).consumidor as ConsumidorAutenticado).id;
 const baseUrlPublica = () => {
@@ -48,7 +49,7 @@ const imagemPublica = (url: string | null) => (url && /^(https:\/\/|\/)/.test(ur
 const auditarCliente = (d: { empresaId: string; pedidoId: string; contexto: string; ip?: string }) =>
   comoSistema('club:auditoria', () => registrarAuditoria({
     empresaId: d.empresaId, acao: 'EDITAR', entidade: 'PedidoClube', entidadeId: d.pedidoId, origem: 'NEXUS_CLUB', ip: d.ip, contexto: d.contexto,
-  })).catch(() => undefined);
+  })).catch(falhaIgnorada('clube/loja-clube.routes'));
 
 /** Carteirinha ATIVA e ligada a um cadastro de cliente da loja: só assim dá para pedir. */
 async function membroQuePede(consumidorId: string, empresaId: string) {
@@ -123,7 +124,7 @@ export async function lojaClubeRoutes(app: FastifyInstance): Promise<void> {
         return Promise.all([
           quantidadeLivre(tx, clube.empresaId, filialId, visiveis.map((p) => p.id), agora),
           // Preço de UMA unidade de cada produto para este membro (o limite por compra é aplicado no pedido).
-          Promise.all(visiveis.map((p) => precificar(tx, { empresaId: clube.empresaId, filialId, clienteId: m.clienteId, itens: [{ produtoId: p.id, quantidade: 1 }], agora }).catch(() => null))),
+          Promise.all(visiveis.map((p) => precificar(tx, { empresaId: clube.empresaId, filialId, clienteId: m.clienteId, itens: [{ produtoId: p.id, quantidade: 1 }], agora }).catch(falhaIgnorada('clube/loja-clube.routes', null)))),
         ]);
       });
       return {
@@ -233,7 +234,7 @@ export async function lojaClubeRoutes(app: FastifyInstance): Promise<void> {
     return comEmpresaDoConsumidor(id, clube.empresaId, async () => {
       let p = await pedidoDoCliente(id, clube.empresaId, pedidoId);
       if (p.pagamento !== 'PIX') throw new ErroDeNegocio('Este pedido não é pago por PIX.', 422);
-      if (p.pixTxid && p.status === 'AGUARDANDO_PAGAMENTO') await consultarPixPdv(clube.empresaId, p.pixTxid, null).catch(() => undefined);
+      if (p.pixTxid && p.status === 'AGUARDANDO_PAGAMENTO') await consultarPixPdv(clube.empresaId, p.pixTxid, null).catch(falhaIgnorada('clube/loja-clube.routes'));
       await prisma.$transaction((tx) => atualizarPedidosPendentes(tx, clube.empresaId));
       p = await pedidoDoCliente(id, clube.empresaId, pedidoId);
       let pix = p.status === 'AGUARDANDO_PAGAMENTO' ? await pixAberto(clube.empresaId, p.pixTxid) : null;

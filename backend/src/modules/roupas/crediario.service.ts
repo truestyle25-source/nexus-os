@@ -20,6 +20,7 @@ import { gerarPdf } from '../../lib/pdf.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 import { registrarMovimento } from '../financeiro/financeiro-avancado.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | typeof prisma;
@@ -315,7 +316,7 @@ export async function enviarAvisosCrediario(hoje = new Date(), enviar?: (empresa
   for (const p of parcelas) {
     const emp = p.contrato.empresaId;
     if (!modelos.has(emp)) {
-      const c = await credenciaisInternas(emp, 'whatsapp').catch(() => null);
+      const c = await credenciaisInternas(emp, 'whatsapp').catch(falhaIgnorada('roupas/crediario.service', null));
       const nome = c && c.status === 'CONECTADO' && /^[a-z0-9_]{1,512}$/.test(c.config.modeloCrediario ?? '') ? c.config.modeloCrediario : null;
       modelos.set(emp, nome ? { nome, idioma: c!.config.idiomaModelo || 'pt_BR' } : null);
     }

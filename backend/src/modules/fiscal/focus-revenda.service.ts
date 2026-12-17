@@ -23,6 +23,7 @@ import { logDe } from '../../lib/logger.js';
 import { basicAuth } from '../integracoes/central/adaptadores.js';
 import { credenciaisInternas, registrarEvento } from '../integracoes/central/central.service.js';
 import { ehHomologacao } from '../../lib/ambiente.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const log = logDe('focus-revenda');
 const so = (v: unknown) => String(v ?? '').replace(/\D/g, '');
@@ -64,7 +65,7 @@ export async function cadastrarNaFocus(empresaId: string, usuarioId: string, ped
   if (!empresa?.cidade || (empresa?.estado ?? '').length !== 2) faltando.push('cidade e UF');
   if (faltando.length) throw new ErroDeNegocio(`Complete o cadastro da empresa antes: ${faltando.join(', ')}.`, 422);
 
-  const atual = await credenciaisInternas(empresaId, 'focusnfe').catch(() => null);
+  const atual = await credenciaisInternas(empresaId, 'focusnfe').catch(falhaIgnorada('fiscal/focus-revenda.service', null));
   const idFocus = atual?.config?.focusEmpresaId ? Number(atual.config.focusEmpresaId) : null;
   const corpo = {
     cnpj: so(empresa!.cnpj), nome: (empresa!.razaoSocial || empresa!.nome).slice(0, 120), nome_fantasia: empresa!.nome.slice(0, 120),
@@ -115,7 +116,7 @@ export async function cadastrarNaFocus(empresaId: string, usuarioId: string, ped
 
 /** Situação do certificado (sem segredo): para a tela Fiscal e o aviso de vencimento. */
 export async function situacaoCertificado(empresaId: string) {
-  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(() => null))?.config ?? null;
+  const cfg = (await credenciaisInternas(empresaId, 'focusnfe').catch(falhaIgnorada('fiscal/focus-revenda.service', null)))?.config ?? null;
   const validoAte = cfg?.certificadoValidoAte ? new Date(String(cfg.certificadoValidoAte)) : null;
   const dias = validoAte && !Number.isNaN(validoAte.getTime()) ? Math.floor((validoAte.getTime() - Date.now()) / 86_400_000) : null;
   return {

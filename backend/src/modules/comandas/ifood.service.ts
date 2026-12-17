@@ -16,6 +16,7 @@ import { credenciaisInternas, registrarEvento } from '../integracoes/central/cen
 import { chamarIfood, ErroIfood } from '../integracoes/central/ifood.js';
 import { comTenant, comoSistema } from '../../lib/tenant-context.js';
 import { criarPedido, mudarStatus, type AvisoCanal } from './delivery.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const ACAO_POR_STATUS: Record<string, string> = { CONFIRMADO: 'confirm', PREPARANDO: 'startPreparation', PRONTO: 'readyToPickup', SAIU: 'dispatch' };
 
@@ -106,7 +107,7 @@ export async function processarEventosIfood(empresaId: string) {
     const eventoId = String(ev.id ?? ''); const codigo = String(ev.code ?? ev.fullCode ?? ''); const pedidoId = String(ev.orderId ?? '');
     if (!eventoId || !pedidoId) continue;
     let reg = await prisma.ifoodEvento.findUnique({ where: { empresaId_eventoId: { empresaId, eventoId } } });
-    if (!reg) reg = await prisma.ifoodEvento.create({ data: { empresaId, eventoId, codigo, pedidoExternoId: pedidoId, merchantId: ev.merchantId ? String(ev.merchantId) : null } }).catch(() => null)
+    if (!reg) reg = await prisma.ifoodEvento.create({ data: { empresaId, eventoId, codigo, pedidoExternoId: pedidoId, merchantId: ev.merchantId ? String(ev.merchantId) : null } }).catch(falhaIgnorada('comandas/ifood.service', null))
       ?? await prisma.ifoodEvento.findUniqueOrThrow({ where: { empresaId_eventoId: { empresaId, eventoId } } });
     if (reg.processadoEm) { ack.push({ id: eventoId }); continue; }
     try {

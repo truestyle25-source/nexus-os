@@ -44,3 +44,21 @@ export const logger = pino(opcoesDeLog);
 export function logDe(componente: string) {
   return logger.child({ componente });
 }
+
+/**
+ * Para `.catch(...)` de passos auxiliares que NÃO podem derrubar a operação principal
+ * (auditoria, limpeza, notificação, leitura opcional). Antes eram `.catch(() => {})`
+ * e a falha sumia sem rastro (achado A-03). Agora o resultado continua o mesmo
+ * (devolve `valor`), mas a falha fica registrada no log com o local.
+ *
+ *   await registrarAuditoria(...).catch(falhaIgnorada('nfce/evento'));
+ *   const cred = await credenciaisInternas(...).catch(falhaIgnorada('pix/credenciais', null));
+ */
+export function falhaIgnorada(local: string): (erro: unknown) => undefined;
+export function falhaIgnorada<T>(local: string, valor: T): (erro: unknown) => T;
+export function falhaIgnorada<T>(local: string, valor?: T) {
+  return (erro: unknown) => {
+    logger.warn({ local, erro: erro instanceof Error ? erro.message : String(erro) }, 'falha ignorada em passo auxiliar');
+    return valor;
+  };
+}

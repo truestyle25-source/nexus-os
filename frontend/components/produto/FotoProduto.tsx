@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { Botao, CampoTexto, estilos } from './ui';
 import { fichaApi, mensagemDeErro, type Ficha, type UsoFotoIa } from '@/lib/produto-ficha';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 const TIPOS = ['image/jpeg', 'image/png', 'image/webp'];
 const LIMITE = 5 * 1024 * 1024;
@@ -49,7 +50,7 @@ export function FotoProduto({ ficha, link, onLink, podeEditar, onMudou }: {
   useEffect(() => {
     if (!podeEditar) return;
     let vivo = true;
-    fichaApi.usoFotoIa().then((u) => { if (vivo) setUso(u); }).catch(() => undefined);
+    fichaApi.usoFotoIa().then((u) => { if (vivo) setUso(u); }).catch(falhaIgnorada('produto/FotoProduto'));
     return () => { vivo = false; };
   }, [podeEditar]);
 
@@ -81,7 +82,7 @@ export function FotoProduto({ ficha, link, onLink, podeEditar, onMudou }: {
     } catch (e) {
       if (minha !== geracao.current) return;
       setAviso({ tom: 'erro', texto: mensagemDeErro(e) });
-      fichaApi.usoFotoIa().then(setUso).catch(() => undefined);
+      fichaApi.usoFotoIa().then(setUso).catch(falhaIgnorada('produto/FotoProduto'));
     } finally {
       if (minha === geracao.current) setGerando(false);
     }

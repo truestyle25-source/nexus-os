@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from './prisma.js';
 import { comoSistema } from './tenant-context.js';
 import { logDe } from './logger.js';
+import { falhaIgnorada } from './logger.js';
 
 const log = logDe('tarefa-agendada');
 
@@ -73,7 +74,7 @@ export async function executarUmaVezPorDia(nome: string, tarefa: () => Promise<v
     return { executou: true, sucesso: true };
   } catch (err) {
     const mensagem = err instanceof Error ? err.message : String(err);
-    await concluirExecucao(nome, { sucesso: false, erro: mensagem }).catch(() => undefined);
+    await concluirExecucao(nome, { sucesso: false, erro: mensagem }).catch(falhaIgnorada('lib/tarefa-agendada'));
     log.error({ err, tarefa: nome, duracaoMs: Date.now() - inicio, evento: 'tarefa_falhou' }, 'tarefa diária falhou');
     alertarErro({ origem: 'tarefa', onde: nome, erro: err });
     return { executou: true, sucesso: false };

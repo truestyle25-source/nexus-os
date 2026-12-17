@@ -15,6 +15,7 @@ import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { abrirComanda, lancarItem } from './comandas.service.js';
 import { enfileirarItem } from './alimentacao.service.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const arred2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -103,7 +104,7 @@ export async function criarPedido(p: NovoPedido) {
     try {
       for (const it of p.itens) {
         const item = await lancarItem({ empresaId: p.empresaId, usuarioId: p.usuarioId, comandaId: comanda.id, produtoId: it.produtoId, quantidade: it.quantidade, escolhas: it.escolhas ?? [], observacao: it.observacao ?? null });
-        await enfileirarItem(p.empresaId, item.id).catch(() => undefined);
+        await enfileirarItem(p.empresaId, item.id).catch(falhaIgnorada('comandas/delivery.service'));
       }
     } catch (e) {
       // Item inválido: desfaz o pedido inteiro (nada fica pela metade na cozinha).

@@ -9,6 +9,7 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { filialDoUsuario, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 import { prisma } from '../../lib/prisma.js';
 import { cancelarCartaoPdv, cartaoDisponivel, cobrarCartaoPdv, consultarCartaoPdv } from './pagamento-cartao.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const Id = z.object({ id: z.string().regex(/^[a-z0-9]{20,40}$/) });
 
@@ -36,7 +37,7 @@ export async function cartaoRoutes(app: FastifyInstance): Promise<void> {
     await registrarAuditoria({
       usuarioId: user.id, empresaId: user.empresaId, acao: 'CRIAR', entidade: 'CartaoCobranca', entidadeId: r.id,
       valorNovo: { valor: r.valor, tipo: r.tipo, parcelas: r.parcelas } as never, origem: 'MANUAL', ip: (req as any).ip,
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('payments/cartao.routes'));
     return r;
   });
 

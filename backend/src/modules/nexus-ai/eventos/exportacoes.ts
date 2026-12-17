@@ -7,6 +7,7 @@
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { registrarAuditoria } from '../../auditoria/auditoria.service.js';
+import { falhaIgnorada } from '../../../lib/logger.js';
 
 /** Rotas consideradas exportação (padrão do NEXUS: /export, /exportar, /pdf, relatório do Radar). */
 export const ROTA_EXPORTACAO = /(\/export(ar)?(\/|$)|\/pdf$|^\/radar\/relatorio$)/;
@@ -24,5 +25,5 @@ export async function registrarExportacaoSeFor(req: FastifyRequest, reply: Fasti
   await registrarAuditoria({
     usuarioId: user.id, empresaId: user.empresaId, acao: 'EXPORTAR', entidade: 'Exportacao',
     entidadeId: moduloDaExportacao(rota), contexto: rota.slice(0, 200), origem: 'MANUAL', ip: req.ip,
-  }).catch(() => undefined); // auditoria nunca derruba a exportação
+  }).catch(falhaIgnorada('nexus-ai/eventos/exportacoes')); // auditoria nunca derruba a exportação
 }

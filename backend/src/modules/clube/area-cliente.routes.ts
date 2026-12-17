@@ -30,6 +30,7 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { autenticarConsumidor, exigirClube, type ConsumidorAutenticado } from './consumidor-auth.routes.js';
 import { registrarConsentimento, termosVigentes } from './consentimento.service.js';
 import { codigoVigente, imagemQr } from './carteirinha-qr.js';
+import { falhaIgnorada } from '../../lib/logger.js';
 
 const CANAIS: CanalConsentimento[] = ['WHATSAPP', 'EMAIL', 'APP'];
 const num = (v: unknown) => (v == null ? null : Number(v));
@@ -38,7 +39,7 @@ const quem = (req: FastifyRequest) => ((req as any).consumidor as ConsumidorAute
 const auditarClube = (d: { empresaId?: string; consumidorId: string; contexto: string; ip?: string }) =>
   comoSistema('club:auditoria', () => registrarAuditoria({
     empresaId: d.empresaId, acao: 'EDITAR', entidade: 'MembroClube', entidadeId: d.consumidorId, origem: 'NEXUS_CLUB', ip: d.ip, contexto: d.contexto,
-  })).catch(() => undefined);
+  })).catch(falhaIgnorada('clube/area-cliente.routes'));
 
 /**
  * Clube visível para a pessoa: ativo e público, ou do qual ela participa. Conferido aqui no código

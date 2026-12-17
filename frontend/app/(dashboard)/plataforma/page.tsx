@@ -9,6 +9,7 @@ import FichaCliente from '@/components/plataforma/FichaCliente';
 import { VisaoGeral, Cobrancas, TabelaPrecos, Avisos, Historico } from '@/components/plataforma/AbasAdmin';
 import Chamados from '@/components/plataforma/Chamados';
 import AcessosClientes from '@/components/plataforma/AcessosClientes';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 /**
  * NEXUS Admin — painel do dono da plataforma (etapa B · S2, ampliado em 04/12/2026).
@@ -49,7 +50,7 @@ export default function PlataformaPage() {
   const carregar = useCallback(() => {
     api.get<{ ok: boolean; admin?: boolean }>('/plataforma/acesso').then(({ data }) => {
       if (data?.ok && data.admin === false) { setSoEquipe(true); setAba((a) => (ABAS_DA_EQUIPE.includes(a) ? a : 'chamados')); }
-    }).catch(() => undefined);
+    }).catch(falhaIgnorada('plataforma/page'));
     api.get<Resumo>('/plataforma/resumo')
       .then(({ data }) => { setResumo(data); setErro(null); })
       .catch((e: any) => setErro(e?.message || 'Não foi possível carregar.'));

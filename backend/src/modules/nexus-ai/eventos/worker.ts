@@ -12,6 +12,7 @@ import { prisma } from '../../../lib/prisma.js';
 import { comoSistema } from '../../../lib/tenant-context.js';
 import { INSTANCIA_ATUAL } from '../../../lib/tarefa-agendada.js';
 import { descreverVigia } from './vigia.js';
+import { falhaIgnorada } from '../../../lib/logger.js';
 
 const LEASE_MS = 2 * 60_000;
 export const MAX_TENTATIVAS = 5;
@@ -103,7 +104,7 @@ export async function processarEvento(id: string): Promise<void> {
       });
     } catch (e) {
       const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
-      await prisma.aIEvento.update({ where: { id: ev.id }, data: { status: ev.tentativas >= MAX_TENTATIVAS ? 'FALHOU' : 'PENDENTE', leaseExpiraEm: null, erro: msg } }).catch(() => undefined);
+      await prisma.aIEvento.update({ where: { id: ev.id }, data: { status: ev.tentativas >= MAX_TENTATIVAS ? 'FALHOU' : 'PENDENTE', leaseExpiraEm: null, erro: msg } }).catch(falhaIgnorada('nexus-ai/eventos/worker'));
     }
   });
 }
