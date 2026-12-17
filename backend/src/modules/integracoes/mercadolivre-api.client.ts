@@ -110,6 +110,8 @@ export async function chamarML(
           ...(opcoes.corpo !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         body: opcoes.corpo !== undefined ? JSON.stringify(opcoes.corpo) : undefined,
+        // Fase 7: tempo limite por tentativa; estourar conta como falha de rede (entra no backoff).
+        signal: AbortSignal.timeout(15_000),
       });
       ultimaFoiRede = false;
     } catch {

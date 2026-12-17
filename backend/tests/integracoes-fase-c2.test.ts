@@ -126,7 +126,8 @@ test('Fase C2 — cobranças e baixa segura', { skip: !BANCO_DE_TESTE && 'exige 
       assert.equal((await app.inject({ method: 'POST', url, payload: corpo })).statusCode, 401, 'sem token');
       assert.equal((await app.inject({ method: 'POST', url, headers: { 'asaas-access-token': 'errado' }, payload: corpo })).statusCode, 401);
       const ok = await app.inject({ method: 'POST', url, headers: { 'asaas-access-token': TOKEN_WEBHOOK }, payload: corpo });
-      assert.equal(ok.statusCode, 200);
+      // Asaas real recusa a chave fictícia (401) → 200; sem internet → 503 pede reenvio (Fase 7, F7-02).
+      assert.ok([200, 503].includes(ok.statusCode), String(ok.statusCode));
       assert.equal((await prisma.financeiro.findUniqueOrThrow({ where: { id: f.id } })).status, 'PENDENTE', 'o corpo do aviso não é prova de pagamento');
       const ev = await prisma.integracaoEvento.findFirst({ where: { empresaId: A.empresa.id, provedor: 'asaas', codigoErro: 'FALHA_CONSULTA' } });
       assert.ok(ev, 'consulta à API registrada');
@@ -135,7 +136,7 @@ test('Fase C2 — cobranças e baixa segura', { skip: !BANCO_DE_TESTE && 'exige 
     await t.test('webhook Mercado Pago: corpo "approved" não basta', async () => {
       const f = await receita(A.empresa.id, 70);
       const r = await app.inject({ method: 'POST', url: `/integracoes/mercadopago/webhook/${regMp}`, payload: { type: 'payment', action: 'payment.updated', data: { id: '123456' }, status: 'approved', external_reference: f.id, transaction_amount: 70 } });
-      assert.equal(r.statusCode, 200);
+      assert.ok([200, 503].includes(r.statusCode), String(r.statusCode)); // 503 = sem internet, pede reenvio (F7-02)
       assert.equal((await prisma.financeiro.findUniqueOrThrow({ where: { id: f.id } })).status, 'PENDENTE');
       assert.equal((await app.inject({ method: 'POST', url: '/integracoes/mercadopago/webhook/cl00000000000000000000000', payload: { type: 'payment', data: { id: '1' } } })).statusCode, 404);
       // Registro do Asaas não serve como registro do Mercado Pago.

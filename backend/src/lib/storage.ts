@@ -276,6 +276,14 @@ function assinaAwsV4(
  * falha de permissão apareceria como "erro genérico de upload" e o operador não
  * saberia se é chave errada, bucket inexistente ou política bloqueando.
  */
+/**
+ * Fase 7 (17/12/2026): toda chamada ao bucket tem tempo limite. Sem isso, um provedor que aceita
+ * a conexão e não responde deixava a requisição do usuário presa sem prazo.
+ * Envio/baixa de arquivo: 60 s (arquivos de até alguns MB); remover e assinar links: 15 s.
+ */
+const TIMEOUT_ENVIO_MS = 60_000;
+const TIMEOUT_MS = 15_000;
+
 export async function enviarObjeto(chave: string, corpo: Buffer, contentType: string): Promise<{ status: number }> {
   const cfg = configStorage();
 
@@ -290,6 +298,7 @@ export async function enviarObjeto(chave: string, corpo: Buffer, contentType: st
         'x-upsert': 'true',
       },
       body: new Uint8Array(corpo),
+      signal: AbortSignal.timeout(TIMEOUT_ENVIO_MS),
     });
     if (!resposta.ok) {
       throw new Error(`Supabase Storage recusou o upload (${resposta.status}): ${await resposta.text()}`);
@@ -298,7 +307,7 @@ export async function enviarObjeto(chave: string, corpo: Buffer, contentType: st
   }
 
   const { url, headers } = assinaAwsV4(cfg, 'PUT', `/${esc(chave)}`, corpo, contentType);
-  const resposta = await fetch(url, { method: 'PUT', headers, body: new Uint8Array(corpo) });
+  const resposta = await fetch(url, { method: 'PUT', headers, body: new Uint8Array(corpo), signal: AbortSignal.timeout(TIMEOUT_ENVIO_MS) });
   if (!resposta.ok) {
     throw new Error(`S3 recusou o upload (${resposta.status}): ${await resposta.text()}`);
   }
@@ -312,6 +321,7 @@ export async function baixarObjeto(chave: string): Promise<{ corpo: Buffer; cont
   if (cfg.provedor === 'supabase') {
     const resposta = await fetch(`${baseSupabase(cfg)}/${esc(chave)}`, {
       headers: { Authorization: `Bearer ${String(cfg.serviceRoleKey)}`, apikey: String(cfg.serviceRoleKey) },
+      signal: AbortSignal.timeout(TIMEOUT_ENVIO_MS),
     });
     if (!resposta.ok) throw new Error(`Objeto não encontrado no bucket (${resposta.status}).`);
     const tipo = resposta.headers.get('content-type') || 'application/octet-stream';
@@ -319,7 +329,7 @@ export async function baixarObjeto(chave: string): Promise<{ corpo: Buffer; cont
   }
 
   const { url, headers } = assinaAwsV4(cfg, 'GET', `/${esc(chave)}`, null, null);
-  const resposta = await fetch(url, { method: 'GET', headers });
+  const resposta = await fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(TIMEOUT_ENVIO_MS) });
   if (!resposta.ok) throw new Error(`Objeto não encontrado no bucket (${resposta.status}).`);
   return {
     corpo: Buffer.from(await resposta.arrayBuffer()),
@@ -341,6 +351,7 @@ export async function removerObjeto(chave: string): Promise<void> {
     const resposta = await fetch(`${baseSupabase(cfg)}/${esc(chave)}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${String(cfg.serviceRoleKey)}`, apikey: String(cfg.serviceRoleKey) },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!resposta.ok && resposta.status !== 404) {
       throw new Error(`Falha ao remover o objeto (${resposta.status}): ${await resposta.text()}`);
@@ -349,7 +360,7 @@ export async function removerObjeto(chave: string): Promise<void> {
   }
 
   const { url, headers } = assinaAwsV4(cfg, 'DELETE', `/${esc(chave)}`, null, null);
-  const resposta = await fetch(url, { method: 'DELETE', headers });
+  const resposta = await fetch(url, { method: 'DELETE', headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!resposta.ok && resposta.status !== 404) {
     throw new Error(`Falha ao remover o objeto (${resposta.status}).`);
   }
@@ -411,6 +422,7 @@ export async function urlsAssinadas(chaves: string[], segundos: number): Promise
     method: 'POST',
     headers: { Authorization: `Bearer ${String(cfg.serviceRoleKey)}`, apikey: String(cfg.serviceRoleKey), 'Content-Type': 'application/json' },
     body: JSON.stringify({ expiresIn: validade, paths: unicas }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!resposta.ok) throw new Error(`Supabase Storage recusou a assinatura de links (${resposta.status}).`);
   const lista = (await resposta.json()) as Array<{ path?: string; signedURL?: string | null; error?: string | null }>;
