@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { prisma } from '../src/lib/prisma.js';
 import { generateRandomValidCnpj } from '../src/domain/cnpj.js';
 
@@ -16,6 +16,9 @@ const URL_TESTE = process.env.DATABASE_URL ?? '';
 const BANCO_DE_TESTE = /@(localhost|127\.0\.0\.1):5432\/nexus_os_test/.test(URL_TESTE);
 const SUF = Date.now().toString(36);
 const SHOP = 7654321;
+// Tokens inventados gerados na hora (nada fixo no código para o gitleaks confundir com segredo).
+const ACESSO = `acesso-${randomBytes(6).toString('hex')}`;
+const RENOVA = `renova-${randomBytes(6).toString('hex')}`;
 
 type Resp = { status: number; json: unknown };
 function simularShopee(rotas: Record<string, Resp[]>) {
@@ -70,7 +73,7 @@ test('Shopee: autorização da loja, tokens cifrados e isolamento', { skip: !BAN
       const { authUrl } = await svc.iniciarAutorizacaoShopee({ empresaId: emp.id, usuarioId: u.id });
       const state = stateDa(authUrl);
       const s = simularShopee({
-        '/api/v2/auth/token/get': [{ status: 200, json: { access_token: 'acesso-puro-123', refresh_token: 'renova-puro-456', expire_in: 14400, shop_id: SHOP } }],
+        '/api/v2/auth/token/get': [{ status: 200, json: { access_token: ACESSO, refresh_token: RENOVA, expire_in: 14400, shop_id: SHOP } }],
         '/api/v2/shop/get_shop_info': [{ status: 200, json: { response: { shop_name: 'Loja Teste', shop_id: SHOP } } }],
       });
       try {
@@ -79,8 +82,8 @@ test('Shopee: autorização da loja, tokens cifrados e isolamento', { skip: !BAN
         assert.deepEqual({ shopId: r.shopId, shopName: r.shopName }, { shopId: String(SHOP), shopName: 'Loja Teste' });
         const c = await prisma.shopeeConexao.findUniqueOrThrow({ where: { id: conexaoId } });
         assert.equal(c.status, 'CONECTADO');
-        assert.ok(c.accessToken && !c.accessToken.includes('acesso-puro'), 'access token cifrado');
-        assert.ok(c.refreshToken && !c.refreshToken.includes('renova-puro'), 'refresh token cifrado');
+        assert.ok(c.accessToken && !c.accessToken.includes(ACESSO), 'access token cifrado');
+        assert.ok(c.refreshToken && !c.refreshToken.includes(RENOVA), 'refresh token cifrado');
         assert.ok(await prisma.auditoria.findFirst({ where: { empresaId: emp.id, entidade: 'ShopeeConexao', entidadeId: conexaoId } }), 'auditado');
         await assert.rejects(svc.concluirAutorizacaoShopee({ state, code: 'codigo-1', shopId: SHOP }), (e: any) => e.status === 400);
       } finally { s.restaurar(); }
