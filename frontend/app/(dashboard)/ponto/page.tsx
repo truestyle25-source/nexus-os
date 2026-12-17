@@ -63,6 +63,70 @@ function horaDaMarca(v: string | Date | null | undefined, fuso: string): string 
   }
 }
 
+const STATUS_FERIAS: Record<string, string> = {
+  SOLICITADA: 'Aguardando o RH', AGENDADA: 'Aprovada', EM_ANDAMENTO: 'Em férias', CONCLUIDA: 'Concluída', RECUSADA: 'Recusada', CANCELADA: 'Retirada',
+};
+
+/**
+ * Minhas férias (17/12): o funcionário ligado a este usuário pede férias,
+ * acompanha a resposta do RH (com o motivo, se recusada) e retira um pedido
+ * que ainda não foi decidido. Sem cadastro ligado, o bloco não aparece.
+ */
+function MinhasFerias() {
+  const [info, setInfo] = useState<{ funcionario: { id: string; nome: string } | null; pedidos: any[] } | null>(null);
+  const [de, setDe] = useState('');
+  const [ate, setAte] = useState('');
+  const [obs, setObs] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const carregar = () => api.get('/ferias/meus-pedidos').then(({ data }) => setInfo(data)).catch(() => setInfo(null));
+  useEffect(() => { void carregar(); }, []);
+  if (!info?.funcionario) return null;
+  const br = (iso: string) => iso.split('-').reverse().join('/');
+  async function pedir() {
+    setErro(null); setAviso(null);
+    try {
+      const { data } = await api.post('/ferias/meus-pedidos', { de, ate, ...(obs.trim() ? { observacao: obs.trim() } : {}) });
+      setAviso(`Pedido enviado ao RH: ${br(data.de)} a ${br(data.ate)} (${data.dias} dias).${data.avisos?.length ? ` Atenção: ${data.avisos.join(' ')}` : ''}`);
+      setDe(''); setAte(''); setObs('');
+      await carregar();
+    } catch (err) { setErro(mensagemDeErroApi(err, 'Não foi possível enviar o pedido.')); }
+  }
+  async function desistir(id: string) {
+    setErro(null); setAviso(null);
+    try { await api.post(`/ferias/meus-pedidos/${id}/desistir`); setAviso('Pedido retirado.'); await carregar(); }
+    catch (err) { setErro(mensagemDeErroApi(err, 'Não foi possível retirar o pedido.')); }
+  }
+  return (
+    <section className="admin-panel admin-wide" style={{ marginTop: 16 }}>
+      <h2>Minhas férias</h2>
+      {erro && <p className="admin-message admin-error">{erro}</p>}
+      {aviso && <p className="admin-message admin-success">{aviso}</p>}
+      <div className="admin-inline">
+        <label>Primeiro dia<input type="date" value={de} onChange={(e) => setDe(e.target.value)} /></label>
+        <label>Último dia<input type="date" value={ate} min={de || undefined} onChange={(e) => setAte(e.target.value)} /></label>
+        <label style={{ minWidth: 260 }}>Observação<input value={obs} onChange={(e) => setObs(e.target.value)} maxLength={300} placeholder="Opcional" /></label>
+        <button className="admin-primary" type="button" onClick={pedir} disabled={!de || !ate}>Pedir férias</button>
+        <span style={{ alignSelf: 'center', fontSize: 12, color: 'var(--muted)' }}>De 5 a 30 dias. O RH aprova ou recusa; o ideal é pedir com 30 dias de antecedência.</span>
+      </div>
+      {info.pedidos.length > 0 && (
+        <table className="admin-simple-table" style={{ marginTop: 12 }}>
+          <thead><tr><th>Período</th><th>Dias</th><th>Situação</th><th>Observação</th><th></th></tr></thead>
+          <tbody>{info.pedidos.map((p: any) => (
+            <tr key={p.id}>
+              <td>{br(p.de)} a {br(p.ate)}</td>
+              <td>{p.dias}</td>
+              <td>{STATUS_FERIAS[p.status] ?? p.status}{p.status === 'RECUSADA' && p.motivoRecusa ? `: ${p.motivoRecusa}` : ''}</td>
+              <td>{p.observacao || '—'}</td>
+              <td>{p.status === 'SOLICITADA' ? <button className="admin-secondary auth-secondary" type="button" onClick={() => desistir(p.id)}>Retirar pedido</button> : null}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 export default function Ponto() {
   const router = useRouter();
   const [pontos, setPontos] = useState<any[]>([]);
@@ -304,6 +368,7 @@ export default function Ponto() {
           </table>
         )}
       </section>
+      <MinhasFerias />
     </main>
   );
 }

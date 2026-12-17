@@ -70,8 +70,9 @@ test('Férias: pedido, aprovação e recusa com banco', { skip: !BANCO_DE_TESTE 
     assert.deepEqual(p1.json().avisos, [], 'mais de 30 dias de aviso e mais de 1 ano de casa');
     const meus = await op('GET', '/ferias/meus-pedidos');
     assert.equal(meus.statusCode, 200);
-    assert.equal(meus.json().length, 1);
-    assert.equal(meus.json()[0].observacao, 'Viagem em família');
+    assert.equal(meus.json().funcionario.nome, 'Caio');
+    assert.equal(meus.json().pedidos.length, 1);
+    assert.equal(meus.json().pedidos[0].observacao, 'Viagem em família');
 
     // 2) Regras do período.
     assert.equal((await op('POST', '/ferias/meus-pedidos', { de: somaDias(ate, -3), ate: somaDias(ate, 10) })).statusCode, 409, 'choque com o próprio pedido pendente');
@@ -143,7 +144,7 @@ test('Férias: pedido, aprovação e recusa com banco', { skip: !BANCO_DE_TESTE 
     const sc = await como(semCad)('POST', '/ferias/meus-pedidos', { de, ate });
     assert.equal(sc.statusCode, 404);
     assert.match(sc.json().mensagem ?? sc.json().message ?? sc.body, /ligado a um cadastro/);
-    assert.equal((await como(semCad)('GET', '/ferias/meus-pedidos')).json().length, 0);
+    assert.deepEqual((await como(semCad)('GET', '/ferias/meus-pedidos')).json(), { funcionario: null, pedidos: [] });
     void gestoraCad;
   } finally {
     await app.close();

@@ -152,11 +152,15 @@ function EscalaPeriodo() {
   const [imprimir, setImprimir] = useState<'semana' | 'mes'>('semana');
   const [ferias, setFerias] = useState<Array<{ id: string; funcionarioId: string; nome: string; de: string; ate: string }>>([]);
   const [novaFerias, setNovaFerias] = useState<{ funcionarioId: string; de: string; ate: string } | null>(null);
+  // Pedidos de férias aguardando o RH (17/12): aprovar marca a escala; recusar pede o motivo.
+  const [pedidos, setPedidos] = useState<Array<{ id: string; nome: string; de: string; ate: string; dias: number; observacao: string | null }>>([]);
+  const [recusando, setRecusando] = useState<{ id: string; motivo: string } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const carregar = useCallback(() => {
     api.get<Escala[]>('/rh/escala', { params: { de: dias[0], ate: dias[6] } }).then(({ data }) => setEscala(data)).catch((e) => setErro(msgErro(e, 'Não foi possível carregar a escala.')));
     api.get('/rh/escala/ferias', { params: { de: dias[0], ate: dias[6] } }).then(({ data }) => setFerias(data ?? [])).catch(() => setFerias([]));
+    api.get('/rh/ferias/pedidos', { params: { status: 'SOLICITADA' } }).then(({ data }) => setPedidos(data ?? [])).catch(() => setPedidos([]));
   }, [dias]);
   useEffect(carregar, [carregar]);
   const salvarFerias = async () => {
@@ -169,6 +173,17 @@ function EscalaPeriodo() {
     setErro(null); setOk(null);
     try { await api.delete(`/rh/escala/ferias/${id}`); setOk('Férias canceladas. Gere a escala de novo para preencher esses dias.'); carregar(); }
     catch (e) { setErro(msgErro(e, 'Não foi possível cancelar.')); }
+  };
+  const aprovarPedido = async (id: string) => {
+    setErro(null); setOk(null);
+    try { const { data } = await api.post(`/rh/ferias/pedidos/${id}/aprovar`); setOk(`Férias aprovadas: ${data.dias} dia(s) marcados como Férias na escala.`); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível aprovar.')); }
+  };
+  const recusarPedido = async () => {
+    if (!recusando) return;
+    setErro(null); setOk(null);
+    try { await api.post(`/rh/ferias/pedidos/${recusando.id}/recusar`, { motivo: recusando.motivo }); setOk('Pedido de férias recusado. O funcionário vê o motivo na tela de Ponto.'); setRecusando(null); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível recusar.')); }
   };
   const gerar = async () => {
     setErro(null); setOk(null);
@@ -229,6 +244,30 @@ function EscalaPeriodo() {
           <label className="flex flex-col text-[10.5px] text-white/45">Último dia<input type="date" className={campo} value={novaFerias.ate} onChange={(e) => setNovaFerias({ ...novaFerias, ate: e.target.value })} aria-label="Último dia de férias" /></label>
           <button className={botao} onClick={salvarFerias} disabled={!novaFerias.funcionarioId}>Salvar férias</button><button className={botao2} onClick={() => setNovaFerias(null)}>Cancelar</button>
           <span className="w-full text-[11px] text-white/40">De 5 a 30 dias. Os dias ficam marcados como Férias, &quot;Gerar 4 semanas&quot; não escala por cima e o banco de horas não conta falta.</span>
+        </div>
+      )}
+      {pedidos.length > 0 && (
+        <div className="mb-2 rounded-[12px] border border-white/[0.08] p-3 text-[12.5px] text-white/75">
+          <div className="mb-2 text-[10.5px] uppercase tracking-wide text-white/45">Pedidos de férias aguardando ({pedidos.length})</div>
+          <div className="flex flex-col gap-2">
+            {pedidos.map((p) => (
+              <div key={p.id} className="flex flex-wrap items-center gap-2">
+                <span>🌴 {p.nome}: {new Date(`${p.de}T12:00:00`).toLocaleDateString('pt-BR')} a {new Date(`${p.ate}T12:00:00`).toLocaleDateString('pt-BR')} ({p.dias} dias){p.observacao ? <span className="text-white/45"> · {p.observacao}</span> : null}</span>
+                {recusando?.id === p.id ? (
+                  <>
+                    <input className={campo} value={recusando.motivo} onChange={(e) => setRecusando({ id: p.id, motivo: e.target.value })} maxLength={300} placeholder="Motivo da recusa" aria-label={`Motivo da recusa das férias de ${p.nome}`} />
+                    <button className={botao} onClick={recusarPedido} disabled={recusando.motivo.trim().length < 5}>Confirmar recusa</button>
+                    <button className={botao2} onClick={() => setRecusando(null)}>Voltar</button>
+                  </>
+                ) : (
+                  <>
+                    <button className={botao} onClick={() => aprovarPedido(p.id)} aria-label={`Aprovar férias de ${p.nome}`}>Aprovar</button>
+                    <button className={botao2} onClick={() => setRecusando({ id: p.id, motivo: '' })} aria-label={`Recusar férias de ${p.nome}`}>Recusar</button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
       {ferias.length > 0 && (

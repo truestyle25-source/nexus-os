@@ -109,8 +109,9 @@ export async function fase8Routes(app: FastifyInstance) {
     return f;
   };
   app.get('/ferias/meus-pedidos', logado, async (req: any) => {
+    // Sem cadastro ligado: a tela de Ponto não mostra o bloco "Minhas férias".
     const f = await funcionarioDoUsuario(req.user.empresaId, req.user.id);
-    return f ? listarPedidos(req.user.empresaId, { funcionarioId: f.id }) : [];
+    return { funcionario: f ? { id: f.id, nome: f.nome } : null, pedidos: f ? await listarPedidos(req.user.empresaId, { funcionarioId: f.id }) : [] };
   });
   app.post('/ferias/meus-pedidos', logado, async (req: any, reply: any) => {
     const d = PEDIDO.parse(req.body);
