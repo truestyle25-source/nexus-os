@@ -77,9 +77,10 @@ test('brechas: telas de ramo no servidor, extras e bloqueio à mão', () => {
   assert.equal(moduloDaRota('/empresa/balanca', 'GET'), null, 'o PDV lê o formato da balança');
   assert.equal(moduloDaRota('/empresa/balanca', 'PUT'), 'gondola');
   assert.equal(moduloDaRota('/produtos/p1/grade'), 'moda');
-  assert.equal(moduloDaRota('/vales-troca/VT-1'), 'moda', '10/12: vale-troca só no pacote Moda');
-  assert.equal(moduloDaRota('/vendas/v1/devolucao', 'POST'), 'moda');
-  assert.equal(moduloDaRota('/vendas/v1/devolvivel'), 'moda');
+  // 17/12 (C-01): devolução por item e vale-troca liberados para todos os ramos.
+  assert.equal(moduloDaRota('/vales-troca/VT-1'), null, 'vale-troca em todos os ramos');
+  assert.equal(moduloDaRota('/vendas/v1/devolucao', 'POST'), null, 'devolução em todos os ramos');
+  assert.equal(moduloDaRota('/vendas/v1/devolvivel'), null);
   assert.equal(moduloDaRota('/relatorios/comissao?mes=2026-12'), 'moda');
   assert.equal(moduloDaRota('/pdv/vendedores'), 'moda');
   assert.equal(moduloDaRota('/vendas/v1/cancelar', 'POST'), null, 'cancelar venda vale para todos');

@@ -155,8 +155,10 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   // Moda: grade de tamanho e cor, troca com vale-troca e comissão por vendedor (10/12: só Moda).
   // Cancelar a venda no PDV continua para todos (é direito do consumidor e não gera vale).
   [/^\/produtos\/[^/]+\/grade(\/|$)/, 'moda'],
-  [/^\/vendas\/[^/]+\/(devolvivel|devolucao)(\/|$)/, 'moda'],
-  [/^\/vales-troca(\/|$)/, 'moda'],
+  // 17/12 (C-01, decisão do Samuel): devolução por item e vale-troca valem para TODOS os
+  // ramos (mercado, padaria, restaurante, roupas, rede) — é direito do consumidor e a tela
+  // Vendas já oferece "Devolver" a todos. O vale gerado precisa ser aceito no PDV de qualquer
+  // ramo, por isso /vales-troca também ficou livre.
   [/^\/pdv\/vendedores(\/|$)/, 'moda'],
   [/^\/relatorios\/comissao(\/|$)/, 'moda'],
   // Fase 4 (11/12): crediário próprio e venda condicional = Moda.
