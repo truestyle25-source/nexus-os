@@ -1,0 +1,358 @@
+{
+ "rotulo": "depois2",
+ "quando": "2026-12-17T19:45:04.805Z",
+ "commit": "cc21004",
+ "duracaoS": 30,
+ "leituras": [
+  "/produtos?limite=50",
+  "/dashboard/stats",
+  "/vendas?limite=50",
+  "/clientes?limite=50",
+  "/estoque?resumo=1",
+  "/financeiro?limite=50",
+  "/auth/me"
+ ],
+ "soLeitura": false,
+ "niveis": [
+  {
+   "usuarios": 10,
+   "requisicoes": 5644,
+   "porSegundo": 188,
+   "p50": 50,
+   "p95": 86,
+   "p99": 103,
+   "status": {
+    "200": 5644
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 188,
+   "memoriaMbMedia": 263,
+   "memoriaMbPico": 344,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 3,
+   "rotas": {
+    "POST /clientes": {
+     "n": 1707,
+     "p50": 41,
+     "p95": 62,
+     "p99": 73
+    },
+    "/auth/me": {
+     "n": 560,
+     "p50": 45,
+     "p95": 69,
+     "p99": 87
+    },
+    "/estoque?resumo=1": {
+     "n": 563,
+     "p50": 39,
+     "p95": 63,
+     "p99": 76
+    },
+    "/financeiro?limite=50": {
+     "n": 562,
+     "p50": 63,
+     "p95": 92,
+     "p99": 109
+    },
+    "/clientes?limite=50": {
+     "n": 562,
+     "p50": 56,
+     "p95": 81,
+     "p99": 98
+    },
+    "/dashboard/stats": {
+     "n": 563,
+     "p50": 45,
+     "p95": 70,
+     "p99": 83
+    },
+    "/vendas?limite=50": {
+     "n": 564,
+     "p50": 67,
+     "p95": 93,
+     "p99": 105
+    },
+    "/produtos?limite=50": {
+     "n": 563,
+     "p50": 77,
+     "p95": 104,
+     "p99": 117
+    }
+   }
+  },
+  {
+   "usuarios": 25,
+   "requisicoes": 6367,
+   "porSegundo": 212,
+   "p50": 116,
+   "p95": 178,
+   "p99": 203,
+   "status": {
+    "200": 6367
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 202,
+   "memoriaMbMedia": 394,
+   "memoriaMbPico": 398,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 5,
+   "rotas": {
+    "POST /clientes": {
+     "n": 1936,
+     "p50": 90,
+     "p95": 130,
+     "p99": 149
+    },
+    "/estoque?resumo=1": {
+     "n": 631,
+     "p50": 105,
+     "p95": 142,
+     "p99": 160
+    },
+    "/auth/me": {
+     "n": 633,
+     "p50": 111,
+     "p95": 151,
+     "p99": 167
+    },
+    "/dashboard/stats": {
+     "n": 632,
+     "p50": 108,
+     "p95": 147,
+     "p99": 165
+    },
+    "/financeiro?limite=50": {
+     "n": 634,
+     "p50": 140,
+     "p95": 181,
+     "p99": 199
+    },
+    "/clientes?limite=50": {
+     "n": 632,
+     "p50": 138,
+     "p95": 183,
+     "p99": 199
+    },
+    "/vendas?limite=50": {
+     "n": 635,
+     "p50": 146,
+     "p95": 191,
+     "p99": 212
+    },
+    "/produtos?limite=50": {
+     "n": 634,
+     "p50": 157,
+     "p95": 206,
+     "p99": 226
+    }
+   }
+  },
+  {
+   "usuarios": 50,
+   "requisicoes": 6764,
+   "porSegundo": 225,
+   "p50": 221,
+   "p95": 353,
+   "p99": 405,
+   "status": {
+    "200": 6764
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 206,
+   "memoriaMbMedia": 412,
+   "memoriaMbPico": 417,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 5,
+   "rotas": {
+    "POST /clientes": {
+     "n": 2099,
+     "p50": 137,
+     "p95": 229,
+     "p99": 274
+    },
+    "/estoque?resumo=1": {
+     "n": 665,
+     "p50": 217,
+     "p95": 304,
+     "p99": 368
+    },
+    "/clientes?limite=50": {
+     "n": 664,
+     "p50": 279,
+     "p95": 380,
+     "p99": 434
+    },
+    "/produtos?limite=50": {
+     "n": 669,
+     "p50": 299,
+     "p95": 385,
+     "p99": 428
+    },
+    "/dashboard/stats": {
+     "n": 665,
+     "p50": 216,
+     "p95": 301,
+     "p99": 346
+    },
+    "/financeiro?limite=50": {
+     "n": 671,
+     "p50": 277,
+     "p95": 378,
+     "p99": 424
+    },
+    "/auth/me": {
+     "n": 671,
+     "p50": 219,
+     "p95": 307,
+     "p99": 364
+    },
+    "/vendas?limite=50": {
+     "n": 660,
+     "p50": 288,
+     "p95": 378,
+     "p99": 437
+    }
+   }
+  },
+  {
+   "usuarios": 100,
+   "requisicoes": 6850,
+   "porSegundo": 228,
+   "p50": 441,
+   "p95": 674,
+   "p99": 756,
+   "status": {
+    "200": 6850
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 208,
+   "memoriaMbMedia": 434,
+   "memoriaMbPico": 442,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 7,
+   "rotas": {
+    "POST /clientes": {
+     "n": 2103,
+     "p50": 272,
+     "p95": 453,
+     "p99": 538
+    },
+    "/auth/me": {
+     "n": 674,
+     "p50": 426,
+     "p95": 564,
+     "p99": 598
+    },
+    "/dashboard/stats": {
+     "n": 685,
+     "p50": 417,
+     "p95": 552,
+     "p99": 693
+    },
+    "/estoque?resumo=1": {
+     "n": 678,
+     "p50": 434,
+     "p95": 574,
+     "p99": 667
+    },
+    "/financeiro?limite=50": {
+     "n": 688,
+     "p50": 570,
+     "p95": 728,
+     "p99": 807
+    },
+    "/clientes?limite=50": {
+     "n": 678,
+     "p50": 579,
+     "p95": 721,
+     "p99": 744
+    },
+    "/produtos?limite=50": {
+     "n": 676,
+     "p50": 589,
+     "p95": 706,
+     "p99": 810
+    },
+    "/vendas?limite=50": {
+     "n": 668,
+     "p50": 581,
+     "p95": 710,
+     "p99": 803
+    }
+   }
+  },
+  {
+   "usuarios": 250,
+   "requisicoes": 7057,
+   "porSegundo": 235,
+   "p50": 1076,
+   "p95": 1593,
+   "p99": 1836,
+   "status": {
+    "200": 7057
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 215,
+   "memoriaMbMedia": 479,
+   "memoriaMbPico": 508,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 19,
+   "rotas": {
+    "POST /clientes": {
+     "n": 2249,
+     "p50": 672,
+     "p95": 1213,
+     "p99": 3809
+    },
+    "/estoque?resumo=1": {
+     "n": 676,
+     "p50": 1046,
+     "p95": 1574,
+     "p99": 1672
+    },
+    "/auth/me": {
+     "n": 673,
+     "p50": 1034,
+     "p95": 1428,
+     "p99": 1568
+    },
+    "/dashboard/stats": {
+     "n": 684,
+     "p50": 1071,
+     "p95": 1450,
+     "p99": 1594
+    },
+    "/clientes?limite=50": {
+     "n": 680,
+     "p50": 1353,
+     "p95": 1715,
+     "p99": 1809
+    },
+    "/financeiro?limite=50": {
+     "n": 699,
+     "p50": 1307,
+     "p95": 1707,
+     "p99": 1797
+    },
+    "/produtos?limite=50": {
+     "n": 688,
+     "p50": 1381,
+     "p95": 1699,
+     "p99": 1819
+    },
+    "/vendas?limite=50": {
+     "n": 708,
+     "p50": 1377,
+     "p95": 1787,
+     "p99": 1841
+    }
+   }
+  }
+ ]
+}

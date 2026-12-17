@@ -1,0 +1,38 @@
+{
+ "rotulo": "depois1-rota-produtoslimite",
+ "quando": "2026-12-17T19:37:20.126Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/produtos?limite=50"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 870,
+   "porSegundo": 87,
+   "p50": 289,
+   "p95": 348,
+   "p99": 380,
+   "status": {
+    "200": 870
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 159,
+   "memoriaMbMedia": 417,
+   "memoriaMbPico": 426,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 3,
+   "rotas": {
+    "/produtos?limite=50": {
+     "n": 870,
+     "p50": 289,
+     "p95": 348,
+     "p99": 380
+    }
+   }
+  }
+ ]
+}

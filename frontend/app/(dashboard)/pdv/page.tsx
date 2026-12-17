@@ -683,7 +683,8 @@ export default function PDV() {
         }
       }
       try {
-        const { data } = await api.get('/clientes');
+        // Fase 6: a lista de escolha do caixa só usa nome e id; `resumo` não soma as vendas de cada cliente.
+        const { data } = await api.get('/clientes', { params: { resumo: 1 } });
         setClientes(data.clientes ?? data ?? []);
       } catch { /* cliente rápido é opcional */ }
       try {

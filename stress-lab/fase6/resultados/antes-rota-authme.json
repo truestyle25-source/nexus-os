@@ -1,0 +1,38 @@
+{
+ "rotulo": "antes-rota-authme",
+ "quando": "2026-12-17T19:22:05.592Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/auth/me"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 2565,
+   "porSegundo": 257,
+   "p50": 97,
+   "p95": 127,
+   "p99": 144,
+   "status": {
+    "200": 2565
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 217,
+   "memoriaMbMedia": 312,
+   "memoriaMbPico": 324,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 4,
+   "rotas": {
+    "/auth/me": {
+     "n": 2565,
+     "p50": 97,
+     "p95": 127,
+     "p99": 144
+    }
+   }
+  }
+ ]
+}

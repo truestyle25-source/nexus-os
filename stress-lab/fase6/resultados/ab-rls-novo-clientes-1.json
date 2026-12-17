@@ -1,0 +1,38 @@
+{
+ "rotulo": "ab-rls-novo-clientes-1",
+ "quando": "2026-12-17T19:59:41.981Z",
+ "commit": "cc21004",
+ "duracaoS": 10,
+ "leituras": [
+  "/clientes?status=ATIVO"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 300,
+   "porSegundo": 30,
+   "p50": 871,
+   "p95": 1123,
+   "p99": 1301,
+   "status": {
+    "200": 300
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 221,
+   "memoriaMbMedia": 520,
+   "memoriaMbPico": 577,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 1,
+   "rotas": {
+    "/clientes?status=ATIVO": {
+     "n": 300,
+     "p50": 871,
+     "p95": 1123,
+     "p99": 1301
+    }
+   }
+  }
+ ]
+}

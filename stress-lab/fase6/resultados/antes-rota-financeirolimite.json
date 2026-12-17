@@ -1,0 +1,38 @@
+{
+ "rotulo": "antes-rota-financeirolimite",
+ "quando": "2026-12-17T19:25:14.505Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/financeiro?limite=50"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 1096,
+   "porSegundo": 110,
+   "p50": 228,
+   "p95": 286,
+   "p99": 318,
+   "status": {
+    "200": 1096
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 158,
+   "memoriaMbMedia": 370,
+   "memoriaMbPico": 449,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 5,
+   "rotas": {
+    "/financeiro?limite=50": {
+     "n": 1096,
+     "p50": 228,
+     "p95": 286,
+     "p99": 318
+    }
+   }
+  }
+ ]
+}

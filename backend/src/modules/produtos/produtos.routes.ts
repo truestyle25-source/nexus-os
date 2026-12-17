@@ -45,6 +45,16 @@ async function aplicarVisibilidadeCusto(req: FastifyRequest, produtos: Produto[]
  * Campos que a tela Produtos usa (frontend/app/(dashboard)/produtos/page.tsx, `mapProduto`).
  * Custo e margem continuam passando por `aplicarVisibilidadeCusto`.
  */
+/**
+ * Fase 6 (17/12/2026): o produto traz do fornecedor só o que as telas de produto usam
+ * (nome e identificação). Antes vinha o cadastro inteiro (~90 campos, ~1,5 KB por produto),
+ * inclusive chave PIX, banco, agência e conta — dados que a ficha do fornecedor só mostra
+ * com `fornecedores.administrar` — para qualquer cargo que vê produtos (até o caixa).
+ */
+export const FORNECEDOR_DO_PRODUTO = {
+  select: { id: true, nome: true, nomeFantasia: true, codigo: true, status: true },
+} as const;
+
 const CAMPOS_CATALOGO = {
   id: true, empresaId: true, categoriaId: true, nome: true, marca: true, sku: true, codigoBarras: true,
   custo: true, margem: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true,
@@ -134,25 +144,8 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
         { [query.sortBy]: query.sortOrder },
         { id: 'asc' },
       ];
-      const [produtos, total] = await Promise.all([
-        modoCatalogo
-          ? prisma.produto.findMany({
-              where,
-              select: CAMPOS_CATALOGO,
-              orderBy,
-              take: query.take,
-              skip: query.skip,
-            }) as unknown as Promise<Produto[]>
-          : prisma.produto.findMany({
-              where,
-              include: { categoria: true, fornecedor: true, estoques: true },
-              orderBy,
-              take: query.take,
-              skip: query.skip,
-            }),
-        prisma.produto.count({ where }),
-      ]);
-      const [contagens] = !comTotais ? [null] : await prisma.$queryRaw<Array<{ total: number; ativos: number; inativos: number; semEstoque: number; estoqueBaixo: number }>>(Prisma.sql`
+      // Fase 6: os totais da tela não dependem da página pedida — saem em paralelo com a lista.
+      const contagensP = !comTotais ? Promise.resolve([null]) : prisma.$queryRaw<Array<{ total: number; ativos: number; inativos: number; semEstoque: number; estoqueBaixo: number }>>(Prisma.sql`
         SELECT COUNT(p."id")::int AS total,
           COUNT(*) FILTER (WHERE p."status" = 'ATIVO')::int AS ativos,
           COUNT(*) FILTER (WHERE p."status" = 'INATIVO')::int AS inativos,
@@ -167,14 +160,34 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
         ) e ON e."produtoId" = p."id"
         WHERE p."empresaId" = ${req.user.empresaId} AND p."status" IN ('ATIVO', 'INATIVO')
       `);
-      const valorEstoque = podeVerCusto && comTotais
-        ? await prisma.$queryRaw<Array<{ valor: number }>>(Prisma.sql`
+      const valorEstoqueP = podeVerCusto && comTotais
+        ? prisma.$queryRaw<Array<{ valor: number }>>(Prisma.sql`
             SELECT COALESCE(SUM(e."valorTotal"), 0)::numeric AS valor
             FROM "Estoque" e
             INNER JOIN "Produto" p ON p."id" = e."produtoId"
             WHERE e."empresaId" = ${req.user.empresaId} AND p."status" IN ('ATIVO', 'INATIVO')
           `)
-        : null;
+        : Promise.resolve(null);
+      const [produtos, total, [contagens], valorEstoque] = await Promise.all([
+        modoCatalogo
+          ? prisma.produto.findMany({
+              where,
+              select: CAMPOS_CATALOGO,
+              orderBy,
+              take: query.take,
+              skip: query.skip,
+            }) as unknown as Promise<Produto[]>
+          : prisma.produto.findMany({
+              where,
+              include: { categoria: true, fornecedor: FORNECEDOR_DO_PRODUTO, estoques: true },
+              orderBy,
+              take: query.take,
+              skip: query.skip,
+            }),
+        prisma.produto.count({ where }),
+        contagensP,
+        valorEstoqueP,
+      ]);
       const vendasPorProduto = produtos.length
         ? await prisma.$queryRaw<Array<{ produtoId: string; vendidos: number; receitaHistorica: Prisma.Decimal }>>(Prisma.sql`
             SELECT i."produtoId", COALESCE(SUM(i."quantidade"), 0)::int AS vendidos,
@@ -214,7 +227,7 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
       const { id } = req.params as { id: string };
       const produto = await prisma.produto.findFirst({
         where: { id, empresaId: req.user.empresaId },
-        include: { categoria: true, fornecedor: true, estoques: { include: { filial: true } } },
+        include: { categoria: true, fornecedor: FORNECEDOR_DO_PRODUTO, estoques: { include: { filial: true } } },
       });
       if (!produto) throw NaoEncontrado('Produto não encontrado nesta empresa.');
       const [semCusto] = await aplicarVisibilidadeCusto(req, [produto]);
@@ -672,7 +685,7 @@ export async function produtosRoutes(app: FastifyInstance): Promise<void> {
         });
         return tx.produto.findMany({
           where: { empresaId: req.user.empresaId, id: { in: idsUnicos } },
-          include: { categoria: true, fornecedor: true, estoques: true },
+          include: { categoria: true, fornecedor: FORNECEDOR_DO_PRODUTO, estoques: true },
         });
       });
       return { produtos: await aplicarVisibilidadeCusto(req, atualizados), total: atualizados.length };

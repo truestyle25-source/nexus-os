@@ -1,0 +1,38 @@
+{
+ "rotulo": "depois2-rota-authme",
+ "quando": "2026-12-17T19:48:39.007Z",
+ "commit": "cc21004",
+ "duracaoS": 10,
+ "leituras": [
+  "/auth/me"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 3226,
+   "porSegundo": 323,
+   "p50": 75,
+   "p95": 105,
+   "p99": 125,
+   "status": {
+    "200": 3226
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 230,
+   "memoriaMbMedia": 253,
+   "memoriaMbPico": 272,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 2,
+   "rotas": {
+    "/auth/me": {
+     "n": 3226,
+     "p50": 75,
+     "p95": 105,
+     "p99": 125
+    }
+   }
+  }
+ ]
+}

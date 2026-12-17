@@ -1,0 +1,18 @@
+{
+ "rotulo": "pdv-rls-novo",
+ "quando": "2026-12-17T19:59:06.986Z",
+ "caixasSimultaneos": 17,
+ "duracaoS": 20,
+ "vendas": 1186,
+ "porSegundo": 59.3,
+ "p50": 273,
+ "p95": 402,
+ "p99": 517,
+ "status": {
+  "201": 1186
+ },
+ "falhasRede": 0,
+ "vendasGravadas": 1186,
+ "chavesDuplicadas": 0,
+ "estoquesNegativos": 0
+}

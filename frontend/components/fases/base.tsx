@@ -70,7 +70,7 @@ function useBusca<T>(url: string, texto: string, extrair: (d: any) => T[], param
 export type ClienteResumo = { id: string; nome: string; documento?: string | null; telefone?: string | null };
 export function BuscaCliente({ onEscolher, rotulo = 'Cliente' }: { onEscolher: (c: ClienteResumo) => void; rotulo?: string }) {
   const [texto, setTexto] = useState('');
-  const lista = useBusca<ClienteResumo>('/clientes', texto, (d) => (Array.isArray(d) ? d : d?.clientes ?? []).slice(0, 15));
+  const lista = useBusca<ClienteResumo>('/clientes', texto, (d) => (Array.isArray(d) ? d : d?.clientes ?? []).slice(0, 15), { resumo: 1, limite: 15 });
   return (
     <div>
       <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={`${rotulo}: nome, CPF ou telefone`} className={`${campo} w-full`} aria-label={`Buscar ${rotulo.toLowerCase()}`} />

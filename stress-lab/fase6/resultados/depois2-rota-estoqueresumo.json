@@ -1,0 +1,38 @@
+{
+ "rotulo": "depois2-rota-estoqueresumo",
+ "quando": "2026-12-17T19:50:13.403Z",
+ "commit": "cc21004",
+ "duracaoS": 10,
+ "leituras": [
+  "/estoque?resumo=1"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 4497,
+   "porSegundo": 450,
+   "p50": 54,
+   "p95": 79,
+   "p99": 108,
+   "status": {
+    "200": 4497
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 184,
+   "memoriaMbMedia": 302,
+   "memoriaMbPico": 387,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 2,
+   "rotas": {
+    "/estoque?resumo=1": {
+     "n": 4497,
+     "p50": 54,
+     "p95": 79,
+     "p99": 108
+    }
+   }
+  }
+ ]
+}

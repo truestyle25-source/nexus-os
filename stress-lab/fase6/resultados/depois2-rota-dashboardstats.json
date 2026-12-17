@@ -1,0 +1,38 @@
+{
+ "rotulo": "depois2-rota-dashboardstats",
+ "quando": "2026-12-17T19:49:26.156Z",
+ "commit": "cc21004",
+ "duracaoS": 10,
+ "leituras": [
+  "/dashboard/stats"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 2772,
+   "porSegundo": 277,
+   "p50": 90,
+   "p95": 112,
+   "p99": 124,
+   "status": {
+    "200": 2772
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 195,
+   "memoriaMbMedia": 308,
+   "memoriaMbPico": 336,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 2,
+   "rotas": {
+    "/dashboard/stats": {
+     "n": 2772,
+     "p50": 90,
+     "p95": 112,
+     "p99": 124
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "rotulo": "antes-rota-produtoslimite",
+ "quando": "2026-12-17T19:26:01.762Z",
+ "commit": "1eb58b6",
+ "duracaoS": 10,
+ "leituras": [
+  "/produtos?limite=50"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 732,
+   "porSegundo": 73,
+   "p50": 343,
+   "p95": 423,
+   "p99": 497,
+   "status": {
+    "200": 732
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 168,
+   "memoriaMbMedia": 479,
+   "memoriaMbPico": 485,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 7,
+   "rotas": {
+    "/produtos?limite=50": {
+     "n": 732,
+     "p50": 343,
+     "p95": 423,
+     "p99": 497
+    }
+   }
+  }
+ ]
+}

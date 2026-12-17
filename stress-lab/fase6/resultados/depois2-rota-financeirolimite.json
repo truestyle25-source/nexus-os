@@ -1,0 +1,38 @@
+{
+ "rotulo": "depois2-rota-financeirolimite",
+ "quando": "2026-12-17T19:51:47.762Z",
+ "commit": "cc21004",
+ "duracaoS": 10,
+ "leituras": [
+  "/financeiro?limite=50"
+ ],
+ "soLeitura": true,
+ "niveis": [
+  {
+   "usuarios": 25,
+   "requisicoes": 1594,
+   "porSegundo": 159,
+   "p50": 156,
+   "p95": 192,
+   "p99": 232,
+   "status": {
+    "200": 1594
+   },
+   "erros": 0,
+   "falhasRede": 0,
+   "cpuServidorPct": 201,
+   "memoriaMbMedia": 354,
+   "memoriaMbPico": 426,
+   "conexoesBancoPico": 20,
+   "conexoesAtivasPico": 2,
+   "rotas": {
+    "/financeiro?limite=50": {
+     "n": 1594,
+     "p50": 156,
+     "p95": 192,
+     "p99": 232
+    }
+   }
+  }
+ ]
+}

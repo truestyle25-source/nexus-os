@@ -1,0 +1,15 @@
+3216|19325|160800|SELECT "public"."Cliente"."id", "public"."Cliente"."empresaId", "public"."Cliente"."nome", "public"."Cliente"."documento
+32682|10463|32682|SELECT u."id", u."status"::text AS "status", u."empresaId", u."sessoesValidasDesde", u."cargo", u."doisFatoresAtivoEm", 
+640|7979|3840|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $13)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+644|7364|14812|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $31)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+3229|6040|3229|SELECT SUM("total") FROM (SELECT "public"."Venda"."total" FROM "public"."Venda" WHERE ("public"."Venda"."empresaId" = $1
+3254|4389|650800|SELECT "public"."Financeiro"."id", "public"."Financeiro"."empresaId", "public"."Financeiro"."filialId", "public"."Financ
+646|4197|9044|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $21)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+6508|4095|6508|SELECT SUM("valor") FROM (SELECT "public"."Financeiro"."valor" FROM "public"."Financeiro" WHERE ("public"."Financeiro"."
+3235|3949|269943|SELECT "public"."VendaItem"."id", "public"."VendaItem"."vendaId", "public"."VendaItem"."produtoId", "public"."VendaItem"
+10094|3653|10094|INSERT INTO "public"."Auditoria" ("id","usuarioId","empresaId","acao","entidade","entidadeId","valorNovo","origem","ip",
+6508|3446|6508|SELECT SUM("valor") FROM (SELECT "public"."Financeiro"."valor" FROM "public"."Financeiro" WHERE ("public"."Financeiro"."
+654|3311|5886|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $16)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+646|3080|27132|SELECT i."produtoId", COALESCE(SUM(i."quantidade"), $52)::int AS vendidos, COALESCE(SUM(i."total" * CASE WHEN v."subtota
+10094|2596|10094|INSERT INTO "public"."Cliente" ("id","empresaId","nome","valorTotalComprado","ticketMedio","frequencia","status","origem
+156653|2411|156653|select set_config('app.empresa_id', $1, true), set_config('app.usuario_id', $2, true), set_config('app.consumidor_id', $
