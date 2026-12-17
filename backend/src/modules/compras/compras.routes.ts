@@ -581,6 +581,14 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     return mapa;
   }
 
+  /** Colunas do cliente na lista (sem as 4 que comNumerosReais recalcula a partir das vendas). */
+  const CAMPOS_CLIENTE_LISTA = {
+    id: true, empresaId: true, nome: true, documento: true, telefone: true, email: true, endereco: true,
+    inscricaoEstadual: true, indicadorIe: true, cep: true, logradouro: true, numeroEndereco: true,
+    complemento: true, bairro: true, municipio: true, uf: true, status: true, origem: true,
+    createdAt: true, updatedAt: true,
+  } satisfies Prisma.ClienteSelect;
+
   /** Sobrescreve as colunas desnormalizadas pelos números reais. */
   function comNumerosReais<T extends { id: string }>(cliente: T, mapa: Map<string, NumerosCliente>): T {
     const n = mapa.get(cliente.id);
@@ -615,23 +623,44 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate, await permissaoMiddleware('clientes', 'visualizar')] },
     async (req: FastifyRequest) => {
       const query = z
-        .object({ search: z.string().optional(), status: z.enum(['ATIVO', 'INATIVO', 'ARQUIVADO']).optional() })
+        .object({
+          search: z.string().optional(),
+          status: z.enum(['ATIVO', 'INATIVO', 'ARQUIVADO']).optional(),
+          // Fase 6 (17/12/2026), opcionais — sem eles a resposta é a mesma de antes (a base inteira):
+          // `limite` corta a lista no banco (busca rápida mostra 15); `resumo=1` devolve só
+          // identificação e contato, sem somar vendas (lista de escolha do PDV).
+          limite: z.coerce.number().int().min(1).max(500).optional(),
+          resumo: z.enum(['1', 'true']).optional(),
+        })
         .parse(req.query);
+      const where: Prisma.ClienteWhereInput = {
+        empresaId: req.user.empresaId,
+        ...(query.search ? { OR: condicoesBusca(query.search) } : {}),
+        ...(query.status ? { status: query.status } : { status: { in: ['ATIVO', 'INATIVO'] } }),
+      };
+      if (query.resumo) {
+        return prisma.cliente.findMany({
+          where,
+          select: { id: true, nome: true, documento: true, telefone: true, email: true, status: true },
+          orderBy: { nome: 'asc' },
+          ...(query.limite ? { take: query.limite } : {}),
+        });
+      }
       // Lista grande (a base ativa inteira): soma as vendas da empresa em
       // paralelo com a busca dos clientes, como antes. Lista pequena (busca,
-      // inativos, arquivados): soma só as vendas dos clientes da resposta.
-      const listaGrande = !query.search && (!query.status || query.status === 'ATIVO');
+      // inativos, arquivados, com limite): soma só as vendas dos clientes da resposta.
+      const listaGrande = !query.search && !query.limite && (!query.status || query.status === 'ATIVO');
       // Cliente é da empresa inteira; os números de compra (total, frequência, última) são só da filial
       // de quem está preso a uma (decisão do dono, 17/12/2026).
       const filialDoHistorico = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS);
       const [clientes, mapaGeral] = await Promise.all([
         prisma.cliente.findMany({
-          where: {
-            empresaId: req.user.empresaId,
-            ...(query.search ? { OR: condicoesBusca(query.search) } : {}),
-            ...(query.status ? { status: query.status } : { status: { in: ['ATIVO', 'INATIVO'] } }),
-          },
+          where,
+          // Fase 6: as 4 colunas desnormalizadas (total, ticket, frequência, última compra) não são
+          // lidas, porque comNumerosReais sempre as substitui pelos números reais das vendas.
+          select: CAMPOS_CLIENTE_LISTA,
           orderBy: { nome: 'asc' },
+          ...(query.limite ? { take: query.limite } : {}),
         }),
         listaGrande ? numerosReais(req.user.empresaId, undefined, filialDoHistorico) : Promise.resolve(null),
       ]);
