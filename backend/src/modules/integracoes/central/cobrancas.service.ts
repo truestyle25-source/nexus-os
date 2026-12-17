@@ -163,17 +163,21 @@ export async function conferirPagamento(empresaId: string, provedor: IdProvedor,
   const cred = await credenciaisInternas(empresaId, provedor);
   if (!cred) return { resultado: 'NAO_CONFIGURADO' as const };
   const inicio = Date.now();
-  let res: Awaited<ReturnType<typeof aplicarPagamento>> | { resultado: 'FALHA_CONSULTA' | 'SEM_REFERENCIA' | `PIX_PDV_${string}` };
+  // Fase 7 (F7-02): `transitoria` = rede, tempo esgotado, 429 ou 5xx do provedor. Nesses casos o
+  // webhook responde 503 para o provedor reenviar o aviso (a baixa é idempotente); antes respondia
+  // 200 e o aviso se perdia. 401/403/404 não são transitórios: reenviar não resolveria.
+  let res: Awaited<ReturnType<typeof aplicarPagamento>> | { resultado: 'FALHA_CONSULTA'; transitoria: boolean } | { resultado: 'SEM_REFERENCIA' | `PIX_PDV_${string}` };
+  const falhaConsulta = (status: number) => ({ resultado: 'FALHA_CONSULTA' as const, transitoria: status === 0 || status === 429 || status >= 500 });
   if (provedor === 'asaas') {
     const r = await chamar(`${ASAAS_BASE[cred.config.ambiente]}/payments/${idPagamento}`, { headers: { access_token: cred.segredos.apiKey } });
-    if (!r.ok) res = { resultado: 'FALHA_CONSULTA' };
+    if (!r.ok) res = falhaConsulta(r.status);
     else if (!r.json?.externalReference) res = { resultado: 'SEM_REFERENCIA' };
     // Fase 4 · plano 1: PIX gerado no caixa (PDV), não um lançamento do Financeiro.
     else if (String(r.json.externalReference).startsWith('pdvpix:')) res = { resultado: `PIX_PDV_${await aplicarAvisoPixPdv(empresaId, String(r.json.externalReference), { pago: ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(r.json.status), valor: Number(r.json.value), status: String(r.json.status ?? ''), pagoEm: r.json.paymentDate ? new Date(r.json.paymentDate) : null, referencia: String(r.json.externalReference) })}` };
     else res = await aplicarPagamento(empresaId, String(r.json.externalReference), { provedor: 'ASAAS', estornado: ESTORNO_ASAAS.includes(r.json.status), pago: ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(r.json.status), valor: Number(r.json.value), idPagamento: String(r.json.id), statusProvedor: String(r.json.status), pagoEm: r.json.paymentDate ? new Date(r.json.paymentDate) : null });
   } else {
     const r = await chamar(`https://api.mercadopago.com/v1/payments/${idPagamento}`, { headers: { Authorization: `Bearer ${cred.segredos.accessToken}` } });
-    if (!r.ok) res = { resultado: 'FALHA_CONSULTA' };
+    if (!r.ok) res = falhaConsulta(r.status);
     else if (!r.json?.external_reference) res = { resultado: 'SEM_REFERENCIA' };
     else if (String(r.json.external_reference).startsWith('pdvpix:')) res = { resultado: `PIX_PDV_${await aplicarAvisoPixPdv(empresaId, String(r.json.external_reference), { pago: r.json.status === 'approved', valor: Number(r.json.transaction_amount), status: String(r.json.status ?? ''), pagoEm: r.json.date_approved ? new Date(r.json.date_approved) : null, referencia: String(r.json.external_reference) })}` };
     else res = await aplicarPagamento(empresaId, String(r.json.external_reference), { provedor: 'MERCADO_PAGO', estornado: ['refunded', 'charged_back'].includes(r.json.status), pago: r.json.status === 'approved', valor: Number(r.json.transaction_amount), idPagamento: String(r.json.id), statusProvedor: String(r.json.status), pagoEm: r.json.date_approved ? new Date(r.json.date_approved) : null });

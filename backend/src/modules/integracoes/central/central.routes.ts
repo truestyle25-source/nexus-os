@@ -261,6 +261,9 @@ export function assinaturaMercadoPagoValida(p: { assinatura: unknown; requestId:
   return recebido.length === esperado.length && timingSafeEqual(recebido, esperado);
 }
 
+/** Fase 7 (F7-02): consulta ao provedor falhou por rede/tempo/5xx → pedir reenvio do aviso. */
+const falhaTransitoria = (r: { resultado: string }) => r.resultado === 'FALHA_CONSULTA' && (r as { transitoria?: boolean }).transitoria === true;
+
 export async function cobrancasWebhookRoutes(app: FastifyInstance): Promise<void> {
   const IdReg = z.object({ registroId: z.string().regex(/^[a-z0-9]{20,40}$/) });
 
@@ -279,7 +282,8 @@ export async function cobrancasWebhookRoutes(app: FastifyInstance): Promise<void
     const evento = String(req.body?.event ?? '');
     const idPagamento = String(req.body?.payment?.id ?? '');
     if (['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED_IN_CASH', 'PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE', 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL'].includes(evento) && idPagamento) {
-      await conferirPagamento(cred.empresaId, 'asaas', idPagamento);
+      const r = await conferirPagamento(cred.empresaId, 'asaas', idPagamento);
+      if (falhaTransitoria(r)) return reply.code(503).send({ ok: false, reenviar: true });
     }
     return reply.code(200).send({ ok: true });
   });
@@ -303,7 +307,10 @@ export async function cobrancasWebhookRoutes(app: FastifyInstance): Promise<void
       await registrarEvento({ empresaId: cred.empresaId, provedor: 'mercadopago', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'ASSINATURA_INVALIDA', mensagem: 'Aviso de webhook recusado: assinatura inválida.' }).catch(falhaIgnorada('integracoes/central/central.routes'));
       return reply.code(401).send();
     }
-    if (tipo === 'payment' && id) await conferirPagamento(cred.empresaId, 'mercadopago', id);
+    if (tipo === 'payment' && id) {
+      const r = await conferirPagamento(cred.empresaId, 'mercadopago', id);
+      if (falhaTransitoria(r)) return reply.code(503).send({ ok: false, reenviar: true });
+    }
     return reply.code(200).send({ ok: true });
   });
 }
