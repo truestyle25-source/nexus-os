@@ -3,6 +3,7 @@
 // conta por um tempo, só para ver ou também para mexer, e pode cancelar a qualquer hora.
 import { useCallback, useEffect, useState } from 'react';
 import api from '@/lib/api';
+import { carregarPermissoes, pode } from '@/lib/permissoes';
 import { Panel, SectionTitle, Badge } from '@/components/ui';
 
 interface Acesso { id: string; nivel: 'VER' | 'COMPLETO'; motivo: string; expiraEm: string; createdAt: string; situacao: 'ATIVO' | 'CANCELADO' | 'VENCIDO'; ultimoUsoEm: string | null }
@@ -21,8 +22,13 @@ export default function AcessoDoSuporte({ chamados }: { chamados: Array<{ id: st
   const [ocupado, setOcupado] = useState(false);
 
   const carregar = useCallback(() => {
-    api.get<Acesso[]>('/suporte/acessos').then(({ data }) => setLista(data)).catch((e: any) => {
-      if ((e?.status ?? e?.response?.status) === 403) setSemPermissao(true); else setLista([]);
+    // Fase 5 (C-10): só o gestor (dono, com administração da empresa) libera o suporte;
+    // os demais cargos nem pedem a lista. Se o servidor recusar mesmo assim, o cartão some.
+    void carregarPermissoes().then((perms) => {
+      if (!pode(perms, 'empresa:administrar')) { setSemPermissao(true); return; }
+      api.get<Acesso[]>('/suporte/acessos').then(({ data }) => setLista(data)).catch((e: any) => {
+        if ((e?.status ?? e?.response?.status) === 403) setSemPermissao(true); else setLista([]);
+      });
     });
   }, []);
   useEffect(() => { carregar(); }, [carregar]);

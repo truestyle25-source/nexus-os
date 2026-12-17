@@ -23,6 +23,7 @@ import MovimentacoesView from '@/components/estoque/MovimentacoesView';
 import CurvaAbcView from '@/components/estoque/CurvaAbcView';
 import FiltrosEstoque, { useOpcoesFiltro, filtroInicial, type FiltroValor } from '@/components/estoque/FiltrosEstoque';
 import { formatBRL, formatDate } from '@/lib/format';
+import { pode, usePermissoes } from '@/lib/permissoes';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 
 
@@ -750,6 +751,7 @@ const qtdBr = (n: unknown) => Number(n ?? 0).toLocaleString('pt-BR', { maximumFr
 export default function EstoquePage() {
 
   const [tab, setTab] = useState<'overview' | 'mov' | 'inventory' | 'transfer' | 'abc'>('overview');
+  const permissoes = usePermissoes();
   const [data, setData] = useState<EstoqueResponse | null>(null);
   const opcoesFiltro = useOpcoesFiltro();
   const [tipoFiltro, setTipoFiltro] = useState('ALL');
@@ -1100,9 +1102,11 @@ export default function EstoquePage() {
     } finally { setSaving(false); }
   }
 
-  const tabs = [
+  // Fase 5 (C-10): a Curva ABC lê vendas; cargo sem vendas:visualizar não vê a aba.
+  const veCurvaAbc = pode(permissoes, 'vendas:visualizar');
+  const tabs = ([
     ['overview', 'Visão Geral'], ['mov', 'Movimentações'], ['inventory', 'Inventário'], ['transfer', 'Transferências'], ['abc', 'Curva ABC'],
-  ] as const;
+  ] as const).filter(([k]) => k !== 'abc' || veCurvaAbc);
 
   return (
     <>
@@ -1342,7 +1346,7 @@ export default function EstoquePage() {
               <HistoricoTransferencias grupos={opcoesFiltro.grupos} tipos={opcoesFiltro.tipos} versao={versaoTransito} />
             )}
 
-            {tab === 'abc' && (
+            {tab === 'abc' && veCurvaAbc && (
               <CurvaAbcView
                 podeVerCusto={podeVerCusto}
                 grupos={opcoesFiltro.grupos}

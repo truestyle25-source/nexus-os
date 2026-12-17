@@ -9,6 +9,7 @@ import { svgEan } from '@/lib/codigo-barras-svg';
 import Promocoes from '@/components/fases/mercado/Promocoes';
 import Perdas from '@/components/fases/mercado/Perdas';
 import { falhaIgnorada } from '@/lib/falha-ignorada';
+import { pode, usePermissoes } from '@/lib/permissoes';
 
 /**
  * Gôndola (etapa C, mercados): validade e lote, sugestão de compra com curva ABC,
@@ -38,6 +39,8 @@ export default function GondolaPage() {
   const [filiais, setFiliais] = useState<Filial[]>([]);
   const [filialId, setFilialId] = useState('');
   const [soBalanca, setSoBalanca] = useState(false);
+  // Fase 5: só abre a aba depois de saber o plano (antes a Validade pedia dados num restaurante e levava 403).
+  const [planoPronto, setPlanoPronto] = useState(false);
   useEffect(() => {
     api.get<{ filiais: Filial[] } | Filial[]>('/filiais').then(({ data }) => setFiliais(Array.isArray(data) ? data : data?.filiais ?? [])).catch(falhaIgnorada('gondola/page'));
     api.get<{ modulos: string[] | null }>('/assinatura/acesso')
@@ -46,9 +49,13 @@ export default function GondolaPage() {
         setSoBalanca(so);
         if (so) setAba('balanca');
       })
-      .catch(falhaIgnorada('gondola/page'));
+      .catch(falhaIgnorada('gondola/page'))
+      .finally(() => setPlanoPronto(true));
   }, []);
-  const abas = soBalanca ? ABAS.filter((a) => !ABAS_VAREJO.includes(a.key)) : ABAS;
+  // Fase 5 (C-10): aba que o cargo não pode usar não aparece (o servidor recusaria).
+  const permissoes = usePermissoes();
+  const abaPermitida = (a: Aba) => a !== 'sugestao' || pode(permissoes, 'compras:visualizar');
+  const abas = (soBalanca ? ABAS.filter((a) => !ABAS_VAREJO.includes(a.key)) : ABAS).filter((a) => abaPermitida(a.key));
 
   return (
     <main className="p-6 md:p-8 space-y-5 max-w-[1400px] mx-auto">
@@ -62,11 +69,11 @@ export default function GondolaPage() {
           </select>
         )}
       </div>
-      {aba === 'validade' && !soBalanca && <Validade filialId={filialId} filiais={filiais} />}
-      {aba === 'sugestao' && !soBalanca && <Sugestao filialId={filialId} />}
-      {aba === 'etiquetas' && !soBalanca && <Etiquetas filialId={filialId} />}
-      {aba === 'promocoes' && !soBalanca && <Promocoes filialId={filialId} />}
-      {aba === 'perdas' && !soBalanca && <Perdas filialId={filialId} />}
+      {planoPronto && aba === 'validade' && !soBalanca && <Validade filialId={filialId} filiais={filiais} />}
+      {planoPronto && aba === 'sugestao' && !soBalanca && abaPermitida('sugestao') && <Sugestao filialId={filialId} />}
+      {planoPronto && aba === 'etiquetas' && !soBalanca && <Etiquetas filialId={filialId} />}
+      {planoPronto && aba === 'promocoes' && !soBalanca && <Promocoes filialId={filialId} />}
+      {planoPronto && aba === 'perdas' && !soBalanca && <Perdas filialId={filialId} />}
       {aba === 'balanca' && <Balanca filialId={filialId} />}
     </main>
   );

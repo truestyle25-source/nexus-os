@@ -31,6 +31,7 @@ import {
   Zap,
 } from 'lucide-react';
 import api, { getToken } from '@/lib/api';
+import { carregarPermissoes, pode, usePermissoes } from '@/lib/permissoes';
 import ModuleHeader from '@/components/ModuleHeader';
 import { formatDateTime, formatTime, shortId } from '@/lib/format';
 import { t as traduzir, tMenu } from '@/lib/i18n';
@@ -891,6 +892,13 @@ function ModalRegra({
 
 export default function Alertas() {
   const router = useRouter();
+  // Fase 5 (C-10): só oferece o que o cargo pode fazer (o servidor recusava com 403).
+  // Enquanto o cargo carrega, as ações restritas ficam escondidas (não aparecem e somem).
+  const permissoes = usePermissoes();
+  const podeJa = (p: string) => permissoes !== undefined && pode(permissoes, p);
+  const podeAutomacao = podeJa('automacao:criar');
+  const veRegras = podeJa('automacao:visualizar');
+  const podeMudarAlerta = podeJa('alertas:editar');
 
   const [alertas, setAlertas] = useState<Alerta[]>([]);
   const [notificacoes, setNotificacoes] = useState<Notificacao[]>([]);
@@ -969,6 +977,7 @@ export default function Alertas() {
     }
 
     try {
+      if (!pode(await carregarPermissoes(), 'automacao:visualizar')) return;
       const { data } = await api.get<Regra[]>('/automacao/regras');
       setRegras(Array.isArray(data) ? data : []);
     } catch {
@@ -1380,6 +1389,7 @@ export default function Alertas() {
 
         {/* ------------------------------ acoes ------------------------------ */}
         <div className="flex flex-wrap items-center gap-3">
+          {podeAutomacao && (<>
           <button
             type="button"
             onClick={executarAutomacao}
@@ -1412,6 +1422,7 @@ export default function Alertas() {
             <Plus className="w-4 h-4" />
             Nova Regra
           </button>
+          </>)}
 
           <div className="ml-auto relative w-full sm:w-[280px]">
             <Search
@@ -1553,7 +1564,7 @@ export default function Alertas() {
                         </div>
 
                         <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
-                          {alerta.status === 'ABERTO' ? (
+                          {!podeMudarAlerta ? null : alerta.status === 'ABERTO' ? (
                             <>
                               <button
                                 type="button"
@@ -1718,6 +1729,7 @@ export default function Alertas() {
 
           {/* Coluna direita: regras de automacao */}
           <div className="space-y-6 min-w-0">
+            {veRegras && (
             <section className={CARD} aria-labelledby="titulo-regras">
               <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-[var(--nx-border)]">
                 <h2
@@ -1726,6 +1738,7 @@ export default function Alertas() {
                 >
                   Regras de Automação ({regras.length})
                 </h2>
+{podeAutomacao && (
                 <button
                   type="button"
                   onClick={abrirModal}
@@ -1734,6 +1747,7 @@ export default function Alertas() {
                   <Plus className="w-3.5 h-3.5" />
                   Nova Regra
                 </button>
+                )}
               </div>
 
               <div className="px-5 py-4 space-y-3">
@@ -1749,6 +1763,7 @@ export default function Alertas() {
                       Crie a primeira regra SE/ENTÃO para documentar quando o sistema deve agir
                       sozinho nesta empresa.
                     </p>
+{podeAutomacao && (
                     <button
                       type="button"
                       onClick={abrirModal}
@@ -1757,6 +1772,7 @@ export default function Alertas() {
                       <Plus className="w-4 h-4" />
                       Criar primeira regra
                     </button>
+                    )}
                   </div>
                 ) : (
                   regras.map((regra) => {
@@ -1844,6 +1860,7 @@ export default function Alertas() {
                 )}
               </div>
             </section>
+            )}
           </div>
         </div>
       </main>

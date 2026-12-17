@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import api from '@/lib/api';
 import { Badge, EmptyState, KpiCard, Panel, SectionTitle } from '@/components/ui';
 import { formatBRL } from '@/lib/format';
+import { carregarPermissoes, pode } from '@/lib/permissoes';
 import { Aviso, Carregando, botao, campo, diasAtras, hoje, msgErro, num, th, tr } from '../base';
 
 type Painel = {
@@ -31,7 +32,11 @@ export default function Perdas({ filialId }: { filialId: string }) {
     const params = { de, ate, ...(filialId ? { filialId } : {}) };
     setP(null); setQ(null);
     api.get('/mercado/perdas', { params }).then(({ data }) => setP(data)).catch((e) => setErro(msgErro(e, 'Não foi possível carregar as perdas.')));
-    api.get('/relatorios/caixa/quebras', { params }).then(({ data }) => setQ(data)).catch(() => setQ({ operadores: [], totalFaltas: 0, totalSobras: 0 }));
+    // Fase 5 (C-10): quebra de caixa é relatório de supervisor; sem a permissão, não pede.
+    void carregarPermissoes().then((perms) => {
+      if (!pode(perms, 'relatorios:visualizar', 'pdv:supervisor')) { setQ({ operadores: [], totalFaltas: 0, totalSobras: 0 }); return; }
+      api.get('/relatorios/caixa/quebras', { params }).then(({ data }) => setQ(data)).catch(() => setQ({ operadores: [], totalFaltas: 0, totalSobras: 0 }));
+    });
   }, [de, ate, filialId]);
   useEffect(carregar, [carregar]);
   useEffect(() => { api.get('/categorias').then(({ data }) => setCats(Array.isArray(data) ? data : data?.categorias ?? [])).catch(() => setCats([])); }, []);

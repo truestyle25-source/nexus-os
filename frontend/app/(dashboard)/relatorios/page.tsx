@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { pode, usePermissoes } from '@/lib/permissoes';
 import ModuleHeader from '@/components/ModuleHeader';
 import {
   TabsPill,
@@ -49,8 +50,24 @@ const AREA_DA_ABA: Record<Exclude<Tab, 'Painel do dono' | 'DISC'>, AreaRelatorio
   Rentabilidade: 'rentabilidade',
 };
 
+/** Fase 5 (C-10): permissão que cada aba pede no servidor (Vendas e Estoque seguem o acesso da tela). */
+const EXIGE_ABA: Partial<Record<Tab, string>> = {
+  'Painel do dono': 'financeiro:visualizar',
+  Financeiro: 'financeiro:visualizar',
+  DRE: 'financeiro:visualizar',
+  Rentabilidade: 'financeiro:visualizar',
+  RH: 'rh:visualizar',
+  DISC: 'rh:visualizar',
+};
+
 export default function RelatoriosPage() {
   const [tab, setTab] = useState<Tab>('Painel do dono');
+  const permissoes = usePermissoes();
+  const abas = TABS.filter((t) => !EXIGE_ABA[t] || pode(permissoes, EXIGE_ABA[t]!));
+  // Sem o Painel do dono, a tela abre na primeira aba que o cargo pode ver.
+  useEffect(() => {
+    if (permissoes !== undefined && !abas.includes(tab)) setTab(abas[0] ?? 'Vendas');
+  }, [permissoes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <main className="p-6 md:p-8 space-y-5 max-w-[1400px] mx-auto">
@@ -63,12 +80,12 @@ export default function RelatoriosPage() {
       <TabsPill
         fixa
         variant="loose"
-        items={TABS.map((t) => ({ key: t, label: t }))}
+        items={abas.map((t) => ({ key: t, label: t }))}
         value={tab}
         onChange={setTab}
       />
 
-      {tab === 'Painel do dono' ? (
+      {permissoes === undefined || !abas.includes(tab) ? null : tab === 'Painel do dono' ? (
         <PainelDono />
       ) : tab === 'DISC' ? (
         <Panel>

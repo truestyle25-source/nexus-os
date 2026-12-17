@@ -7,12 +7,13 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-const APP = 'http://localhost:4300';
+const APP = process.env.ROBO_APP || 'http://localhost:4300';
 const LAB = 'http://127.0.0.1:4400';
 const SAIDA = process.argv[2] || path.join(__dirname, '..', 'saida', 'robo');
 const PERFIS = (process.argv[3] || 'SUPERMERCADO:gerente').split(',').map((x) => x.split(':'));
 const MAX_CLIQUES = Number(process.env.ROBO_MAX_CLIQUES || 60);
-const TELAS = ['', 'pdv', 'vendas', 'produtos', 'estoque', 'compras', 'fornecedores', 'clientes', 'financeiro', 'fluxo', 'dre', 'fiscal', 'rh', 'ponto', 'radar-organizacional', 'metas', 'indicadores', 'relatorios', 'alertas', 'mesas', 'cozinha', 'gondola', 'moda', 'chat', 'ia', 'nexus-ai', 'intelligence', 'importacao', 'central-integracoes', 'configuracoes', 'usuarios', 'assinatura', 'auditoria', 'ajuda', 'admin', 'plataforma', 'pesquisa', 'products'];
+const TODAS_TELAS = ['', 'pdv', 'vendas', 'produtos', 'estoque', 'compras', 'fornecedores', 'clientes', 'financeiro', 'fluxo', 'dre', 'fiscal', 'rh', 'ponto', 'radar-organizacional', 'metas', 'indicadores', 'relatorios', 'alertas', 'mesas', 'cozinha', 'gondola', 'moda', 'chat', 'ia', 'nexus-ai', 'intelligence', 'importacao', 'central-integracoes', 'configuracoes', 'usuarios', 'assinatura', 'auditoria', 'ajuda', 'admin', 'plataforma', 'pesquisa', 'products'];
+const TELAS = process.env.ROBO_TELAS ? process.env.ROBO_TELAS.split(',').map((t) => (t === 'inicio' ? '' : t)) : TODAS_TELAS;
 const NAO_CLICAR = /sair|logout|excluir|apagar|remover|desligar|encerrar|desativar|cancelar venda|anonimizar|limpar|zerar|resetar|arquivar/i;
 fs.mkdirSync(path.join(SAIDA, 'fotos'), { recursive: true });
 

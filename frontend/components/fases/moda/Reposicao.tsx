@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import api from '@/lib/api';
 import { Panel, SectionTitle, EmptyState } from '@/components/ui';
 import { formatBRL } from '@/lib/format';
+import { carregarPermissoes, pode } from '@/lib/permissoes';
 import { campo, botao2, th, tr, msgErro, Aviso, Carregando, useFiliais, SeletorFilial, diasAtras } from '../base';
 
 export default function Reposicao() {
@@ -26,8 +27,12 @@ export default function Reposicao() {
     setRep(null); setErro(null);
     api.get('/moda/grade/reposicao', { params: { filialId, dias: Number(dias) || 30, cobertura: Number(cobertura) || 30, colecao: colecao.trim() || undefined } })
       .then(({ data }) => setRep(data)).catch((e) => { setRep({ itens: [], totalSugerido: 0 }); setErro(msgErro(e, 'Não foi possível calcular a reposição.')); });
-    api.get('/moda/grade/curva-tamanhos', { params: { de: `${diasAtras(Number(dias) || 30)}T03:00:00Z`, ate: new Date().toISOString(), filialId } })
-      .then(({ data }) => setCurva(data)).catch(() => setCurva(null));
+    // Fase 5 (C-10): a curva de tamanhos lê vendas; sem a permissão, não pede.
+    void carregarPermissoes().then((perms) => {
+      if (!pode(perms, 'vendas:visualizar')) { setCurva(null); return; }
+      api.get('/moda/grade/curva-tamanhos', { params: { de: `${diasAtras(Number(dias) || 30)}T03:00:00Z`, ate: new Date().toISOString(), filialId } })
+        .then(({ data }) => setCurva(data)).catch(() => setCurva(null));
+    });
   }, [filialId, dias, cobertura, colecao]);
 
   async function transferir() {

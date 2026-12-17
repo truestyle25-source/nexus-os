@@ -128,11 +128,16 @@ export async function reimprimir(empresaId: string, id: string) {
 
 // ------------------------------------------------------------------ garçom
 
+/** Itens do pedido do QR (JSON). Registro fora do formato (não lista) não derruba o painel do garçom. */
+export function itensDoPedidoQr(itens: unknown): any[] {
+  return Array.isArray(itens) ? itens : [];
+}
+
 export async function painelDoGarcom(empresaId: string, filialId: string, agora = new Date()) {
   const comandas = await prisma.comanda.findMany({ where: { empresaId, filialId, status: { in: ['ABERTA', 'FECHANDO'] } }, include: { itens: { where: { canceladoEm: null } } }, orderBy: { abertaEm: 'asc' } });
   const pedidosQr = await prisma.pedidoQr.findMany({ where: { empresaId, filialId, status: 'AGUARDANDO' }, orderBy: { createdAt: 'asc' } });
   // Nome dos pratos para o garçom conferir o pedido (o JSON do pedido guarda só o produtoId).
-  const idsQr = [...new Set(pedidosQr.flatMap((p) => ((p.itens as any[]) ?? []).map((i) => String(i?.produtoId ?? ''))).filter(Boolean))];
+  const idsQr = [...new Set(pedidosQr.flatMap((p) => itensDoPedidoQr(p.itens).map((i) => String(i?.produtoId ?? ''))).filter(Boolean))];
   const nomes = new Map(idsQr.length ? (await prisma.produto.findMany({ where: { empresaId, id: { in: idsQr } }, select: { id: true, nome: true } })).map((x) => [x.id, x.nome]) : []);
   return {
     mesas: comandas.map((c) => ({
@@ -142,7 +147,7 @@ export async function painelDoGarcom(empresaId: string, filialId: string, agora 
       prontosParaLevar: c.itens.filter((i) => i.statusCozinha === 'PRONTO').map((i) => ({ id: i.id, nome: i.nome, quantidade: Number(i.quantidade), prontoEm: i.prontoEm })),
       emPreparo: c.itens.filter((i) => i.statusCozinha === 'PENDENTE' || i.statusCozinha === 'PREPARANDO').length,
     })),
-    pedidosQr: pedidosQr.map((p) => ({ id: p.id, mesa: p.mesa, itens: ((p.itens as any[]) ?? []).map((i) => ({ ...i, nome: nomes.get(String(i?.produtoId ?? '')) ?? 'Item' })), observacao: p.observacao, minutos: Math.round((agora.getTime() - p.createdAt.getTime()) / 60_000) })),
+    pedidosQr: pedidosQr.map((p) => ({ id: p.id, mesa: p.mesa, itens: itensDoPedidoQr(p.itens).map((i) => ({ ...i, nome: nomes.get(String(i?.produtoId ?? '')) ?? 'Item' })), observacao: p.observacao, minutos: Math.round((agora.getTime() - p.createdAt.getTime()) / 60_000) })),
   };
 }
 

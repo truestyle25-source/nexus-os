@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import api from '@/lib/api';
+import { carregarPermissoes, pode } from '@/lib/permissoes';
 import { Panel, SectionTitle } from '@/components/ui';
 import { falhaIgnorada } from '@/lib/falha-ignorada';
 
@@ -19,7 +20,12 @@ export default function PrimeirosPassos() {
 
   useEffect(() => {
     let vivo = true;
-    api.get<Guia>('/empresa/guia').then(({ data }) => { if (vivo) setGuia(data); }).catch(falhaIgnorada('assinatura/PrimeirosPassos'));
+    // Fase 5 (C-10): o guia de implantação é de quem configura a empresa (empresa:editar);
+    // os demais cargos não o veem (antes o "Fechar guia" levava 403).
+    void carregarPermissoes().then((perms) => {
+      if (!vivo || !pode(perms, 'empresa:editar')) return;
+      api.get<Guia>('/empresa/guia').then(({ data }) => { if (vivo) setGuia(data); }).catch(falhaIgnorada('assinatura/PrimeirosPassos'));
+    });
     return () => { vivo = false; };
   }, []);
 

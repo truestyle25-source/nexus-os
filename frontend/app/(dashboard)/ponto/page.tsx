@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import api, { getToken } from '@/lib/api';
+import { carregarPermissoes, pode } from '@/lib/permissoes';
 import { mensagemDeErroApi } from '@/lib/erros-api';
 import ModuleHeader from '@/components/ModuleHeader';
 import { t as traduzir, tMenu } from '@/lib/i18n';
@@ -154,16 +155,17 @@ export default function Ponto() {
 
   async function load() {
     try {
+      // Operador/Supervisor (ponto:proprio) não têm acesso ao RH: a lista de funcionários e o
+      // relógio ficam vazios e a tela mostra só as próprias batidas. Fase 5 (C-10): nem pede.
+      const veRh = pode(await carregarPermissoes(), 'rh:visualizar');
       const [{ data: p, headers }, { data: f }, { data: rel }] = await Promise.all([
         api.getComHeaders('/ponto'),
-        // Operador/Supervisor (ponto:proprio) não têm acesso ao RH: a lista de
-        // funcionários e o relógio ficam vazios e a tela mostra só as próprias batidas.
-        api.get('/funcionarios').catch(() => ({ data: [] })),
+        veRh ? api.get('/funcionarios').catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
         // Integração REAL do equipamento (GET /rh/relogio). Traz o id que
         // `POST /ponto/sincronizar/:integracaoId` exige e o status que o
         // servidor verificou por healthcheck. Sem isto, a tela não sabia se
         // havia integração configurada e criava uma nova a cada clique.
-        api.get('/rh/relogio').catch(() => ({ data: null })),
+        veRh ? api.get('/rh/relogio').catch(() => ({ data: null })) : Promise.resolve({ data: null }),
       ]);
       setPontos(p);
       setFuncs(f);
