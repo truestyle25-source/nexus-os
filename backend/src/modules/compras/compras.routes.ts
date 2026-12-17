@@ -267,7 +267,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       const itensComConversao = await Promise.all(data.itens.map(async (i) => {
         const produto = await prisma.produto.findFirst({
           where: { id: i.produtoId, empresaId: req.user.empresaId },
-          select: { id: true, nome: true, unidadeBaseId: true, tipoProdutoId: true },
+          select: { id: true, nome: true, unidade: true, unidadeBaseId: true, tipoProdutoId: true },
         });
         if (!produto) throw NaoEncontrado(`Produto ${i.produtoId} inválido para esta empresa.`);
         if (!produto.unidadeBaseId) {
@@ -278,18 +278,22 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         // Determinar o símbolo da unidade base para conversão
         // O serviço de conversão usa unidadeBaseId se fornecido,
         // caso contrário usa a unidade do produto como base
+        // D-01: a tela não manda a unidade da compra. Antes a rota assumia "UN"
+        // e a compra de um produto em KG falhava; agora vale a unidade do
+        // próprio produto (mesma regra da ficha de compra, compra-ficha.routes).
+        const unidadeCompra = i.unidadeCompra?.trim() || produto.unidade || 'UN';
         const conversao = await converterParaUnidadeBaseCompra({
           empresaId: req.user.empresaId,
           produtoId: i.produtoId,
           unidadeBaseId: produto.unidadeBaseId ?? undefined,
           quantidadeCompra: i.quantidade,
-          unidadeCompraSimbolo: i.unidadeCompra ?? 'UN',
+          unidadeCompraSimbolo: unidadeCompra,
           fornecedorId: i.fornecedorId ?? data.fornecedorId,
         });
         return {
           produtoId: i.produtoId,
           quantidade: i.quantidade,
-          unidadeCompra: i.unidadeCompra ?? 'UN',
+          unidadeCompra,
           fatorAplicado: conversao.fator.toNumber(),
           quantidadeBase: conversao.quantidadeDestino.toNumber(),
           valorUnit: i.valorUnit,
