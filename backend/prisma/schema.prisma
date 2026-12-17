@@ -2172,8 +2172,18 @@ model Ferias {
   funcionario   Funcionario @relation(fields: [funcionarioId], references: [id])
   inicio        DateTime
   fim           DateTime
+  /// SOLICITADA | RECUSADA | AGENDADA (aprovada) | EM_ANDAMENTO | CONCLUIDA | CANCELADA
   status        String      @default("AGENDADA")
   origem        Origem      @default(MANUAL)
+  /// Pedido de férias (17/12/2026): quem pediu e quando; o RH aprova ou recusa.
+  solicitadoPorId String?
+  solicitadoEm    DateTime?
+  observacao      String?
+  decididoPorId   String?
+  decididoEm      DateTime?
+  motivoRecusa    String?
+
+  @@index([funcionarioId, status])
 }
 
 // --- Se+ï¿½+ï¿½o 21 Controle de Ponto - ControlID iDClass API oficial ---

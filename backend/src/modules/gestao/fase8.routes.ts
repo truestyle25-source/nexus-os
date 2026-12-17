@@ -18,6 +18,7 @@ import {
   salvarJornada, listarJornadas, atribuirJornada, gerarEscala, ajustarDia, escalaDoPeriodo, lancarFerias, listarFerias, cancelarFerias,
   apurarBancoHoras, lancarBanco, saldosBanco, exportacaoFolha, csvFolha,
 } from '../rh/escala-banco.service.js';
+import { solicitarFerias, aprovarFerias, recusarFerias, desistirDoPedido, listarPedidos, funcionarioDoUsuario } from '../rh/ferias-pedido.service.js';
 import { simularModelo, aplicarModelo } from '../parametros/modelo-ramo.service.js';
 
 const DATA = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data em AAAA-MM-DD.');
@@ -83,6 +84,40 @@ export async function fase8Routes(app: FastifyInstance) {
     return lancarFerias({ empresaId: req.user.empresaId, usuarioId: req.user.id, ...d });
   });
   app.delete('/rh/escala/ferias/:id', rhEditar, async (req: any) => cancelarFerias(req.user.empresaId, req.user.id, z.string().parse(req.params.id)));
+
+  // ---------------- RH: pedido, aprovação e recusa de férias (17/12) ----------------
+  const PEDIDO = z.object({ de: DATA, ate: DATA, observacao: z.string().trim().max(300).optional() });
+  const idParam = (req: any) => z.object({ id: z.string().min(1) }).parse(req.params).id;
+  app.get('/rh/ferias/pedidos', rhVer, async (req: any) => {
+    const q = z.object({ status: z.enum(['SOLICITADA', 'AGENDADA', 'EM_ANDAMENTO', 'CONCLUIDA', 'RECUSADA', 'CANCELADA']).optional(), funcionarioId: z.string().optional() }).parse(req.query);
+    return listarPedidos(req.user.empresaId, q);
+  });
+  app.post('/rh/ferias/pedidos', rhEditar, async (req: any, reply: any) => {
+    const d = PEDIDO.extend({ funcionarioId: z.string().min(1) }).parse(req.body);
+    return reply.status(201).send(await solicitarFerias({ empresaId: req.user.empresaId, usuarioId: req.user.id, ...d }));
+  });
+  app.post('/rh/ferias/pedidos/:id/aprovar', rhEditar, async (req: any) => aprovarFerias(req.user.empresaId, req.user.id, idParam(req)));
+  app.post('/rh/ferias/pedidos/:id/recusar', rhEditar, async (req: any) => {
+    const { motivo } = z.object({ motivo: z.string().max(300) }).parse(req.body ?? {});
+    return recusarFerias(req.user.empresaId, req.user.id, idParam(req), motivo);
+  });
+  // O próprio funcionário (usuário ligado ao cadastro): pede, acompanha e desiste. Não depende do módulo RH.
+  const logado = { preHandler: [auth] };
+  const meuCadastro = async (req: any) => {
+    const f = await funcionarioDoUsuario(req.user.empresaId, req.user.id);
+    if (!f) throw new ErroDeNegocio('Seu usuário não está ligado a um cadastro de funcionário. Peça ao RH.', 404);
+    return f;
+  };
+  app.get('/ferias/meus-pedidos', logado, async (req: any) => {
+    const f = await funcionarioDoUsuario(req.user.empresaId, req.user.id);
+    return f ? listarPedidos(req.user.empresaId, { funcionarioId: f.id }) : [];
+  });
+  app.post('/ferias/meus-pedidos', logado, async (req: any, reply: any) => {
+    const d = PEDIDO.parse(req.body);
+    const f = await meuCadastro(req);
+    return reply.status(201).send(await solicitarFerias({ empresaId: req.user.empresaId, usuarioId: req.user.id, funcionarioId: f.id, ...d }));
+  });
+  app.post('/ferias/meus-pedidos/:id/desistir', logado, async (req: any) => desistirDoPedido(req.user.empresaId, req.user.id, idParam(req)));
 
   // ---------------- RH: banco de horas e folha ----------------
   app.post('/rh/banco-horas/apurar', rhEditar, async (req: any) => {

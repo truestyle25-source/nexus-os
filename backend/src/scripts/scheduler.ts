@@ -23,6 +23,7 @@
 import { prisma } from '../lib/prisma.js';
 import { gerarSnapshotDoDia } from '../modules/estoque/estoque-indicadores.service.js';
 import { fecharExpediente } from '../modules/rh/ponto-fechamento.service.js';
+import { sincronizarStatusFerias, hojeDaEmpresa } from '../modules/rh/escala-banco.service.js';
 import { executarUmaVezPorDia } from '../lib/tarefa-agendada.js';
 import { logDe } from '../lib/logger.js';
 
@@ -47,6 +48,8 @@ async function fecharExpedientesDeTodasAsEmpresas(): Promise<void> {
   const falhas: string[] = [];
   for (const empresa of empresas) {
     try {
+      // Antes de apurar faltas, o status acompanha as férias do dia (C-05).
+      await sincronizarStatusFerias(empresa.id, await hojeDaEmpresa(empresa.id));
       const { faltasMarcadas } = await fecharExpediente(empresa.id);
       total += faltasMarcadas;
     } catch (err) {

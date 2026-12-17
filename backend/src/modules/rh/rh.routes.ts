@@ -1,4 +1,5 @@
 
+import { filtroFeriasValidas } from './ferias-status.js';
 import { FastifyInstance } from 'fastify';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -931,6 +932,17 @@ export async function rhRoutes(app: FastifyInstance) {
     // devolve de volta — o mesmo registro, sem deslocamento de fuso.
     const dataPonto = new Date(`${dia}T00:00:00.000Z`);
 
+    // C-05/C-06 (Master Stress Lab): em férias ou cumprindo suspensão a pessoa
+    // não trabalha — uma batida nesses dias é erro de lançamento (ou trabalho
+    // irregular, que o RH precisa ver), não um registro comum.
+    const [feriasNoDia, suspensaoNoDia] = await Promise.all([
+      prisma.ferias.findFirst({ where: { funcionarioId: funcionario.id, status: filtroFeriasValidas, inicio: { lte: dataPonto }, fim: { gte: dataPonto } }, select: { inicio: true, fim: true } }),
+      prisma.suspensao.findFirst({ where: { empresaId: req.user.empresaId, funcionarioId: funcionario.id, statusPedido: { not: 'CANCELADA' }, inicio: { lte: dataPonto }, fim: { gte: dataPonto } }, select: { inicio: true, fim: true } }),
+    ]);
+    const br = (d: Date) => d.toISOString().slice(0, 10).split('-').reverse().join('/');
+    if (feriasNoDia) throw new ErroDeNegocio(`Funcionário em férias de ${br(feriasNoDia.inicio)} a ${br(feriasNoDia.fim)}: não registra ponto nesse período. Para trabalhar, cancele ou ajuste as férias.`, 409);
+    if (suspensaoNoDia) throw new ErroDeNegocio(`Funcionário cumprindo suspensão de ${br(suspensaoNoDia.inicio)} a ${br(suspensaoNoDia.fim)}: não registra ponto nesse período.`, 409);
+
     // O tipo da marcação é o NOME DA COLUNA que recebe o instante. A
     // correspondência é explícita de propósito: `RETORNO` grava em
     // `retornoIntervalo`, `SAIDA_INTERVALO` em `saidaIntervalo`, e
@@ -982,7 +994,9 @@ export async function rhRoutes(app: FastifyInstance) {
       where: { funcionarioId_data: { funcionarioId: funcionario.id, data: dataPonto } },
       // Só o campo do tipo é tocado. Os outros ficam: registrar a saída não pode
       // apagar a entrada do mesmo dia.
-      update: { [coluna]: instante, origem: 'MANUAL' },
+      // Se o dia estava como falta (fechamento automático) e a batida chega
+      // depois (correção), a falta deixa de existir: a pessoa compareceu.
+      update: { [coluna]: instante, origem: 'MANUAL', ...(existente?.falta ? { falta: false, inconsistencia: null } : {}) },
       create: {
         empresaId: req.user.empresaId,
         funcionarioId: funcionario.id,
