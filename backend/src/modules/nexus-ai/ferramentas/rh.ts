@@ -3,6 +3,7 @@
  * "habilidade" separada). Somente leitura: escala do dia (quem trabalha, folga, férias) e
  * férias lançadas num período. Nada de salário, CPF ou dados pessoais além do nome.
  */
+import { filtroFeriasValidas } from '../../rh/ferias-status.js';
 import { z } from 'zod';
 import { prisma } from '../../../lib/prisma.js';
 import type { Ferramenta } from '../tipos.js';
@@ -36,7 +37,7 @@ export const feriasDoPeriodo: Ferramenta<{ dias: number }> = {
     const ini = new Date(`${hoje}T00:00:00Z`);
     const fim = new Date(ini.getTime() + dias * 86_400_000);
     const fs = await prisma.ferias.findMany({
-      where: { funcionario: { empresaId: ctx.empresaId }, status: { not: 'CANCELADA' }, inicio: { lte: fim }, fim: { gte: ini } },
+      where: { funcionario: { empresaId: ctx.empresaId }, status: filtroFeriasValidas, inicio: { lte: fim }, fim: { gte: ini } },
       select: { inicio: true, fim: true, funcionario: { select: { nome: true } } }, orderBy: { inicio: 'asc' }, take: 200,
     });
     const d = (x: Date) => x.toISOString().slice(0, 10);

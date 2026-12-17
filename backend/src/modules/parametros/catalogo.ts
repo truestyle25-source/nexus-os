@@ -161,6 +161,11 @@ export const PARAMETROS: DefParametro[] = [
     ondeVale: 'Servidor: registrar suspensão.', porFilial: false,
   },
   {
+    chave: 'rh.faltaAutomatica', grupo: 'RH', tipo: 'booleano', padrao: false,
+    rotulo: 'Marcar falta automática', ajuda: 'Desligado: o RH lança as faltas. Ligado: todo dia o NEXUS marca falta de quem tinha de trabalhar (escala, jornada; nunca férias, folga, suspensão ou afastamento) e não tem batida nenhuma, olhando no máximo 7 dias para trás. Só vale para quem bate ponto no NEXUS ou no relógio integrado.',
+    ondeVale: 'Servidor: fechamento diário do expediente (3h).', porFilial: false,
+  },
+  {
     chave: 'rh.advertenciaMotivoMinimo', grupo: 'RH', tipo: 'numero', padrao: 0, min: 0, max: 500, inteiro: true, unidade: 'caracteres',
     rotulo: 'Motivo da advertência com pelo menos', ajuda: '0 = sem mínimo.',
     ondeVale: 'Servidor: registrar advertência.', porFilial: false,

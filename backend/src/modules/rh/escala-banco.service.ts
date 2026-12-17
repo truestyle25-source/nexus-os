@@ -9,6 +9,8 @@
  * Números, nunca julgamento (mesma regra da Gestão de Tempo).
  */
 import { prisma } from '../../lib/prisma.js';
+import { dataNoFuso, normalizarFuso } from '../../lib/fuso.js';
+import { filtroFeriasQueOcupam, filtroFeriasValidas } from './ferias-status.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { minutosNoFuso, minutosTrabalhados } from '../radar/radar.regras.js';
@@ -178,7 +180,7 @@ export async function lancarFerias(p: { empresaId: string; usuarioId: string; fu
   if (dias.length < 5 || dias.length > 30) throw new ErroDeNegocio('Férias de 5 a 30 dias por período (CLT art. 134).', 422);
   if (!(await prisma.funcionario.count({ where: { id: p.funcionarioId, empresaId: p.empresaId } }))) throw NaoEncontrado('Funcionário não encontrado.');
   const inicio = new Date(`${p.de}T00:00:00Z`); const fim = new Date(`${p.ate}T00:00:00Z`);
-  const choque = await prisma.ferias.findFirst({ where: { funcionarioId: p.funcionarioId, status: { not: 'CANCELADA' }, inicio: { lte: fim }, fim: { gte: inicio } }, select: { id: true } });
+  const choque = await prisma.ferias.findFirst({ where: { funcionarioId: p.funcionarioId, status: filtroFeriasQueOcupam, inicio: { lte: fim }, fim: { gte: inicio } }, select: { id: true } });
   if (choque) throw Conflito('Já existem férias lançadas nesse período para esta pessoa.');
   const dados = { entrada: null, saida: null, intervaloMin: 0, saidaIntervalo: null, voltaIntervalo: null, folga: true, origem: 'FERIAS' };
   const r = await prisma.$transaction(async (tx) => {
@@ -187,14 +189,51 @@ export async function lancarFerias(p: { empresaId: string; usuarioId: string; fu
     return fer;
   });
   await registrarAuditoria({ usuarioId: p.usuarioId, empresaId: p.empresaId, acao: 'CRIAR', entidade: 'Ferias', entidadeId: r.id, valorNovo: { funcionarioId: p.funcionarioId, de: p.de, ate: p.ate, dias: dias.length }, origem: 'MANUAL' });
+  await sincronizarStatusFerias(p.empresaId, await hojeDaEmpresa(p.empresaId), p.usuarioId);
   return { id: r.id, funcionarioId: p.funcionarioId, de: p.de, ate: p.ate, dias: dias.length };
 }
 
 const dia = (d: Date) => d.toISOString().slice(0, 10);
 
+/** "Hoje" no fuso da empresa (`YYYY-MM-DD`). */
+export async function hojeDaEmpresa(empresaId: string): Promise<string> {
+  const e = await prisma.empresa.findFirst({ where: { id: empresaId }, select: { fusoHorario: true } });
+  return dataNoFuso(new Date(), normalizarFuso(e?.fusoHorario));
+}
+
+/**
+ * C-05 (Master Stress Lab): o status do cadastro acompanha as férias.
+ * - ATIVO com férias cobrindo `hoje` → FERIAS (e grava Ferias.status EM_ANDAMENTO).
+ * - FERIAS sem férias cobrindo `hoje` → ATIVO (retorno; Ferias que já acabou → CONCLUIDA).
+ * Não mexe em AFASTADO, DESLIGADO, ARQUIVADO nem INATIVO. Idempotente: rodar de
+ * novo no mesmo dia não muda nada. Cada troca vai para a auditoria.
+ */
+export async function sincronizarStatusFerias(empresaId: string, hoje: string, usuarioId?: string) {
+  const h = new Date(`${hoje}T00:00:00Z`);
+  const emCurso = await prisma.ferias.findMany({
+    where: { funcionario: { empresaId }, status: filtroFeriasValidas, inicio: { lte: h }, fim: { gte: h } },
+    select: { id: true, funcionarioId: true, status: true },
+  });
+  const emFerias = new Set(emCurso.map((f) => f.funcionarioId));
+  const paraFerias = await prisma.funcionario.findMany({ where: { empresaId, status: 'ATIVO', id: { in: [...emFerias] } }, select: { id: true } });
+  const paraAtivo = await prisma.funcionario.findMany({ where: { empresaId, status: 'FERIAS', id: { notIn: [...emFerias] } }, select: { id: true } });
+  await prisma.$transaction([
+    prisma.funcionario.updateMany({ where: { empresaId, id: { in: paraFerias.map((f) => f.id) }, status: 'ATIVO' }, data: { status: 'FERIAS' } }),
+    prisma.funcionario.updateMany({ where: { empresaId, id: { in: paraAtivo.map((f) => f.id) }, status: 'FERIAS' }, data: { status: 'ATIVO' } }),
+    prisma.ferias.updateMany({ where: { id: { in: emCurso.filter((f) => f.status === 'AGENDADA').map((f) => f.id) } }, data: { status: 'EM_ANDAMENTO' } }),
+    prisma.ferias.updateMany({ where: { funcionario: { empresaId }, status: { in: ['AGENDADA', 'EM_ANDAMENTO'] }, fim: { lt: h } }, data: { status: 'CONCLUIDA' } }),
+  ]);
+  for (const [lista, de, para] of [[paraFerias, 'ATIVO', 'FERIAS'], [paraAtivo, 'FERIAS', 'ATIVO']] as const) {
+    for (const f of lista) {
+      await registrarAuditoria({ usuarioId, empresaId, acao: 'EDITAR', entidade: 'Funcionario', entidadeId: f.id, valorAnterior: { status: de }, valorNovo: { status: para }, origem: usuarioId ? 'MANUAL' : 'AUTOMATICO', contexto: para === 'FERIAS' ? 'Início das férias: status do cadastro passou para Férias.' : 'Fim das férias: status do cadastro voltou para Ativo.' });
+    }
+  }
+  return { entraramEmFerias: paraFerias.length, voltaram: paraAtivo.length };
+}
+
 export async function listarFerias(empresaId: string, de: string, ate: string) {
   const fs = await prisma.ferias.findMany({
-    where: { funcionario: { empresaId }, status: { not: 'CANCELADA' }, inicio: { lte: new Date(`${ate}T00:00:00Z`) }, fim: { gte: new Date(`${de}T00:00:00Z`) } },
+    where: { funcionario: { empresaId }, status: filtroFeriasValidas, inicio: { lte: new Date(`${ate}T00:00:00Z`) }, fim: { gte: new Date(`${de}T00:00:00Z`) } },
     include: { funcionario: { select: { nome: true } } }, orderBy: { inicio: 'asc' },
   });
   return fs.map((f) => ({ id: f.id, funcionarioId: f.funcionarioId, nome: f.funcionario.nome, de: dia(f.inicio), ate: dia(f.fim), status: f.status }));
@@ -202,13 +241,15 @@ export async function listarFerias(empresaId: string, de: string, ate: string) {
 
 /** Cancela as férias: os dias voltam a ficar vazios na escala (gere de novo para preencher). */
 export async function cancelarFerias(empresaId: string, usuarioId: string, id: string) {
-  const f = await prisma.ferias.findFirst({ where: { id, funcionario: { empresaId }, status: { not: 'CANCELADA' } } });
+  const f = await prisma.ferias.findFirst({ where: { id, funcionario: { empresaId }, // CONCLUIDA também: corrigir férias lançadas por engano depois do período (era possível antes da troca automática de status).
+    status: { in: ['AGENDADA', 'EM_ANDAMENTO', 'CONCLUIDA', 'SOLICITADA'] } } });
   if (!f) throw NaoEncontrado('Férias não encontradas.');
   await prisma.$transaction([
     prisma.ferias.update({ where: { id }, data: { status: 'CANCELADA' } }),
     prisma.escalaDia.deleteMany({ where: { empresaId, funcionarioId: f.funcionarioId, origem: 'FERIAS', data: { gte: dia(f.inicio), lte: dia(f.fim) } } }),
   ]);
-  await registrarAuditoria({ usuarioId, empresaId, acao: 'EDITAR', entidade: 'Ferias', entidadeId: id, valorNovo: { status: 'CANCELADA' }, origem: 'MANUAL' });
+  await registrarAuditoria({ usuarioId, empresaId, acao: 'EDITAR', entidade: 'Ferias', entidadeId: id, valorAnterior: { status: f.status }, valorNovo: { status: 'CANCELADA' }, origem: 'MANUAL' });
+  await sincronizarStatusFerias(empresaId, await hojeDaEmpresa(empresaId), usuarioId);
   return { ok: true };
 }
 
