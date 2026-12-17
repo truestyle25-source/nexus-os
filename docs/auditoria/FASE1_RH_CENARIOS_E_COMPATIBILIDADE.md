@@ -1,6 +1,19 @@
 # Fase 1 — RH: cenários de teste e estratégia de compatibilidade (C-04, C-05, C-06, C-07)
 
-Status: **proposta para aprovação do Samuel** (17/12/2026). Nada disto está no main.
+Status: **aprovado pelo Samuel em 17/12/2026 ("Aprovar como está") e implementado localmente** (ainda não está no main).
+
+### Como ficou implementado
+- Parâmetro `rh.faltaAutomatica` (Configurações › RH, padrão desligado). Desligado, o fechamento das 3h só anota "Saída não registrada".
+- Fonte do ponto deduzida das batidas, sem migração:
+  - batida do momento na tela do NEXUS passa a gravar origem `PONTO`;
+  - lançamento com horário e justificativa grava `MANUAL`;
+  - relógio integrado grava `PONTO` com o id do equipamento (`idExterno`).
+  Só entra na apuração quem tem batida `PONTO`, a partir da primeira.
+- **Compatibilidade:** batidas antigas da tela do NEXUS foram gravadas como `MANUAL` (regra antiga). Por isso, depois de ligar o parâmetro, o controle de cada pessoa começa na primeira batida feita com a versão nova. É o lado seguro: nenhuma falta retroativa.
+- Relógio: o dia só é apurado se a última sincronização com sucesso foi depois dele; o resumo informa os dias pendentes.
+- Rota manual `POST /ponto/fechar-expediente` com `ate` mais antigo que 7 dias exige `justificativa` (mínimo 10 letras), que vai para a auditoria. A rota manual funciona mesmo com o parâmetro desligado, porque é um pedido explícito do RH.
+- Testes: `tests/ponto-fechamento-cenarios.test.ts` (banco, cenários 1–7, 10–16, 19–21 e rota manual) e `tests/ponto-fechamento-obrigacao.test.ts` (regras puras, cenários 8, 9, 12, 13, 17, 18).
+- Relatório só de leitura: `src/scripts/relatorio-faltas-antigas.ts`. No laboratório: 4.835 faltas antigas, nenhuma seria criada pela regra nova (4.607 sem controle de ponto pela regra nova e 228 em feriado).
 
 ## 1. Regra nova da falta automática
 

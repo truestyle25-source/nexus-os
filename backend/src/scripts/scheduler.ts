@@ -23,6 +23,8 @@
 import { prisma } from '../lib/prisma.js';
 import { gerarSnapshotDoDia } from '../modules/estoque/estoque-indicadores.service.js';
 import { fecharExpediente } from '../modules/rh/ponto-fechamento.service.js';
+import { registrarAuditoria } from '../modules/auditoria/auditoria.service.js';
+import { parametroBooleano } from '../modules/parametros/parametros.service.js';
 import { sincronizarStatusFerias, hojeDaEmpresa } from '../modules/rh/escala-banco.service.js';
 import { executarUmaVezPorDia } from '../lib/tarefa-agendada.js';
 import { logDe } from '../lib/logger.js';
@@ -50,8 +52,20 @@ async function fecharExpedientesDeTodasAsEmpresas(): Promise<void> {
     try {
       // Antes de apurar faltas, o status acompanha as férias do dia (C-05).
       await sincronizarStatusFerias(empresa.id, await hojeDaEmpresa(empresa.id));
-      const { faltasMarcadas } = await fecharExpediente(empresa.id);
-      total += faltasMarcadas;
+      // Falta automática só com o parâmetro ligado (padrão desligado, 17/12).
+      // Desligado, o fechamento ainda anota a saída não registrada (C-07).
+      const marcarFaltas = await parametroBooleano(empresa.id, 'rh.faltaAutomatica');
+      const resumo = await fecharExpediente(empresa.id, undefined, undefined, { marcarFaltas });
+      total += resumo.faltasMarcadas;
+      // Rastreio: cada falta automática fica ligada a uma execução registrada
+      // na auditoria (quem: sistema; o quê: lista funcionário+dia; por quê: regra).
+      if (resumo.faltasMarcadas > 0 || resumo.saidasNaoRegistradas > 0) {
+        await registrarAuditoria({
+          empresaId: empresa.id, acao: 'EDITAR', entidade: 'Ponto', entidadeId: `fechamento-${resumo.ate}`,
+          valorNovo: { ...resumo }, origem: 'AUTOMATICO',
+          contexto: `Fechamento automático de ${resumo.de} a ${resumo.ate}: ${resumo.faltasMarcadas} falta(s), ${resumo.saidasNaoRegistradas} saída(s) não registrada(s).`,
+        });
+      }
     } catch (err) {
       falhas.push(empresa.id);
       log.error({ err, empresaId: empresa.id, tarefa: 'fechamento-expediente' }, 'fechamento de expediente falhou para a empresa');

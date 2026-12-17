@@ -8,9 +8,12 @@
  *
  * REGRA
  * -----
- * Faltou quem, em dia ÚTIL (segunda a sexta), com vínculo no período, não
- * registrou NENHUMA batida. Sem batida nenhuma não existe linha em `Ponto`, e
- * é essa ausência de registro que se apura aqui.
+ * Faltou quem tinha OBRIGAÇÃO de trabalhar no dia (escala > feriado > jornada >
+ * segunda a sexta; nunca em férias, suspensão ou afastamento), está sob
+ * controle de ponto (tela do NEXUS ou relógio integrado já sincronizado depois
+ * do dia) e não tem NENHUMA batida, de nenhuma fonte. Ver `obrigacaoDoDia`.
+ * A apuração automática só roda com `rh.faltaAutomatica` ligado e olha no
+ * máximo 7 dias para trás (decisões do Samuel, 17/12/2026).
  *
  * O que NÃO é falta, e por quê:
  * - Dia não útil: sábado não gera falta, ninguém é escalado por padrao.
@@ -30,6 +33,15 @@
  */
 import { prisma } from '../../lib/prisma.js';
 import { dataNoFuso, normalizarFuso } from '../../lib/fuso.js';
+import { previstoDaJornada, type DiaJornada } from './escala-banco.service.js';
+import { filtroFeriasValidas } from './ferias-status.js';
+
+/**
+ * Janela da apuração automática (decisão do Samuel, 17/12/2026): no máximo 7
+ * dias corridos para trás, nunca o dia de hoje. Período mais antigo só pela
+ * rota manual, com justificativa e auditoria.
+ */
+export const JANELA_AUTOMATICA_DIAS = 7;
 
 /** `YYYY-MM-DD` → `Date` de meia-noite UTC (como `Ponto.data`, que é `@db.Date`). */
 export function diaDoPonto(data: string): Date {
@@ -52,6 +64,16 @@ export function diaDaSemana(data: string): number {
 export interface ResumoFechamento {
   /** Linhas de ponto criadas com `falta = true`. */
   faltasMarcadas: number;
+  /** Cada falta criada (para a auditoria rastrear a origem). */
+  faltas: { funcionarioId: string; data: string }[];
+  /** Funcionários sem nenhuma batida real no NEXUS: não recebem falta automática. */
+  semControleDePonto: number;
+  /** Dias encerrados com entrada e sem saída, marcados como inconsistência. */
+  saidasNaoRegistradas: number;
+  /** Dias de quem usa relógio integrado que ficaram pendentes (relógio sem sincronizar depois do dia). */
+  diasPendentesRelogio: number;
+  /** A empresa ligou a falta automática (Configurações › RH)? Desligada: só a saída não registrada é anotada. */
+  faltaAutomatica: boolean;
   /** Funcionários considerados no período. */
   funcionarios: number;
   /** Dias úteis apurados no período. */
@@ -84,6 +106,83 @@ export interface FuncionarioApurado {
 }
 
 /**
+ * Feriados nacionais de data fixa (Lei 662/1949, Lei 10.607/2002 e Lei
+ * 14.759/2023 — Consciência Negra). Feriados estaduais, municipais e os
+ * religiosos de data móvel (Sexta-feira Santa, Corpus Christi) dependem do
+ * município e ainda não têm cadastro no NEXUS: nesses dias quem não usa a
+ * escala pode receber falta — por isso a escala (folga) vence sempre.
+ */
+const FERIADOS_NACIONAIS = new Set(['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25']);
+export function feriadoNacional(data: string): boolean {
+  return FERIADOS_NACIONAIS.has(data.slice(5));
+}
+
+/** Período em que a pessoa não deve trabalhar (férias, suspensão), `YYYY-MM-DD` inclusive. */
+export interface PeriodoSemTrabalho { de: string; ate: string; motivo: 'FERIAS' | 'SUSPENSAO' }
+
+/**
+ * O que a apuração precisa saber, além das batidas, para decidir se havia
+ * OBRIGAÇÃO de trabalhar no dia (Master Stress Lab 16/12, achado C-04).
+ */
+export interface ContextoApuracao {
+  /**
+   * Primeiro dia em que a pessoa registrou ponto de verdade no NEXUS.
+   * `null` = nunca registrou: a empresa não controla o ponto dela pelo NEXUS,
+   * e "não ter batida" não prova ausência. Nenhuma falta é apurada.
+   * Também impede falta retroativa de antes de a pessoa começar a usar o ponto.
+   */
+  inicioDoControle: string | null;
+  /** Escala do dia (`EscalaDia`): `true` = folga, `false` = dia de trabalho. */
+  escala: Map<string, boolean>;
+  /** Jornada vinculada ao cadastro, se houver (usada quando o dia não tem escala). */
+  jornada: { tipo: string; dias: DiaJornada[]; entrada: string | null; saida: string | null; intervaloMin: number } | null;
+  /** Férias e suspensões que cobrem o período. */
+  semTrabalho: PeriodoSemTrabalho[];
+  /** Status atual AFASTADO/FERIAS sem período cadastrado: não apura nada. */
+  afastado: boolean;
+  /**
+   * Fonte do ponto da pessoa (decisão de 17/12: 3 fontes).
+   * - NEXUS: batidas na tela/app de ponto do NEXUS (origem PONTO, sem id do equipamento).
+   * - RELOGIO: relógio integrado (Control iD etc.; origem PONTO com id do equipamento).
+   * Quem só tem lançamento manual autorizado (origem MANUAL) não tem
+   * `inicioDoControle` e por isso nunca recebe falta automática.
+   */
+  fonte?: 'NEXUS' | 'RELOGIO';
+  /**
+   * Para RELOGIO: último dia inteiro coberto por uma sincronização com sucesso
+   * (o dia anterior ao da última sincronização). Dia depois disso fica pendente.
+   */
+  relogioAte?: string | null;
+}
+
+/** De onde veio a obrigação de trabalhar no dia (vai no texto da falta, para rastrear). */
+export type FonteDaObrigacao = 'escala' | 'jornada' | 'padrao-seg-sex';
+
+/**
+ * Havia obrigação de trabalhar no dia? `null` = não havia (não pode ser falta).
+ * A ordem importa: ausência justificada > escala do dia > jornada > padrão.
+ */
+export function obrigacaoDoDia(data: string, ctx: ContextoApuracao): FonteDaObrigacao | null {
+  if (ctx.afastado) return null;
+  if (!ctx.inicioDoControle || data < ctx.inicioDoControle) return null;
+  // Relógio integrado sem sincronizar depois do dia: não se sabe se a pessoa
+  // bateu — o dia fica pendente, não vira falta.
+  if (ctx.fonte === 'RELOGIO' && (!ctx.relogioAte || data > ctx.relogioAte)) return null;
+  if (ctx.semTrabalho.some((p) => p.de <= data && data <= p.ate)) return null;
+  const folga = ctx.escala.get(data);
+  if (folga !== undefined) return folga ? null : 'escala';
+  if (feriadoNacional(data)) return null;
+  if (ctx.jornada) {
+    // 12x36 depende do dia de início, que só a escala gerada conhece: sem a
+    // escala do dia não há como afirmar que era plantão — não se acusa.
+    if (ctx.jornada.tipo === 'DOZE_TRINTA_SEIS') return null;
+    return previstoDaJornada({ ...ctx.jornada, dias: ctx.jornada.dias ?? [] }, data).folga ? null : 'jornada';
+  }
+  const dow = diaDaSemana(data);
+  return dow === 0 || dow === 6 ? null : 'padrao-seg-sex';
+}
+
+/**
  * QUEM FALTOU — a regra, isolada do banco.
  *
  * Devolve as datas `YYYY-MM-DD` que devem virar falta para um funcionário.
@@ -96,13 +195,19 @@ export function diasDeFalta(
   batidas: Set<string>,
   primeiro: string,
   ultimo: string,
+  contexto?: ContextoApuracao,
 ): string[] {
   const datas: string[] = [];
   for (let data = primeiro; data <= ultimo; data = somaDias(data, 1)) {
-    const dow = diaDaSemana(data);
-    // Sábado e domingo não são dia útil: marcar falta neles geraria desconto
-    // para quem não é escalado no fim de semana.
-    if (dow === 0 || dow === 6) continue;
+    if (contexto) {
+      // Sem obrigação de trabalhar (folga, férias, suspensão, afastamento,
+      // feriado, ou a pessoa não usa o ponto do NEXUS) não existe falta.
+      if (!obrigacaoDoDia(data, contexto)) continue;
+    } else {
+      // Sem contexto (uso isolado da regra): sábado e domingo não são dia útil.
+      const dow = diaDaSemana(data);
+      if (dow === 0 || dow === 6) continue;
+    }
 
     // Antes da admissão não havia vínculo com a empresa.
     const admissao = funcionario.dataAdmissao ? dataNoFuso(funcionario.dataAdmissao, 'UTC') : null;
@@ -160,7 +265,9 @@ export async function fecharExpediente(
   empresaId: string,
   refData?: string,
   ate?: string,
+  opcoes: { marcarFaltas?: boolean } = {},
 ): Promise<ResumoFechamento> {
+  const marcarFaltas = opcoes.marcarFaltas ?? true;
   const empresa = await prisma.empresa.findFirst({
     where: { id: empresaId },
     select: { fusoHorario: true },
@@ -179,26 +286,62 @@ export async function fecharExpediente(
   }
   const primeiro = ate
     ? await menorDataDeVinculo(empresaId, ate)
-    : somaDias(hoje, -90);
+    : somaDias(hoje, -JANELA_AUTOMATICA_DIAS);
 
   const funcionarios = await prisma.funcionario.findMany({
     where: { empresaId, status: { in: ['ATIVO', 'FERIAS', 'AFASTADO'] } },
-    select: { id: true, dataAdmissao: true, dataDesligamento: true },
+    select: {
+      id: true, status: true, dataAdmissao: true, dataDesligamento: true, jornadaTrabalhoId: true,
+    },
   });
+  const ids = funcionarios.map((f) => f.id);
+  const jornadaIds = [...new Set(funcionarios.map((f) => f.jornadaTrabalhoId).filter((x): x is string => !!x))];
+  const jornadas = new Map((jornadaIds.length
+    ? await prisma.jornadaTrabalho.findMany({ where: { empresaId, id: { in: jornadaIds }, ativo: true }, select: { id: true, tipo: true, dias: true, entrada: true, saida: true, intervaloMin: true } })
+    : []).map((j) => [j.id, j]));
 
   const inicioUtc = diaDoPonto(primeiro);
   const fimUtc = diaDoPonto(somaDias(ultimo, 1)); // exclusivo
 
-  const registros = await prisma.ponto.findMany({
-    where: {
-      empresaId,
-      data: { gte: inicioUtc, lt: fimUtc },
-    },
-    select: { funcionarioId: true, data: true },
-  });
+  const [registros, inicioPorFuncionario, escalas, ferias, suspensoes, comRelogio, ultimaSync] = await Promise.all([
+    prisma.ponto.findMany({
+      where: { empresaId, data: { gte: inicioUtc, lt: fimUtc } },
+      select: { funcionarioId: true, data: true },
+    }),
+    // Primeira batida REAL de ponto (tela do NEXUS ou relógio; origem PONTO),
+    // em qualquer época: é o que prova que a empresa controla o ponto da
+    // pessoa. Lançamento manual (origem MANUAL) não conta: ausência de
+    // lançamento não prova ausência da pessoa.
+    prisma.ponto.groupBy({
+      by: ['funcionarioId'],
+      where: { empresaId, funcionarioId: { in: ids }, falta: false, entrada: { not: null }, origem: 'PONTO' },
+      _min: { data: true },
+    }),
+    prisma.escalaDia.findMany({
+      where: { empresaId, funcionarioId: { in: ids }, data: { gte: primeiro, lte: ultimo } },
+      select: { funcionarioId: true, data: true, folga: true },
+    }),
+    prisma.ferias.findMany({
+      where: { funcionarioId: { in: ids }, status: filtroFeriasValidas, inicio: { lt: fimUtc }, fim: { gte: inicioUtc } },
+      select: { funcionarioId: true, inicio: true, fim: true },
+    }),
+    prisma.suspensao.findMany({
+      where: { empresaId, funcionarioId: { in: ids }, statusPedido: { not: 'CANCELADA' }, inicio: { lt: fimUtc }, fim: { gte: inicioUtc } },
+      select: { funcionarioId: true, inicio: true, fim: true },
+    }),
+    // Quem tem batida vinda do relógio integrado (id do equipamento gravado).
+    prisma.ponto.groupBy({ by: ['funcionarioId'], where: { empresaId, funcionarioId: { in: ids }, idExterno: { not: null } } }),
+    // Última sincronização com SUCESSO do relógio (só o sucesso grava a data).
+    prisma.integracaoPonto.aggregate({ where: { empresaId }, _max: { ultimaSincronizacao: true } }),
+  ]);
+  const usaRelogio = new Set(comRelogio.map((g) => g.funcionarioId));
+  const relogioAte = ultimaSync._max.ultimaSincronizacao ? somaDias(dataNoFuso(ultimaSync._max.ultimaSincronizacao, fuso), -1) : null;
+  let diasPendentesRelogio = 0;
   const comBatida = new Set(registros.map((r) => `${r.funcionarioId}|${dataNoFuso(r.data, 'UTC')}`));
+  const inicioDoControle = new Map(inicioPorFuncionario.map((g) => [g.funcionarioId, g._min.data ? dataNoFuso(g._min.data, 'UTC') : null]));
 
-  const aCriar: { empresaId: string; funcionarioId: string; data: Date; falta: boolean; inconsistencia: string | null; origem: 'PONTO' }[] = [];
+  const aCriar: { empresaId: string; funcionarioId: string; data: Date; falta: boolean; inconsistencia: string | null; origem: 'AUTOMATICO' }[] = [];
+  const semControle: string[] = [];
   let diasUteis = 0;
 
   for (let data = primeiro; data <= ultimo; data = somaDias(data, 1)) {
@@ -208,14 +351,40 @@ export async function fecharExpediente(
   }
 
   for (const f of funcionarios) {
-    for (const data of diasDeFalta(f, comBatida, primeiro, ultimo)) {
+    const escala = new Map(escalas.filter((e) => e.funcionarioId === f.id).map((e) => [e.data, e.folga]));
+    const semTrabalho: PeriodoSemTrabalho[] = [
+      ...ferias.filter((x) => x.funcionarioId === f.id).map((x) => ({ de: dataNoFuso(x.inicio, 'UTC'), ate: dataNoFuso(x.fim, 'UTC'), motivo: 'FERIAS' as const })),
+      ...suspensoes.filter((x) => x.funcionarioId === f.id).map((x) => ({ de: dataNoFuso(x.inicio, 'UTC'), ate: dataNoFuso(x.fim, 'UTC'), motivo: 'SUSPENSAO' as const })),
+    ];
+    const ctx: ContextoApuracao = {
+      inicioDoControle: inicioDoControle.get(f.id) ?? null,
+      escala,
+      jornada: (() => {
+        const j = f.jornadaTrabalhoId ? jornadas.get(f.jornadaTrabalhoId) : undefined;
+        return j ? { ...j, dias: (j.dias as unknown as DiaJornada[]) ?? [] } : null;
+      })(),
+      semTrabalho,
+      // Status AFASTADO/FERIAS sem período cadastrado que cubra os dias: não se
+      // sabe desde quando — na dúvida, não se acusa.
+      afastado: f.status === 'AFASTADO' || (f.status === 'FERIAS' && semTrabalho.length === 0),
+      fonte: usaRelogio.has(f.id) ? 'RELOGIO' : 'NEXUS',
+      relogioAte,
+    };
+    if (!ctx.inicioDoControle) { semControle.push(f.id); continue; }
+    if (!marcarFaltas) continue;
+    if (ctx.fonte === 'RELOGIO') {
+      // Conta os dias que só ficaram de fora por falta de sincronização.
+      const semRelogio = { ...ctx, fonte: 'NEXUS' as const };
+      for (const d of diasDeFalta(f, comBatida, primeiro, ultimo, semRelogio)) if (!relogioAte || d > relogioAte) diasPendentesRelogio += 1;
+    }
+    for (const data of diasDeFalta(f, comBatida, primeiro, ultimo, ctx)) {
       aCriar.push({
         empresaId,
         funcionarioId: f.id,
         data: diaDoPonto(data),
         falta: true,
-        inconsistencia: 'Falta apurada no fechamento do expediente: nenhuma batida registrada no dia.',
-        origem: 'PONTO',
+        inconsistencia: `Falta apurada no fechamento automático: dia de trabalho previsto (${obrigacaoDoDia(data, ctx)}) sem nenhuma batida (fonte do ponto: ${ctx.fonte === 'RELOGIO' ? 'relógio integrado' : 'ponto do NEXUS'}).`,
+        origem: 'AUTOMATICO',
       });
     }
   }
@@ -226,8 +395,20 @@ export async function fecharExpediente(
     await prisma.ponto.createMany({ data: aCriar, skipDuplicates: true });
   }
 
+  // C-07: entrada sem saída em dia já encerrado vira inconsistência para o RH
+  // (não é falta: a pessoa compareceu). Só marca o que ainda não tem anotação.
+  const semSaida = await prisma.ponto.updateMany({
+    where: { empresaId, data: { gte: inicioUtc, lt: fimUtc }, falta: false, entrada: { not: null }, saida: null, inconsistencia: null },
+    data: { inconsistencia: 'Saída não registrada: o dia foi encerrado só com a entrada. Corrija a batida ou justifique.' },
+  });
+
   return {
     faltasMarcadas: aCriar.length,
+    faltas: aCriar.map((x) => ({ funcionarioId: x.funcionarioId, data: dataNoFuso(x.data, 'UTC') })),
+    semControleDePonto: semControle.length,
+    diasPendentesRelogio,
+    faltaAutomatica: marcarFaltas,
+    saidasNaoRegistradas: semSaida.count,
     funcionarios: funcionarios.length,
     diasUteis,
     de: primeiro,

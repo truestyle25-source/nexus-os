@@ -41,7 +41,7 @@ async function chamarEquipamento(base: string, caminho: string, corpo: unknown =
 import { normalizeCpf, isValidCpf, formatCpf } from '../../domain/cpf.js';
 // Fuso da empresa: decide a que dia pertence uma marcação de ponto.
 import { dataNoFuso, instanteNaHoraLocal, normalizarFuso } from '../../lib/fuso.js';
-import { fecharExpediente } from './ponto-fechamento.service.js';
+import { fecharExpediente, JANELA_AUTOMATICA_DIAS, somaDias as somaDiasPonto } from './ponto-fechamento.service.js';
 import {
   TAMANHO_MAXIMO_BYTES, baixarObjeto, configStorage, contentTypeDe, enviarObjeto,
   extensaoDe, montaChave, removerObjeto, storageConfigurado, validaConteudo, validaTamanho,
@@ -990,13 +990,19 @@ export async function rhRoutes(app: FastifyInstance) {
       }
     }
 
+    // Fonte do ponto (17/12): batida do momento na tela do NEXUS = PONTO (é o
+    // controle de ponto do NEXUS); lançamento com horário e justificativa =
+    // MANUAL (autorizado e auditado). A falta automática só considera sob
+    // controle quem tem batida PONTO: quem só tem lançamento manual não recebe
+    // falta automática, porque a falta de lançamento não prova ausência.
+    const origemDaBatida = correcao ? 'MANUAL' : 'PONTO';
     const ponto = await prisma.ponto.upsert({
       where: { funcionarioId_data: { funcionarioId: funcionario.id, data: dataPonto } },
       // Só o campo do tipo é tocado. Os outros ficam: registrar a saída não pode
       // apagar a entrada do mesmo dia.
       // Se o dia estava como falta (fechamento automático) e a batida chega
       // depois (correção), a falta deixa de existir: a pessoa compareceu.
-      update: { [coluna]: instante, origem: 'MANUAL', ...(existente?.falta ? { falta: false, inconsistencia: null } : {}) },
+      update: { [coluna]: instante, origem: origemDaBatida, ...(existente?.falta ? { falta: false, inconsistencia: null } : {}) },
       create: {
         empresaId: req.user.empresaId,
         funcionarioId: funcionario.id,
@@ -1005,7 +1011,7 @@ export async function rhRoutes(app: FastifyInstance) {
         saidaIntervalo: coluna === 'saidaIntervalo' ? instante : null,
         retornoIntervalo: coluna === 'retornoIntervalo' ? instante : null,
         saida: coluna === 'saida' ? instante : null,
-        origem: 'MANUAL',
+        origem: origemDaBatida,
       },
     });
     // Atraso e hora extra sobre a jornada PREVIDA do funcionário.
@@ -1085,17 +1091,27 @@ export async function rhRoutes(app: FastifyInstance) {
     const schema = z.object({
       data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      justificativa: z.string().trim().max(500).optional(),
     });
-    const { data, ate } = schema.parse(req.body ?? {});
+    const { data, ate, justificativa } = schema.parse(req.body ?? {});
     if (ate && data && ate >= data) {
       throw new ErroDeNegocio('"ate" tem de ser anterior a "data": o expediente de hoje ainda nao fechou.', 400);
+    }
+    // Período além da janela automática (7 dias): só com justificativa, que
+    // fica na auditoria (decisão do Samuel, 17/12/2026).
+    if (ate) {
+      const fusoEmp = normalizarFuso((await prisma.empresa.findFirst({ where: { id: req.user.empresaId }, select: { fusoHorario: true } }))?.fusoHorario);
+      const hojeEmp = data ?? dataNoFuso(new Date(), fusoEmp);
+      if (ate < somaDiasPonto(hojeEmp, -JANELA_AUTOMATICA_DIAS) && (justificativa ?? '').length < 10) {
+        throw new ErroDeNegocio(`Apurar faltas de mais de ${JANELA_AUTOMATICA_DIAS} dias atrás exige justificativa (mínimo 10 letras), que fica na auditoria.`, 422);
+      }
     }
     const resumo = await fecharExpediente(req.user.empresaId, data, ate);
     await registrarAuditoria({
       usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR',
       entidade: 'Ponto', entidadeId: `fechamento-${resumo.ate}`, valorNovo: { ...resumo },
       origem: 'MANUAL', ip: req.ip,
-      contexto: `Fechamento de expediente de ${resumo.de} ate ${resumo.ate}: ${resumo.faltasMarcadas} falta(s) marcada(s) em ${resumo.diasUteis} dia(s) uteis.`,
+      contexto: `Fechamento de expediente de ${resumo.de} ate ${resumo.ate}: ${resumo.faltasMarcadas} falta(s) marcada(s) em ${resumo.diasUteis} dia(s) uteis.${justificativa ? ` Justificativa: ${justificativa}` : ''}`,
     });
     return resumo;
   });
