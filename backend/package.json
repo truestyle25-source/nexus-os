@@ -14,7 +14,8 @@
     "estoque:snapshot": "tsx src/scripts/gerarSnapshotsDiarios.ts",
     "backup": "tsx src/scripts/backup.ts",
     "club:publicar-termo": "tsx src/scripts/publicar-termo-clube.ts",
-    "backup:restaurar": "tsx src/scripts/restaurar-backup.ts"
+    "backup:restaurar": "tsx src/scripts/restaurar-backup.ts",
+    "lint": "eslint src tests"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
@@ -35,12 +36,15 @@
     "zod": "^4.6.2"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.14.15",
     "@types/qrcode": "^1.5.5",
+    "eslint": "10.17.0",
     "prisma": "^5.22.0",
     "tsx": "^4.23.13",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "8.76.0"
   },
   "overrides": {
     "unzipper": "^0.12.5"
