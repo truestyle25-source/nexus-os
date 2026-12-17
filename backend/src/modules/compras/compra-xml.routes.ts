@@ -5,6 +5,7 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { analisarXml, importarXml } from './xml-entrada.service.js';
+import { exigirFilialDeCompra } from './escopo-compras.js';
 
 /** Entrada de mercadoria pelo XML da NF-e do fornecedor (plano de melhoria 1.6). */
 const xmlSchema = z.string().min(50, 'Envie o conteúdo do XML.').max(5_000_000, 'XML grande demais.');
@@ -26,6 +27,7 @@ export async function compraXmlRoutes(app: FastifyInstance): Promise<void> {
       observacoes: z.string().trim().max(1000).nullable().optional(),
       vinculos: z.array(z.object({ nItem: z.number().int().min(1), produtoId: z.string().min(1), fator: z.number().finite().positive().max(1e6).nullable().optional() })).min(1).max(990),
     }).parse(req.body);
+    await exigirFilialDeCompra(req, d.filialId);
     // Dar entrada no estoque é um recebimento: exige também compras.editar (a mesma regra da tela de recebimento).
     if (d.receber && !(await temPermissao(req.user.id, 'compras', 'editar'))) throw new ErroDeNegocio('Dar entrada no estoque exige a permissão compras.editar.', 403);
     const r = await importarXml({
