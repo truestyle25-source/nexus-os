@@ -13,12 +13,20 @@ import { formatCnpj, isValidCnpj } from '../../domain/cnpj.js';
 import { aplicarMovimento } from '../estoque/estoque.service.js';
 import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js';
 import { recalcularCustoDosKits } from '../produtos/kit.service.js';
-import { STATUS_QUE_RECEBEM_PEDIDO, proximoCodigo } from '../fornecedores/fornecedor-ficha.service.js';
+import { FORNECEDOR_NA_COMPRA, STATUS_QUE_RECEBEM_PEDIDO, mascararBancario, proximoCodigo } from '../fornecedores/fornecedor-ficha.service.js';
 import { EDITAVEIS, ROTULO_STATUS, confirmarRecebimento, proximoNumeroCompra } from './compra.service.js';
 import { filialDoUsuario, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 import { exigirCompraVisivel, exigirFilialDeCompra, filialDaListaDeCompras, limiteDeCompras } from './escopo-compras.js';
 
 const origemSchema = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO']);
+
+/**
+ * Dados bancários do fornecedor (PIX, banco, agência, conta, titular) só saem para quem tem
+ * fornecedores.administrar, a mesma regra da ficha do fornecedor. Sem ela, vêm mascarados.
+ */
+async function semBancarioSeNaoPode<T extends Record<string, unknown>>(req: FastifyRequest, f: T): Promise<T> {
+  return mascararBancario(f, await temPermissao(req.user.id, 'fornecedores', 'administrar'));
+}
 
 export async function comprasRoutes(app: FastifyInstance): Promise<void> {
   // ===================== Fornecedores (Seção 11) =====================
@@ -40,7 +48,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         query.status === 'ATIVO' ? 'Ativo'
         : query.status === 'INATIVO' || query.status === 'ARQUIVADO' ? 'Inativo'
         : query.status;
-      return prisma.fornecedor.findMany({
+      const lista = await prisma.fornecedor.findMany({
         where: {
           empresaId: req.user.empresaId,
           ...(query.search ? { nome: { contains: query.search, mode: 'insensitive' } } : {}),
@@ -48,6 +56,8 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         },
         orderBy: { nome: 'asc' },
       });
+      const podeBancario = await temPermissao(req.user.id, 'fornecedores', 'administrar');
+      return lista.map((f) => mascararBancario(f, podeBancario));
     },
   );
 
@@ -65,7 +75,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         take: 50,
         select: { id: true, valorTotal: true, status: true, dataCompra: true, dataRecebimento: true, filial: { select: { nome: true } } },
       });
-      return { ...fornecedor, historicoCompras };
+      return { ...(await semBancarioSeNaoPode(req, fornecedor)), historicoCompras };
     },
   );
 
@@ -102,7 +112,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         origem: data.origem,
         ip: req.ip,
       });
-      return fornecedor;
+      return semBancarioSeNaoPode(req, fornecedor);
     },
   );
 
@@ -132,7 +142,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         origem: data.origem || 'MANUAL',
         ip: req.ip,
       });
-      return fornecedor;
+      return semBancarioSeNaoPode(req, fornecedor);
     },
   );
 
@@ -165,7 +175,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         origem: 'MANUAL',
         ip: req.ip,
       });
-      return fornecedor;
+      return semBancarioSeNaoPode(req, fornecedor);
     },
   );
 
@@ -193,7 +203,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       const [compras, total] = await Promise.all([
         prisma.compra.findMany({
           where,
-          include: { fornecedor: true, filial: { select: { nome: true } }, itens: { include: { produto: { select: { nome: true, sku: true } } } } },
+          include: { fornecedor: { select: FORNECEDOR_NA_COMPRA }, filial: { select: { nome: true } }, itens: { include: { produto: { select: { nome: true, sku: true } } } } },
           orderBy: { createdAt: 'desc' },
           take: query.take,
           skip: query.skip,
@@ -225,7 +235,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       await exigirCompraVisivel(req, id);
       const compra = await prisma.compra.findFirst({
         where: { id, empresaId: req.user.empresaId },
-        include: { fornecedor: true, filial: true, itens: { include: { produto: true } } },
+        include: { fornecedor: { select: FORNECEDOR_NA_COMPRA }, filial: true, itens: { include: { produto: true } } },
       });
       if (!compra) throw NaoEncontrado('Compra não encontrada nesta empresa.');
       return compra;

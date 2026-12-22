@@ -19,9 +19,10 @@ export const resumoCompras: Ferramenta<{ dias: number }> = {
   parametros: { type: 'object', properties: { dias: { type: 'integer', description: 'Período em dias (1 a 365). Padrão 30.' } } },
   validar: z.object({ dias: z.coerce.number().int().min(1).max(365).default(30) }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { dias }) {
     const j = janela(dias);
-    const where = { empresaId: ctx.empresaId, dataCompra: { gte: j.de, lte: j.ate } };
+    const where = { empresaId: ctx.empresaId, dataCompra: { gte: j.de, lte: j.ate }, ...(ctx.filialLimite ? { filialId: ctx.filialLimite } : {}) };
     const [porStatus, porFornecedor] = await Promise.all([
       prisma.compra.groupBy({ by: ['status'], where, _count: { _all: true }, _sum: { valorTotal: true } }),
       prisma.compra.groupBy({ by: ['fornecedorId'], where: { ...where, status: { notIn: ['CANCELADA', 'RASCUNHO'] } }, _count: { _all: true }, _sum: { valorTotal: true } }),
@@ -43,10 +44,11 @@ export const comprasPendentes: Ferramenta<{ limite: number }> = {
   parametros: { type: 'object', properties: { limite: { type: 'integer', description: 'Máximo de itens (1 a 50). Padrão 20.' } } },
   validar: z.object({ limite: z.coerce.number().int().min(1).max(50).default(20) }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { limite }) {
     const agora = new Date();
-    const compras = await prisma.compra.findMany({ where: { empresaId: ctx.empresaId, status: { in: [...ABERTAS] } }, orderBy: [{ previsaoEntrega: 'asc' }], take: limite, select: { numero: true, status: true, valorTotal: true, previsaoEntrega: true, fornecedor: { select: { nome: true } } } });
-    const total = await prisma.compra.aggregate({ where: { empresaId: ctx.empresaId, status: { in: [...ABERTAS] } }, _count: { _all: true }, _sum: { valorTotal: true } });
+    const compras = await prisma.compra.findMany({ where: { empresaId: ctx.empresaId, status: { in: [...ABERTAS] }, ...(ctx.filialLimite ? { filialId: ctx.filialLimite } : {}) }, orderBy: [{ previsaoEntrega: 'asc' }], take: limite, select: { numero: true, status: true, valorTotal: true, previsaoEntrega: true, fornecedor: { select: { nome: true } } } });
+    const total = await prisma.compra.aggregate({ where: { empresaId: ctx.empresaId, status: { in: [...ABERTAS] }, ...(ctx.filialLimite ? { filialId: ctx.filialLimite } : {}) }, _count: { _all: true }, _sum: { valorTotal: true } });
     const itens = compras.map((c) => ({ pedido: c.numero ? `CP-${String(c.numero).padStart(6, '0')}` : null, fornecedor: c.fornecedor.nome, status: c.status, valor: arred(N(c.valorTotal)), previsaoEntrega: c.previsaoEntrega?.toISOString().slice(0, 10) ?? null, diasDeAtraso: c.previsaoEntrega && c.previsaoEntrega < agora ? Math.floor((agora.getTime() - c.previsaoEntrega.getTime()) / 86400_000) : 0 }));
     return { pedidosEmAberto: total._count._all, valorEmAberto: arred(N(total._sum.valorTotal)), atrasados: itens.filter((i) => i.diasDeAtraso > 0).length, itens };
   },
@@ -58,11 +60,12 @@ export const historicoCustoProduto: Ferramenta<{ produtoId: string; dias: number
   parametros: { type: 'object', properties: { produtoId: { type: 'string', description: 'ID do produto (use buscar_produtos).' }, dias: { type: 'integer', description: 'Período em dias (30 a 730). Padrão 180.' } }, required: ['produtoId'] },
   validar: z.object({ produtoId: z.string().min(5).max(40), dias: z.coerce.number().int().min(30).max(730).default(180) }),
   permissao: { modulo: 'custos', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, { produtoId, dias }) {
     const j = janela(dias);
     const produto = await prisma.produto.findFirst({ where: { id: produtoId, empresaId: ctx.empresaId }, select: { nome: true, unidade: true, custo: true } });
     if (!produto) return { erro: 'Produto não encontrado nesta empresa.' };
-    const itens = await prisma.compraItem.findMany({ where: { produtoId, compra: { empresaId: ctx.empresaId, dataCompra: { gte: j.de, lte: j.ate }, status: { notIn: ['CANCELADA', 'RASCUNHO'] } } }, orderBy: { compra: { dataCompra: 'asc' } }, select: { valorUnit: true, quantidade: true, unidadeCompra: true, compra: { select: { dataCompra: true, fornecedor: { select: { nome: true } } } } } });
+    const itens = await prisma.compraItem.findMany({ where: { produtoId, compra: { empresaId: ctx.empresaId, dataCompra: { gte: j.de, lte: j.ate }, status: { notIn: ['CANCELADA', 'RASCUNHO'] }, ...(ctx.filialLimite ? { filialId: ctx.filialLimite } : {}) } }, orderBy: { compra: { dataCompra: 'asc' } }, select: { valorUnit: true, quantidade: true, unidadeCompra: true, compra: { select: { dataCompra: true, fornecedor: { select: { nome: true } } } } } });
     const compras = itens.map((i) => ({ data: i.compra.dataCompra.toISOString().slice(0, 10), fornecedor: i.compra.fornecedor.nome, precoUnitario: arred(N(i.valorUnit), 4), quantidade: arred(N(i.quantidade), 3), unidade: i.unidadeCompra ?? produto.unidade }));
     const primeiro = compras[0]?.precoUnitario ?? null; const ultimo = compras[compras.length - 1]?.precoUnitario ?? null;
     return { produto: produto.nome, periodo: j.descricao, custoAtualCadastro: arred(N(produto.custo), 4), compras, primeiroPreco: primeiro, ultimoPreco: ultimo, variacaoPercentual: primeiro !== null && ultimo !== null ? pct(ultimo, primeiro) : null };
@@ -75,12 +78,13 @@ export const compararFornecedores: Ferramenta<{ produtoId: string }> = {
   parametros: { type: 'object', properties: { produtoId: { type: 'string', description: 'ID do produto (use buscar_produtos).' } }, required: ['produtoId'] },
   validar: z.object({ produtoId: z.string().min(5).max(40) }),
   permissao: { modulo: 'fornecedores', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, { produtoId }) {
     const produto = await prisma.produto.findFirst({ where: { id: produtoId, empresaId: ctx.empresaId }, select: { nome: true } });
     if (!produto) return { erro: 'Produto não encontrado nesta empresa.' };
     const [vinculos, itens] = await Promise.all([
       prisma.fornecedorProduto.findMany({ where: { empresaId: ctx.empresaId, produtoId }, select: { fornecedorId: true, preco: true, ultimoPrecoCompra: true, prazoEntregaDias: true, pedidoMinimo: true, principal: true, fornecedor: { select: { nome: true, status: true } } } }),
-      prisma.compraItem.findMany({ where: { produtoId, compra: { empresaId: ctx.empresaId, dataCompra: { gte: new Date(Date.now() - 365 * 86400_000) }, status: { notIn: ['CANCELADA', 'RASCUNHO'] } } }, select: { valorUnit: true, compra: { select: { fornecedorId: true } } } }),
+      prisma.compraItem.findMany({ where: { produtoId, compra: { empresaId: ctx.empresaId, dataCompra: { gte: new Date(Date.now() - 365 * 86400_000) }, status: { notIn: ['CANCELADA', 'RASCUNHO'] }, ...(ctx.filialLimite ? { filialId: ctx.filialLimite } : {}) } }, select: { valorUnit: true, compra: { select: { fornecedorId: true } } } }),
     ]);
     const hist = new Map<string, number[]>();
     for (const i of itens) { const l = hist.get(i.compra.fornecedorId) ?? []; l.push(N(i.valorUnit)); hist.set(i.compra.fornecedorId, l); }

@@ -53,6 +53,7 @@ export const previsaoDemanda: Ferramenta<{ produtoId?: string; historicoDias: nu
   } },
   validar: z.object({ produtoId: z.string().optional(), historicoDias: z.coerce.number().int().min(14).max(365).default(90), horizonteDias: z.coerce.number().int().min(1).max(90).default(30), filialId: z.string().optional(), limite: z.coerce.number().int().min(1).max(30).default(10) }),
   permissao: { modulo: 'estoque', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, { produtoId, historicoDias, horizonteDias, filialId, limite }) {
     const agora = Date.now(); const de = new Date(agora - historicoDias * DIA);
     const movs = await prisma.estoqueMovimentacao.findMany({
@@ -135,6 +136,7 @@ export const detectarAnomalias: Ferramenta<{ dias: number; diasBase: number }> =
   parametros: { type: 'object', properties: { dias: { type: 'integer', description: 'Dias recentes analisados (1 a 30). Padrão 7.' }, diasBase: { type: 'integer', description: 'Dias do período-base anterior (14 a 180). Padrão 56.' } } },
   validar: z.object({ dias: z.coerce.number().int().min(1).max(30).default(7), diasBase: z.coerce.number().int().min(14).max(180).default(56) }),
   permissao: { modulo: 'dashboard', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, { dias, diasBase }) {
     const agora = Date.now(); const ini = new Date(agora - dias * DIA); const iniBase = new Date(agora - (dias + diasBase) * DIA);
     const anomalias: { area: string; tipo: string; descricao: string; atual: number; esperado: number; ocorrencias?: number; severidade: 'ALTA' | 'MEDIA' }[] = [];
@@ -147,7 +149,7 @@ export const detectarAnomalias: Ferramenta<{ dias: number; diasBase: number }> =
     };
 
     if (await pode(ctx, 'vendas')) {
-      const vs = await prisma.venda.findMany({ where: { empresaId: ctx.empresaId, createdAt: { gte: iniBase } }, select: { createdAt: true, total: true, status: true }, take: 200_000 });
+      const vs = await prisma.venda.findMany({ where: { empresaId: ctx.empresaId, createdAt: { gte: iniBase }, ...(ctx.filialLimite ? { filialId: ctx.filialLimite } : {}) }, select: { createdAt: true, total: true, status: true }, take: 200_000 });
       const fin = vs.filter((v) => v.status === 'FINALIZADA');
       const sBase = porDia(fin, iniBase.getTime(), diasBase); const sRec = porDia(fin, ini.getTime(), dias);
       const { mediana, mad } = medianaMad(sBase); const escala = Math.max(mad * 1.4826, mediana * 0.1, 1);
@@ -162,7 +164,8 @@ export const detectarAnomalias: Ferramenta<{ dias: number; diasBase: number }> =
       if (nCanc >= 3 && taxa(rec) >= Math.max(2 * taxa(bas), 0.05)) anomalias.push({ area: 'vendas', tipo: 'CANCELAMENTOS_ACIMA_DO_NORMAL', descricao: 'Taxa de cancelamento de vendas (%) acima do padrão', ocorrencias: nCanc, atual: arred(taxa(rec) * 100, 1), esperado: arred(taxa(bas) * 100, 1), severidade: taxa(rec) >= 4 * Math.max(taxa(bas), 0.02) ? 'ALTA' : 'MEDIA' });
     } else omitidas.push('vendas');
 
-    if (await pode(ctx, 'financeiro')) {
+    // Financeiro é da empresa inteira (sem filial por lançamento): fica de fora para quem vê só uma filial.
+    if (!ctx.filialLimite && (await pode(ctx, 'financeiro'))) {
       const ds = await prisma.financeiro.findMany({ where: { empresaId: ctx.empresaId, tipo: 'DESPESA', status: 'PAGO', OR: [{ pagoEm: { gte: iniBase } }, { pagoEm: null, createdAt: { gte: iniBase } }] }, select: { categoria: true, valor: true, pagoEm: true, createdAt: true } });
       const cat = new Map<string, { rec: number; base: number }>();
       for (const d of ds) { const t = (d.pagoEm ?? d.createdAt).getTime(); const c = cat.get(d.categoria ?? 'sem categoria') ?? { rec: 0, base: 0 }; if (t >= ini.getTime()) c.rec += N(d.valor); else c.base += N(d.valor); cat.set(d.categoria ?? 'sem categoria', c); }
@@ -170,10 +173,10 @@ export const detectarAnomalias: Ferramenta<{ dias: number; diasBase: number }> =
         const esperado = (v.base / diasBase) * dias;
         if (v.rec >= 2 * esperado && v.rec - esperado >= 100) anomalias.push({ area: 'financeiro', tipo: 'DESPESA_ACIMA_DO_NORMAL', descricao: `Despesas de "${c}" acima do padrão`, atual: arred(v.rec), esperado: arred(esperado), severidade: v.rec >= 4 * esperado ? 'ALTA' : 'MEDIA' });
       }
-    } else omitidas.push('financeiro');
+    } else omitidas.push(ctx.filialLimite ? 'financeiro (dado da empresa inteira)' : 'financeiro');
 
     if (await pode(ctx, 'estoque')) {
-      const ps = await prisma.estoqueMovimentacao.findMany({ where: { empresaId: ctx.empresaId, tipo: { in: [...PERDAS] }, createdAt: { gte: iniBase } }, select: { quantidade: true, createdAt: true, produto: { select: { custo: true } } }, take: 100_000 });
+      const ps = await prisma.estoqueMovimentacao.findMany({ where: { empresaId: ctx.empresaId, tipo: { in: [...PERDAS] }, createdAt: { gte: iniBase }, ...(ctx.filialLimite ? { filialId: ctx.filialLimite } : {}) }, select: { quantidade: true, createdAt: true, produto: { select: { custo: true } } }, take: 100_000 });
       let rec = 0; let bas = 0;
       for (const p of ps) { const v = Math.abs(N(p.quantidade)) * N(p.produto?.custo); if (p.createdAt >= ini) rec += v; else bas += v; }
       const esperado = (bas / diasBase) * dias;
@@ -201,10 +204,11 @@ export const simularPreco: Ferramenta<{ produtoId: string; novoPreco?: number; v
   validar: z.object({ produtoId: z.string().min(1), novoPreco: z.coerce.number().positive().optional(), variacaoPercentual: z.coerce.number().min(-90).max(500).optional(), elasticidade: z.coerce.number().min(-10).max(10).default(0), dias: z.coerce.number().int().min(7).max(365).default(30) })
     .refine((a) => a.novoPreco !== undefined || a.variacaoPercentual !== undefined, 'Informe novoPreco ou variacaoPercentual.'),
   permissao: { modulo: 'custos', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, { produtoId, novoPreco, variacaoPercentual, elasticidade, dias }) {
     const p = await prisma.produto.findFirst({ where: { id: produtoId, empresaId: ctx.empresaId }, select: { nome: true, precoVenda: true, custo: true } });
     if (!p) return { erro: 'Produto não encontrado.' };
-    const itens = await prisma.vendaItem.findMany({ where: { produtoId, venda: { empresaId: ctx.empresaId, status: 'FINALIZADA', createdAt: { gte: new Date(Date.now() - dias * DIA) } } }, select: { quantidade: true, total: true, custoUnitario: true } });
+    const itens = await prisma.vendaItem.findMany({ where: { produtoId, venda: { empresaId: ctx.empresaId, status: 'FINALIZADA', createdAt: { gte: new Date(Date.now() - dias * DIA) }, ...(ctx.filialLimite ? { filialId: ctx.filialLimite } : {}) } }, select: { quantidade: true, total: true, custoUnitario: true } });
     const qtd = itens.reduce((s, i) => s + N(i.quantidade), 0);
     const receita = itens.reduce((s, i) => s + N(i.total), 0);
     const custoTotal = itens.reduce((s, i) => s + N(i.quantidade) * N(i.custoUnitario ?? p.custo), 0);

@@ -19,10 +19,11 @@ export const proporCompraReposicao: Ferramenta<{ produtoId: string; quantidade: 
   }, required: ['produtoId', 'quantidade'] },
   validar: z.object({ produtoId: z.string().min(1).max(40), quantidade: z.coerce.number().positive().max(1_000_000), fornecedorId: z.string().max(40).optional(), motivo: z.string().max(300).optional() }),
   permissao: { modulo: 'compras', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, args) {
     if (!ctx.usuarioId) return { erro: 'Propostas só podem ser preparadas a pedido de um usuário.' };
     try {
-      const ap = await criarProposta({ empresaId: ctx.empresaId, usuarioId: ctx.usuarioId, filialId: ctx.filialId ?? null, acao: 'criar_compra_rascunho', args, execucaoId: ctx.execucaoId ?? null });
+      const ap = await criarProposta({ empresaId: ctx.empresaId, usuarioId: ctx.usuarioId, filialId: ctx.filialLimite ?? ctx.filialId ?? null, acao: 'criar_compra_rascunho', args, execucaoId: ctx.execucaoId ?? null });
       return {
         aprovacaoId: ap.id, status: ap.status, titulo: ap.titulo, impacto: ap.impacto,
         valorEstimado: ap.valorCentavos != null ? ap.valorCentavos / 100 : null,

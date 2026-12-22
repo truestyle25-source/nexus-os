@@ -3,6 +3,7 @@ import { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
+import { temPermissao } from '../../lib/permissoes.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { condicaoPeriodoVenda, lerLimite, PeriodoInvalido } from '../../lib/periodo-relatorio.js';
 import { fusoDaEmpresa, totaisVendas } from '../relatorios/relatorios.service.js';
@@ -125,16 +126,30 @@ export async function importacaoRoutes(app: FastifyInstance) {
     );
   });
 
-  // Seção 34 Pesquisa Global
+  // Seção 34 Pesquisa Global (busca rápida do topo).
+  // Devolve só o que a busca mostra (id e nome; venda: id e total). Cada grupo exige a permissão de ver
+  // o módulo dele, e vendas seguem a filial do usuário (gerente de filial vê só a filial dele).
+  // Antes devolvia as linhas inteiras (fornecedor com dados bancários, funcionário com salário) para
+  // qualquer um com pesquisa.visualizar.
   app.get('/pesquisa-global', { preHandler: [(app as any).authenticate, await permissaoMiddleware('pesquisa', 'visualizar')] }, async (req:any) => {
     const { q } = req.query as any;
-    if (!q || q.length<2) return { produtos:[], clientes:[], funcionarios:[], fornecedores:[], vendas:[] };
+    if (!q || typeof q !== 'string' || q.length<2) return { produtos:[], clientes:[], funcionarios:[], fornecedores:[], vendas:[] };
     const empresaId = req.user.empresaId;
-    const produtos = await prisma.produto.findMany({ where: { empresaId, nome: { contains: q, mode: 'insensitive' } }, take: 10 });
-    const clientes = await prisma.cliente.findMany({ where: { empresaId, nome: { contains: q, mode: 'insensitive' } }, take: 10 });
-    const funcionarios = await prisma.funcionario.findMany({ where: { empresaId, nome: { contains: q, mode: 'insensitive' } }, take: 10 });
-    const fornecedores = await prisma.fornecedor.findMany({ where: { empresaId, nome: { contains: q, mode: 'insensitive' } }, take: 10 });
-    const vendas = await prisma.venda.findMany({ where: { empresaId, id: { contains: q } }, take: 10 });
+    const uid = req.user.id;
+    const nome = { contains: q, mode: 'insensitive' as const };
+    const [podeProdutos, podeClientes, podeRh, podeFornecedores, podeVendas] = await Promise.all([
+      temPermissao(uid, 'produtos', 'visualizar'), temPermissao(uid, 'clientes', 'visualizar'), temPermissao(uid, 'rh', 'visualizar'),
+      temPermissao(uid, 'fornecedores', 'visualizar'), temPermissao(uid, 'vendas', 'visualizar'),
+    ]);
+    const limite = podeVendas ? await filialDoUsuario(uid, empresaId, GESTAO_RELATORIOS) : null;
+    const nada = Promise.resolve([] as any[]);
+    const [produtos, clientes, funcionarios, fornecedores, vendas] = await Promise.all([
+      podeProdutos ? prisma.produto.findMany({ where: { empresaId, nome }, take: 10, select: { id: true, nome: true } }) : nada,
+      podeClientes ? prisma.cliente.findMany({ where: { empresaId, nome }, take: 10, select: { id: true, nome: true } }) : nada,
+      podeRh ? prisma.funcionario.findMany({ where: { empresaId, nome }, take: 10, select: { id: true, nome: true } }) : nada,
+      podeFornecedores ? prisma.fornecedor.findMany({ where: { empresaId, nome }, take: 10, select: { id: true, nome: true } }) : nada,
+      podeVendas ? prisma.venda.findMany({ where: { empresaId, id: { contains: q }, ...(limite ? { filialId: limite } : {}) }, take: 10, select: { id: true, total: true } }) : nada,
+    ]);
     return { produtos, clientes, funcionarios, fornecedores, vendas, permissoesRespeitadas: true, secao: '34 Pesquisa Global' };
   });
 

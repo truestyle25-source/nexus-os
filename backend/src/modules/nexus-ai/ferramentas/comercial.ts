@@ -18,7 +18,10 @@ function janela(dias: number, deslocamento = 0) {
   const de = new Date(ate.getTime() - dias * 86400_000);
   return { de, ate, descricao: `${de.toISOString().slice(0, 10)} a ${ate.toISOString().slice(0, 10)}` };
 }
-const whereVendas = (ctx: ContextoIA, j: { de: Date; ate: Date }, filialId?: string) => ({ empresaId: ctx.empresaId, createdAt: { gte: j.de, lte: j.ate }, ...(filialId ? { filialId } : {}) });
+const whereVendas = (ctx: ContextoIA, j: { de: Date; ate: Date }, filialIdPedida?: string) => {
+  const filialId = filialIdPedida || ctx.filialLimite;
+  return { empresaId: ctx.empresaId, createdAt: { gte: j.de, lte: j.ate }, ...(filialId ? { filialId } : {}) };
+};
 
 async function totais(ctx: ContextoIA, j: { de: Date; ate: Date }, filialId?: string) {
   const [fin, outras] = await Promise.all([
@@ -38,6 +41,7 @@ export const resumoVendas: Ferramenta<{ dias: number; filialId?: string }> = {
   parametros: { type: 'object', properties: { ...diasArg(30), ...filialArg } },
   validar: z.object({ dias: z.coerce.number().int().min(1).max(365).default(30), filialId: z.string().max(40).optional() }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { dias, filialId }) {
     const atual = janela(dias); const anterior = janela(dias, dias);
     const [a, b, formas] = await Promise.all([
@@ -58,6 +62,7 @@ export const vendasPorDia: Ferramenta<{ dias: number; filialId?: string }> = {
   parametros: { type: 'object', properties: { ...diasArg(30), ...filialArg } },
   validar: z.object({ dias: z.coerce.number().int().min(1).max(120).default(30), filialId: z.string().max(40).optional() }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { dias, filialId }) {
     const j = janela(dias);
     const vendas = await prisma.venda.findMany({ where: { ...whereVendas(ctx, j, filialId), status: 'FINALIZADA' }, select: { total: true, createdAt: true, dataOperacional: true } });
@@ -76,6 +81,7 @@ export const vendasPorProduto: Ferramenta<{ dias: number; limite: number; ordem:
   parametros: { type: 'object', properties: { ...diasArg(30), limite: { type: 'integer', description: 'Máximo de itens (1 a 50). Padrão 15.' }, ordem: { type: 'string', enum: ['FATURAMENTO', 'QUANTIDADE'], description: 'Ordenação. Padrão FATURAMENTO.' }, ...filialArg } },
   validar: z.object({ dias: z.coerce.number().int().min(1).max(365).default(30), limite: z.coerce.number().int().min(1).max(50).default(15), ordem: z.enum(['FATURAMENTO', 'QUANTIDADE']).default('FATURAMENTO'), filialId: z.string().max(40).optional() }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { dias, limite, ordem, filialId }) {
     const j = janela(dias);
     const g = await prisma.vendaItem.groupBy({ by: ['produtoId'], where: { venda: { ...whereVendas(ctx, j, filialId), status: 'FINALIZADA' } }, _sum: { quantidade: true, total: true } });
@@ -97,6 +103,7 @@ export const margemPorProduto: Ferramenta<{ dias: number; limite: number; ordem:
   parametros: { type: 'object', properties: { ...diasArg(30), limite: { type: 'integer', description: 'Máximo de itens (1 a 50). Padrão 15.' }, ordem: { type: 'string', enum: ['MAIOR_MARGEM', 'MENOR_MARGEM'], description: 'Ordenação pela margem %. Padrão MENOR_MARGEM.' }, ...filialArg } },
   validar: z.object({ dias: z.coerce.number().int().min(1).max(365).default(30), limite: z.coerce.number().int().min(1).max(50).default(15), ordem: z.enum(['MAIOR_MARGEM', 'MENOR_MARGEM']).default('MENOR_MARGEM'), filialId: z.string().max(40).optional() }),
   permissao: { modulo: 'custos', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, { dias, limite, ordem, filialId }) {
     const j = janela(dias);
     const itensVenda = await prisma.vendaItem.findMany({ where: { venda: { ...whereVendas(ctx, j, filialId), status: 'FINALIZADA' } }, select: { produtoId: true, quantidade: true, total: true, custoUnitario: true } });
@@ -117,6 +124,7 @@ export const vendasPorVendedor: Ferramenta<{ dias: number; filialId?: string }> 
   parametros: { type: 'object', properties: { ...diasArg(30), ...filialArg } },
   validar: z.object({ dias: z.coerce.number().int().min(1).max(365).default(30), filialId: z.string().max(40).optional() }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { dias, filialId }) {
     const j = janela(dias);
     const g = await prisma.venda.groupBy({ by: ['funcionarioId'], where: { ...whereVendas(ctx, j, filialId), status: 'FINALIZADA' }, _count: { _all: true }, _sum: { total: true } });
@@ -133,6 +141,7 @@ export const clientesPrincipais: Ferramenta<{ dias: number; limite: number; inat
   parametros: { type: 'object', properties: { ...diasArg(90), limite: { type: 'integer', description: 'Máximo de itens por lista (1 a 30). Padrão 10.' }, inativosHaDias: { type: 'integer', description: 'Dias sem comprar para ser inativo (15 a 365). Padrão 60.' } } },
   validar: z.object({ dias: z.coerce.number().int().min(1).max(365).default(90), limite: z.coerce.number().int().min(1).max(30).default(10), inativosHaDias: z.coerce.number().int().min(15).max(365).default(60) }),
   permissao: { modulo: 'clientes', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, { dias, limite, inativosHaDias }) {
     const j = janela(dias);
     const g = await prisma.venda.groupBy({ by: ['clienteId'], where: { ...whereVendas(ctx, j), status: 'FINALIZADA', clienteId: { not: null } }, _count: { _all: true }, _sum: { total: true } });
@@ -141,9 +150,10 @@ export const clientesPrincipais: Ferramenta<{ dias: number; limite: number; inat
     const nome = new Map(clientes.map((c) => [c.id, c.nome]));
     const top = g.map((x) => ({ cliente: nome.get(x.clienteId!) ?? '(removido)', compras: x._count._all, faturamento: arred(N(x._sum.total)) })).sort((a, b) => b.faturamento - a.faturamento).slice(0, limite);
     const limiteData = new Date(Date.now() - inativosHaDias * 86400_000);
-    const inativos = await prisma.cliente.findMany({ where: { empresaId: ctx.empresaId, ultimaCompra: { lt: limiteData } }, orderBy: { valorTotalComprado: 'desc' }, take: limite, select: { nome: true, ultimaCompra: true, valorTotalComprado: true } });
+    // Clientes inativos vêm do histórico da empresa inteira (última compra em qualquer loja): fora para quem é preso a uma filial.
+    const inativos = ctx.filialLimite ? [] : await prisma.cliente.findMany({ where: { empresaId: ctx.empresaId, ultimaCompra: { lt: limiteData } }, orderBy: { valorTotalComprado: 'desc' }, take: limite, select: { nome: true, ultimaCompra: true, valorTotalComprado: true } });
     const vendasSemCliente = await prisma.venda.count({ where: { ...whereVendas(ctx, j), status: 'FINALIZADA', clienteId: null } });
-    return { periodo: j.descricao, principais: top, vendasSemClienteIdentificado: vendasSemCliente, inativos: inativos.map((c) => ({ cliente: c.nome, ultimaCompra: c.ultimaCompra?.toISOString().slice(0, 10) ?? null, valorTotalComprado: arred(N(c.valorTotalComprado)) })) };
+    return { periodo: j.descricao, principais: top, vendasSemClienteIdentificado: vendasSemCliente, ...(ctx.filialLimite ? { inativosIndisponivel: 'Clientes inativos usam o histórico da empresa inteira e não aparecem para quem vê só uma filial.' } : {}), inativos: inativos.map((c) => ({ cliente: c.nome, ultimaCompra: c.ultimaCompra?.toISOString().slice(0, 10) ?? null, valorTotalComprado: arred(N(c.valorTotalComprado)) })) };
   },
 };
 

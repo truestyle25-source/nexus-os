@@ -32,7 +32,8 @@ async function produtosPorTermo(ctx: ContextoIA, termo?: string, produtoId?: str
 }
 
 /** Saídas (quantidade) por produto no período, opcionalmente por filial. */
-async function saidasPorProduto(ctx: ContextoIA, de: Date, filialId?: string | null, produtoIds?: string[]) {
+async function saidasPorProduto(ctx: ContextoIA, de: Date, filialIdPedida?: string | null, produtoIds?: string[]) {
+  const filialId = filialIdPedida || ctx.filialLimite;
   const g = await prisma.estoqueMovimentacao.groupBy({
     by: ['produtoId'], _sum: { quantidade: true },
     where: { empresaId: ctx.empresaId, tipo: { in: SAIDAS }, createdAt: { gte: de }, ...(filialId ? { filialId } : {}), ...(produtoIds ? { produtoId: { in: produtoIds } } : {}) },
@@ -40,7 +41,8 @@ async function saidasPorProduto(ctx: ContextoIA, de: Date, filialId?: string | n
   return new Map(g.map((x) => [x.produtoId, N(x._sum.quantidade)]));
 }
 
-async function saldosPorProduto(ctx: ContextoIA, filialId?: string | null, produtoIds?: string[]) {
+async function saldosPorProduto(ctx: ContextoIA, filialIdPedida?: string | null, produtoIds?: string[]) {
+  const filialId = filialIdPedida || ctx.filialLimite;
   const g = await prisma.estoque.groupBy({ by: ['produtoId'], _sum: { quantidade: true }, where: { empresaId: ctx.empresaId, ...(filialId ? { filialId } : {}), ...(produtoIds ? { produtoId: { in: produtoIds } } : {}) } });
   return new Map(g.map((x) => [x.produtoId, N(x._sum.quantidade)]));
 }
@@ -53,6 +55,7 @@ export const buscarProdutos: Ferramenta<{ termo?: string; limite: number; filial
   parametros: { type: 'object', properties: { termo: { type: 'string', description: 'Parte do nome, SKU ou código de barras (opcional).' }, limite: { type: 'integer', description: 'Máximo de resultados (1 a 50). Padrão 10.' }, ...filialArg } },
   validar: z.object({ termo: z.string().trim().min(1).max(80).optional(), limite: z.coerce.number().int().min(1).max(50).default(10), filialId: z.string().max(40).optional() }),
   permissao: { modulo: 'produtos', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, { termo, limite, filialId }) {
     const filial = await filialValida(ctx, filialId);
     const prods = await produtosPorTermo(ctx, termo, undefined, limite);
@@ -68,6 +71,7 @@ export const saldoEstoque: Ferramenta<{ produtoId: string; filialId?: string }> 
   parametros: { type: 'object', properties: { produtoId: { type: 'string', description: 'ID do produto (use buscar_produtos).' }, ...filialArg }, required: ['produtoId'] },
   validar: z.object({ produtoId: z.string().min(5).max(40), filialId: z.string().max(40).optional() }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { produtoId, filialId }) {
     const filial = await filialValida(ctx, filialId);
     const [p] = await produtosPorTermo(ctx, undefined, produtoId, 1);
@@ -86,6 +90,7 @@ export const produtosAbaixoMinimo: Ferramenta<{ filialId?: string; limite: numbe
   parametros: { type: 'object', properties: { ...filialArg, limite: { type: 'integer', description: 'Máximo de itens (1 a 50). Padrão 20.' } } },
   validar: z.object({ filialId: z.string().max(40).optional(), limite: z.coerce.number().int().min(1).max(50).default(20) }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { filialId, limite }) {
     const filial = await filialValida(ctx, filialId);
     const prods = await prisma.produto.findMany({ where: { empresaId: ctx.empresaId, status: 'ATIVO', controlaEstoque: true, OR: [{ estoqueMinimo: { gt: 0 } }, { pontoPedido: { gt: 0 } }] }, select: { id: true, nome: true, sku: true, unidade: true, estoqueMinimo: true, pontoPedido: true } });
@@ -105,6 +110,7 @@ export const movimentacoesEstoque: Ferramenta<{ produtoId?: string; dias: number
   parametros: { type: 'object', properties: { produtoId: { type: 'string', description: 'ID do produto (opcional).' }, dias: { type: 'integer', description: 'Período em dias (1 a 365). Padrão 30.' }, ...filialArg } },
   validar: z.object({ produtoId: z.string().max(40).optional(), dias: z.coerce.number().int().min(1).max(365).default(30), filialId: z.string().max(40).optional() }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { produtoId, dias, filialId }) {
     const filial = await filialValida(ctx, filialId);
     const p = periodo(dias);
@@ -129,6 +135,7 @@ export const giroEstoque: Ferramenta<{ dias: number; filialId?: string; limite: 
   parametros: { type: 'object', properties: { dias: { type: 'integer', description: 'Período em dias (7 a 365). Padrão 30.' }, ...filialArg, limite: { type: 'integer', description: 'Máximo de itens (1 a 50). Padrão 15.' }, ordem: { type: 'string', enum: ['MAIOR_GIRO', 'MENOR_COBERTURA'], description: 'Ordenação. Padrão MAIOR_GIRO.' } } },
   validar: z.object({ dias: z.coerce.number().int().min(7).max(365).default(30), filialId: z.string().max(40).optional(), limite: z.coerce.number().int().min(1).max(50).default(15), ordem: z.enum(['MAIOR_GIRO', 'MENOR_COBERTURA']).default('MAIOR_GIRO') }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { dias, filialId, limite, ordem }) {
     const filial = await filialValida(ctx, filialId);
     const p = periodo(dias);
@@ -149,6 +156,7 @@ export const produtosParados: Ferramenta<{ dias: number; filialId?: string; limi
   parametros: { type: 'object', properties: { dias: { type: 'integer', description: 'Período sem saída, em dias (7 a 365). Padrão 60.' }, ...filialArg, limite: { type: 'integer', description: 'Máximo de itens (1 a 50). Padrão 15.' } } },
   validar: z.object({ dias: z.coerce.number().int().min(7).max(365).default(60), filialId: z.string().max(40).optional(), limite: z.coerce.number().int().min(1).max(50).default(15) }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { dias, filialId, limite }) {
     const filial = await filialValida(ctx, filialId);
     const p = periodo(dias);
@@ -167,6 +175,7 @@ export const rupturas: Ferramenta<{ dias: number; filialId?: string; limite: num
   parametros: { type: 'object', properties: { dias: { type: 'integer', description: 'Período de saídas consideradas (1 a 180). Padrão 30.' }, ...filialArg, limite: { type: 'integer', description: 'Máximo de itens (1 a 50). Padrão 20.' } } },
   validar: z.object({ dias: z.coerce.number().int().min(1).max(180).default(30), filialId: z.string().max(40).optional(), limite: z.coerce.number().int().min(1).max(50).default(20) }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { dias, filialId, limite }) {
     const filial = await filialValida(ctx, filialId);
     const p = periodo(dias);
@@ -185,6 +194,7 @@ export const sugestaoReposicao: Ferramenta<{ diasCobertura: number; diasHistoric
   parametros: { type: 'object', properties: { diasCobertura: { type: 'integer', description: 'Dias que o estoque deve cobrir após a reposição (1 a 120). Padrão 15.' }, diasHistorico: { type: 'integer', description: 'Dias de histórico para o consumo médio (7 a 180). Padrão 30.' }, ...filialArg, limite: { type: 'integer', description: 'Máximo de itens (1 a 50). Padrão 20.' } } },
   validar: z.object({ diasCobertura: z.coerce.number().int().min(1).max(120).default(15), diasHistorico: z.coerce.number().int().min(7).max(180).default(30), filialId: z.string().max(40).optional(), limite: z.coerce.number().int().min(1).max(50).default(20) }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { diasCobertura, diasHistorico, filialId, limite }) {
     const filial = await filialValida(ctx, filialId);
     const p = periodo(diasHistorico);
@@ -206,6 +216,7 @@ export const composicaoKit: Ferramenta<{ produtoId: string; filialId?: string }>
   parametros: { type: 'object', properties: { produtoId: { type: 'string', description: 'ID do produto do tipo kit.' }, ...filialArg }, required: ['produtoId'] },
   validar: z.object({ produtoId: z.string().min(5).max(40), filialId: z.string().max(40).optional() }),
   permissao: PERM,
+  escopoFilial: 'filial',
   async executar(ctx, { produtoId, filialId }) {
     const filial = await filialValida(ctx, filialId);
     const kit = await prisma.produto.findFirst({ where: { id: produtoId, empresaId: ctx.empresaId }, select: { id: true, nome: true, ehKit: true } });
