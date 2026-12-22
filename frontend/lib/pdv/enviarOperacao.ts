@@ -1,9 +1,17 @@
 import api, { ApiHttpError } from '../api';
 import { headerIdempotencia } from './idempotency';
 import type { EnviarOperacao } from './syncQueue';
+import { relatarFalhaDaFila } from './relatarFalhaFila';
 
 /** Sends a durable operation with its original idempotency key. */
 export const enviarOperacaoPdv: EnviarOperacao = async (operacao) => {
+  const resultado = await enviarSemRelato(operacao);
+  // Fase 9: venda recusada de vez ou que insiste em falhar chega ao log do servidor.
+  if (!resultado.ok) relatarFalhaDaFila(operacao, resultado.erro, resultado.definitivo ?? false);
+  return resultado;
+};
+
+const enviarSemRelato: EnviarOperacao = async (operacao) => {
   if (operacao.tipo !== 'VENDA') {
     return { ok: false, erro: `Operação ${operacao.tipo} não é permitida na sincronização offline.`, definitivo: true };
   }

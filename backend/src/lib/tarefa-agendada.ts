@@ -63,7 +63,7 @@ export async function executarUmaVezPorDia(nome: string, tarefa: () => Promise<v
     return { executou: false, sucesso: false };
   }
   if (!reivindicou) {
-    log.info({ tarefa: nome, instancia: INSTANCIA_ATUAL }, 'tarefa já executada hoje ou em execução em outra instância; pulando');
+    log.debug({ tarefa: nome, instancia: INSTANCIA_ATUAL }, 'tarefa já executada hoje ou em execução em outra instância; pulando');
     return { executou: false };
   }
   const inicio = Date.now();

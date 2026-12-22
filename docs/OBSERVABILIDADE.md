@@ -1,6 +1,6 @@
 # Observabilidade e monitoramento — NEXUS OS
 
-Atualizado em 2026-11-21.
+Atualizado em 2026-12-22 (Fase 9: linha única por requisição, métricas, monitor de serviços externos, alertas por limiar, falhas do processo e da fila do PDV). O roteiro do que fazer em cada falha está em `OPERACAO_E_DIAGNOSTICO.md`.
 
 ## 1. Logs (Pino, JSON no stdout, coletados pelo Render)
 Configuração única em `backend/src/lib/logger.ts`, usada pelo Fastify e pelo código fora de requisições
@@ -13,6 +13,9 @@ Configuração única em `backend/src/lib/logger.ts`, usada pelo Fastify e pelo 
 | `componente` | `agendador`, `agendador-ml`, `agendador-shopee`, `mercadolivre`, `email`, `rate-limit`, `tarefa-agendada` |
 | `evento` | Eventos para busca e alerta (tabela abaixo) |
 | `rota` | Rota do Fastify (sem os valores dos parâmetros) |
+| `modulo` | 1º pedaço da rota (`pdv`, `vendas`, `rh`…) |
+| `status`, `duracaoMs`, `lenta` | Na linha `evento=requisicao` (uma por requisição; antes eram duas, sem rota nem empresa) |
+| `dependencia`, `codigo`, `persistida`, `seguroRepetir` | Na linha `erro_interno`: o que falhou, se gravou e se pode repetir |
 
 **Níveis:** `info` para requisições e recusas do cliente (validação, regra de negócio, 4xx); `warn` para
 sobrecarga, erro de tela e integração com falha temporária; `error` **só** para o que vira 500 ou exige ação.
@@ -26,7 +29,14 @@ E-mails no log de envio são mascarados (`fu***@dominio.com`).
 ### Catálogo de `evento`
 | evento | Nível | Quando |
 |---|---|---|
-| `erro_interno` | error | Exceção não tratada (resposta 500) |
+| `requisicao` | info / warn | Toda requisição. `warn` se 5xx ou mais de 2 s |
+| `erro_interno` | error | Exceção não tratada (resposta 500), com diagnóstico |
+| `metricas` | info | Resumo de 5 em 5 min: banco (latência, conexões), tempos, rotas lentas e com falha, serviços externos |
+| `limiar_ultrapassado` | warn | Monitor passou de um limite (vira e-mail) |
+| `servico_externo_falhou` | warn | Chamada para fora com 5xx/429, falha de rede ou tempo esgotado (só o host) |
+| `pdv_fila_falha` | warn | Caixa relatou venda presa, com o que o servidor sabe da chave |
+| `promessa_sem_tratamento` | error | Promessa rejeitada sem tratamento (o servidor continua) |
+| `excecao_nao_capturada` | fatal | Exceção solta: registra, avisa e reinicia |
 | `capacidade_excedida` | warn | Sem conexão ou transação disponível a tempo (resposta 503 + `Retry-After`) |
 | `banco_indisponivel` | error | `/health/ready` não conseguiu falar com o banco |
 | `tarefa_concluida` / `tarefa_falhou` | info / error | Tarefas diárias (snapshot de estoque, fechamento de expediente) |
@@ -51,7 +61,8 @@ comando (backup, restauração, seed) continuam com saída de texto, de propósi
 | Tarefa diária falhou ou atrasou | `monitor.yml`: `tarefasAtrasadas` não vazia (sem sucesso há mais de 26 h) | `tarefasAtrasadas` testada |
 | Frontend fora do ar | `monitor.yml`: `/login` diferente de 200 | Disparo manual |
 | Backup falhou ou não está configurado | `backup.yml` vermelho | Hoje fica vermelho até os segredos existirem |
-| Muitos 500, falha de integração ou de tela | Logs com `evento=` (seção 1) | **Pendente de ferramenta** que leia os logs e alerte (seção 5) |
+| Muitos 500, lentidão, banco sem conexão, serviço externo falhando | Monitor interno de 5 em 5 min (Fase 9), e-mail via `ALERTA_ERRO_EMAIL` | `tests/observabilidade.test.ts` e `stress-lab/fase9/verificar.mjs` |
+| Venda presa no caixa | Relato da fila do PDV (Fase 9) | idem |
 
 **Canal:** e-mail do GitHub para o dono do repositório quando um workflow agendado falha. É preciso deixar
 ligado em GitHub → Settings → Notifications → Actions → "Send notifications for failed workflows only".
@@ -97,3 +108,14 @@ Configuração no Render (Environment), todas opcionais:
 - `ALERTA_ERRO_ENVIAR_TESTE=1`: manda um aviso de teste quando o servidor sobe. Apague depois de conferir.
 
 Anti-spam: o mesmo erro avisa uma vez por hora (o próximo aviso conta quantas vezes ele repetiu), e há um teto de 20 avisos por hora por origem (5 para erros de tela, que vêm de uma rota pública). Tokens, senhas, chaves e URLs com senha são apagados do texto antes do envio. Código: `backend/src/lib/alerta-erro.ts`.
+
+## 7. Fase 9 (22/12/2026): métricas e monitor
+
+- `backend/src/lib/observabilidade.ts`: linha por requisição, métricas em memória (faixas de tempo → p50/p95/p99),
+  serviços externos por host via canais de diagnóstico do `fetch` (sem mexer nas chamadas), regras de alerta.
+- `backend/src/lib/monitor-processo.ts`: volta de 5 min (sonda do banco, resumo no log, alertas) e tratadores de
+  `unhandledRejection`/`uncaughtException`.
+- `GET /plataforma/monitoramento`: fotografia das métricas (janela atual, última janela fechada, desde que subiu).
+  Só o dono da plataforma. As métricas recomeçam quando o servidor reinicia; o histórico fica nos resumos do log.
+- `POST /telemetria/pdv-fila` (autenticada): relato de venda presa no caixa (`frontend/lib/pdv/relatarFalhaFila.ts`).
+- Ainda sem ferramenta externa de agrupamento de erros (seção 5): continua opcional.

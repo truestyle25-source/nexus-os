@@ -150,7 +150,10 @@ async function requestFull<T>(
     if (res.status === 403 && data?.codigo === 'SENHA_VENCIDA' && typeof window !== 'undefined' && !window.location.search.includes('aba=minha-conta')) {
       window.location.assign('/configuracoes?aba=minha-conta');
     }
-    throw new ApiHttpError(res.status, mensagemDoServidor(res.status, data), data);
+    // Fase 9: falha do servidor mostra o código de referência (o mesmo do log e do aviso ao dono),
+    // para quem atende achar o erro exato. Só os 8 primeiros caracteres, que bastam na busca.
+    const referencia = res.status >= 500 && typeof data?.referencia === 'string' ? data.referencia.slice(0, 8) : '';
+    throw new ApiHttpError(res.status, `${mensagemDoServidor(res.status, data)}${referencia ? ` (referência ${referencia})` : ''}`, data);
   }
 
   return { data: data as T, headers: res.headers };
