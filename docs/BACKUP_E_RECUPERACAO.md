@@ -1,14 +1,14 @@
 # Backup e recuperação de desastres — NEXUS OS
 
-Atualizado em 2026-11-21. Segredos não aparecem neste documento.
+Atualizado em 2026-12-22 (Fase 8 da missão master). Segredos não aparecem neste documento.
 
 ## 1. Situação
 
 | Item | Antes (auditoria de 21/11) | Agora |
 |---|---|---|
-| Backup automático diário | Não existia | `.github/workflows/backup.yml`, todo dia às 06:17 UTC (03:17 em Brasília) |
+| Backup automático diário | Não existia | `.github/workflows/backup.yml`, duas tentativas por dia: 06:17 e 18:17 UTC (03:17 e 15:17 em Brasília). O GitHub costuma atrasar horas (ver seção 9) |
 | Onde roda | Só manual, na máquina local | GitHub Actions: fora do Render, do Supabase e da máquina local |
-| Teste de restauração | Manual, eventual | **A cada backup**: restaura num Postgres descartável e confere tabela a tabela |
+| Teste de restauração | Manual, eventual | **A cada backup**: restaura num Postgres descartável e confere tabela a tabela e o **RLS** (prova de isolamento com papel sem privilégios, desde a Fase 8) |
 | Integridade | Não verificada | `pg_restore --list` + SHA-256 do dump |
 | Criptografia | Nenhuma (arquivo em claro no OneDrive) | AES-256 (gpg simétrico) antes de sair do executor |
 | Armazenamento | Disco local + OneDrive | S3-compatível (quando configurado) **ou** artefato cifrado do GitHub (30 dias) |
@@ -89,8 +89,14 @@ Travas do script (`backend/src/scripts/restaurar-backup.ts`, coberto em `tests/p
 | Registro | Uma linha na seção 8 deste documento: data, arquivo, resultado e tempo gasto |
 
 ## 6. Plano de recuperação (RPO e RTO)
-- **RPO (perda máxima de dados): 24 horas**, com o backup diário.
-- **RTO (tempo até voltar a funcionar): 2 a 4 horas**, que é restaurar, apontar o backend e validar.
+- **RPO (perda máxima de dados):** meta de 24 horas. **Medido de 22/11 a 21/12: até 31,5 horas**, porque o GitHub
+  atrasou e uma vez pulou a execução agendada. Com as duas tentativas por dia (Fase 8) o intervalo esperado fica
+  abaixo de 24 h; confirmar com o histórico de execuções depois de 2 semanas.
+- **RTO (tempo até voltar a funcionar): 2 a 4 horas**, que é restaurar, apontar o backend e validar. A parte técnica
+  é curta (restaurar o dump de hoje leva menos de 3 min; o backend volta em segundos quando o banco volta); o
+  tempo maior é humano: decidir, criar o projeto novo, trocar as variáveis no Render e conferir.
+- **Quedas curtas não precisam de backup:** o banco caindo e voltando, ou o servidor reiniciando, não perde
+  venda nem deixa venda pela metade (seção 9).
 - Para reduzir: o Supabase Pro faz backup diário gerenciado; o add-on de PITR baixa o RPO para minutos.
   **Ainda não verificado qual plano o projeto usa**: veja a pendência na seção 7.
 
@@ -105,7 +111,11 @@ Travas do script (`backend/src/scripts/restaurar-backup.ts`, coberto em `tests/p
 
 ## 7. Pendências
 - **Supabase: verificar o plano e os backups nativos** (painel → Database → Backups). Não presumir backup diário nem PITR.
-- Cadastrar os segredos (seção 2) e escolher o armazenamento externo.
+- Segredos BACKUP_DATABASE_URL e BACKUP_PASSPHRASE: **cadastrados** (backups verdes desde 22/11).
+- **Armazenamento externo ainda não configurado** (BACKUP_S3_*): o backup cifrado fica só como artefato do GitHub
+  por 30 dias. Se o GitHub ou a conta ficarem indisponíveis, não há outra cópia. O repositório agora é privado
+  (conferido em 22/12), o que reduz o risco de terceiros baixarem o arquivo cifrado.
+- Teste mensal do arquivo guardado: só rodou à mão (16/12, verde). A primeira execução agendada é em 03/01.
 - Opcional e recomendado: um papel `nexus_backup` só de leitura (com `BYPASSRLS`) no lugar do `nexus_migrator`
   para o backup. Exige operação administrativa no Supabase, com sua autorização.
 
@@ -116,3 +126,34 @@ Travas do script (`backend/src/scripts/restaurar-backup.ts`, coberto em `tests/p
 | 2026-11-20 | prod-antes-fk-20261120.dump | Aprovado | manual |
 | 2026-11-21 | prod-antes-indices-20261121.dump | Aprovado (86 tabelas, 51 migrações) | manual |
 | 2026-11-21 | nexus_2026-11-21T10-05-06Z.dump.gpg (script novo) | Aprovado: 86 tabelas, 163 FKs, 52 migrações, 0 divergências | 138 s |
+| 2026-12-21 | Backup diário de produção (execução 50837083107) | Aprovado: 197 tabelas, 3.640 linhas, 0 divergências | 130 s |
+| 2026-12-22 | Laboratório (nexus_homolog, 10 MB) com a verificação de RLS nova | Aprovado: 197 tabelas, 311 FKs, 111 migrações, 148.875 linhas, 196 tabelas com RLS, 203 políticas, 0 linha de outra empresa visível | 17 s |
+| 2026-12-22 | Laboratório, cópia com RLS desligado em Venda (teste negativo) | **Reprovado como deveria**: 6.945 linhas de outra empresa visíveis | 17 s |
+
+## 9. Fase 8 (22/12/2026): resiliência medida no laboratório
+
+Ambiente: laboratório local (Postgres 16, backend do commit da Fase 7), 5 empresas, 17 caixas vendendo ao mesmo
+tempo. Scripts em `stress-lab/fase8/`, resultados em `stress-lab/fase8/resultados/`. Números do laboratório: não
+valem como tempo do Render ou do Supabase.
+
+| Situação | Resultado |
+|---|---|
+| Banco desligado 10 s com 17 caixas vendendo | Pedidos durante a queda recebem erro em até 0,3 s (sem travar); banco de volta → servidor pronto em 0,07 s e primeira venda em 0,2 s. 1.917 vendas gravadas, **0 duplicada, 0 sem itens, 0 sem receita, estoque exato** |
+| Servidor morto (SIGKILL) 10 s no meio das vendas | Pronto 0,8 s depois de reiniciado; 1.749 vendas, **0 duplicada, estoque exato**; quem estava logado continuou logado |
+| Erro do banco no último passo da venda | Venda inteira desfeita (0 venda, 0 estoque mexido); reenvio com a mesma chave grava 1 venda só |
+| Conexão cortada após 1 a 80 ms | O servidor termina a venda; o caixa consulta pela chave (CONFIRMADA) e o reenvio devolve a mesma venda |
+| Mesma venda enviada 20 vezes ao mesmo tempo | 1 venda (1 × 201, 19 × 409) |
+| Erro no meio do fechamento de caixa | Caixa continua ABERTO, nada gravado; refazer fecha 1 vez; segundo fechamento recusado |
+| Servidor morto 0 a 25 ms depois de pedir o fechamento | Sempre coerente: ou ABERTO sem nada gravado, ou FECHADO completo; refazer conclui sem duplicar |
+| 10 fechamentos simultâneos do mesmo caixa | 1 fechamento (1 × 200, 9 × 422) |
+| Webhooks repetidos | Cobertos por testes: 5 avisos simultâneos = 1 baixa (`integracoes-fase-c2`), aviso repetido não baixa 2 vezes (`f7-webhook-reenvio`), WhatsApp com wamid único, fila do Mercado Livre com dedupe |
+| Falha na sincronização com marketplaces | Coberta por testes: fila e backoff do Mercado Livre (`mercadolivre-agendador`, `mercadolivre-sync`), importação das lojas com backoff até 6 h |
+
+**Ponto conhecido (não alterado, por segurança):** uma venda que estava sendo gravada no instante exato da queda
+deixa a chave "em processamento" por até 15 min (`TTL_PROCESSANDO_MS`). Nada é gravado pela metade; o PDV
+reenvia sozinho com a mesma chave e ela entra depois desse prazo. Encurtar o prazo exigiria mudar a forma como a
+chave é retomada e foi deixado como proposta.
+
+**Defeito corrigido (F8-01):** o PDV desistia da venda depois de 5 falhas passageiras (cerca de 30 s de queda) e a
+marcava como DIVERGENCIA, sem novo envio nem tela para resolver. Agora só recusa definitiva (4xx) diverge; falha
+passageira continua na fila com a mesma chave.

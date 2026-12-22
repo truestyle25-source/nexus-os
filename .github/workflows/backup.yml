@@ -16,7 +16,12 @@ name: Backup diário
 
 on:
   schedule:
+    # Fase 8 (F8-03): o GitHub atrasa (e às vezes pula) execuções agendadas. Entre 22/11 e 21/12
+    # o backup das 06:17 UTC começou entre 02:00 e 23:41 UTC, e houve intervalos de até 31,5 h
+    # entre dois backups (RPO real acima das 24 h prometidas). Duas tentativas por dia mantêm o
+    # intervalo abaixo de 24 h mesmo com atraso; o grupo de concorrência impede duas ao mesmo tempo.
     - cron: '17 6 * * *' # 06:17 UTC = 03:17 em Brasília (fora do horário comercial)
+    - cron: '17 18 * * *' # 18:17 UTC = 15:17 em Brasília (segunda chance do dia)
   workflow_dispatch:
 
 permissions:
