@@ -21,6 +21,7 @@ import { atualizarMensalidade, salvarTabelaDePrecos, tabelaDePrecos } from './li
 import { esquecerAvisos } from './avisos.service.js';
 import { processarExclusoes, exclusaoLigada } from './exclusao-dados.service.js';
 import { zDataReal } from '../../lib/data-calendario.js';
+import { fotografiaDasMetricas } from '../../lib/observabilidade.js';
 
 const DIA = 86_400_000;
 const CONTEXTO = 'NEXUS Admin';
@@ -40,6 +41,10 @@ export async function plataformaRoutes(app: FastifyInstance) {
       usuarioId: req.user.id, empresaId: empresaId ?? undefined, acao: 'EDITAR', entidade, entidadeId: entidadeId ?? undefined,
       valorAnterior: valorAnterior as any, valorNovo: valorNovo as any, origem: 'MANUAL', ip: req.ip, contexto: `${CONTEXTO}: ${texto}`,
     } as any));
+
+  // Fase 9: métricas do servidor (tempos por rota, falhas, serviços externos, banco).
+  // Sem dado de cliente: só rotas registradas, hosts, contagens e tempos. Só o dono da plataforma.
+  app.get('/plataforma/monitoramento', opcoes, async () => fotografiaDasMetricas());
 
   // ok = mostra o NEXUS Admin no menu; admin = tudo; suporte = só Chamados e Acesso às contas.
   app.get('/plataforma/acesso', { preHandler: [(app as any).authenticate] }, async (req: any) => papelNaPlataforma(req.user.id));

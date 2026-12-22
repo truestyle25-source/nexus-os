@@ -27,7 +27,7 @@ import { logDe } from './logger.js';
 
 const log = logDe('alerta-erro');
 
-export type OrigemAlerta = 'api' | 'tarefa' | 'frontend' | 'processo' | 'teste';
+export type OrigemAlerta = 'api' | 'tarefa' | 'frontend' | 'processo' | 'monitor' | 'pdv' | 'teste';
 
 export interface DadosAlerta {
   origem: OrigemAlerta;
@@ -37,11 +37,13 @@ export interface DadosAlerta {
   referencia?: string;
   erro: unknown;
   empresaId?: string;
+  /** Chave fixa do anti-spam quando a mensagem muda a cada vez (ex.: contagens do monitor). */
+  chaveAntiSpam?: string;
 }
 
 const JANELA_MS = 60 * 60 * 1000;
 /** Limite por origem: a tela (rota pública) tem cota própria e menor, para não gastar a cota dos erros do servidor. */
-const LIMITE_POR_HORA: Record<OrigemAlerta, number> = { api: 20, tarefa: 20, processo: 20, frontend: 5, teste: 5 };
+const LIMITE_POR_HORA: Record<OrigemAlerta, number> = { api: 20, tarefa: 20, processo: 20, monitor: 10, pdv: 10, frontend: 5, teste: 5 };
 
 interface Registro { ultimoEnvio: number; suprimidos: number }
 const vistos = new Map<string, Registro>();
@@ -105,7 +107,7 @@ export function deveAlertar(chave: string, origem: OrigemAlerta = 'api', agora =
 export function _zerarAlertas() { vistos.clear(); enviosNaJanela = new Map(); }
 
 const NOME_ORIGEM: Record<OrigemAlerta, string> = {
-  api: 'Erro no servidor', tarefa: 'Tarefa automática falhou', frontend: 'Erro em uma tela', processo: 'Erro grave no processo', teste: 'Teste do alerta',
+  api: 'Erro no servidor', tarefa: 'Tarefa automática falhou', frontend: 'Erro em uma tela', processo: 'Erro grave no processo', monitor: 'Monitor do servidor', pdv: 'Venda presa no caixa', teste: 'Teste do alerta',
 };
 
 /** Monta o texto do aviso (exportado para os testes). */
@@ -167,7 +169,7 @@ export function alertarErro(dados: DadosAlerta): boolean {
     if (!alertaErroConfigurado()) return false;
     if (process.env.NODE_ENV === 'test' && dados.origem !== 'teste' && process.env.ALERTA_ERRO_EM_TESTE !== '1') return false;
     const { nome, mensagem } = descrever(dados.erro);
-    const chave = createHash('sha1').update(`${dados.origem}|${dados.onde ?? ''}|${nome}|${mensagem.slice(0, 200)}`).digest('hex');
+    const chave = createHash('sha1').update(dados.chaveAntiSpam ? `${dados.origem}|${dados.chaveAntiSpam}` : `${dados.origem}|${dados.onde ?? ''}|${nome}|${mensagem.slice(0, 200)}`).digest('hex');
     const { alertar, suprimidos } = deveAlertar(chave, dados.origem);
     if (!alertar) return false;
     const { titulo, texto } = montarAlerta(dados, suprimidos);

@@ -1,7 +1,7 @@
 import './lib/fuso-processo.js';
 import { financeiroAvancadoRoutes } from './modules/financeiro/financeiro-avancado.routes.js';
 import { iniciarAgendadorDeRecorrencias, pararAgendadorDeRecorrencias } from './modules/financeiro/financeiro-avancado.service.js';
-import Fastify from 'fastify';
+import Fastify, { LogController } from 'fastify';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { opcoesCors } from './lib/cors.js';
@@ -111,7 +111,9 @@ import { nexusAiRoutes } from './modules/nexus-ai/gateway.routes.js';
 import { iniciarMonitorNexusAI, pararMonitorNexusAI } from './modules/nexus-ai/eventos/agendador.js';
 import { iniciarAgendadorDeAutomacoes, pararAgendadorDeAutomacoes } from './modules/ia/automacoes-agendador.js';
 import { registrarExportacaoSeFor } from './modules/nexus-ai/eventos/exportacoes.js';
-import { alertarErro, alertaErroConfigurado } from './lib/alerta-erro.js';
+import { alertarErro, alertaErroConfigurado, limparTexto } from './lib/alerta-erro.js';
+import { anotarSobrecarga, diagnosticarFalha, ligarMonitorDeServicosExternos, moduloDaRota, registrarLogDeRequisicao } from './lib/observabilidade.js';
+import { capturarFalhasDoProcesso, iniciarMonitor, pararMonitor } from './lib/monitor-processo.js';
 
 dotenv.config();
 
@@ -127,9 +129,9 @@ dotenv.config();
  * limite real. 20 MB dão folga para o base64 + o resto do JSON do mesmo body.
  */
 /**
- * `logger` como objeto (antes: `true`) — MESMA configuração padrão do Pino
- * (nível info, stdout, mesmas frequências de "incoming request"/"request
- * completed"), com um único acréscimo: o serializer `req` que mascara valores
+ * `logger` como objeto (antes: `true`) — configuração padrão do Pino
+ * (nível info, stdout; desde a Fase 9 uma linha por requisição, ver
+ * lib/observabilidade.ts), com um acréscimo: o serializer `req` que mascara valores
  * de parâmetros sensíveis na URL (code/state do callback OAuth do Mercado
  * Livre, tokens) nas linhas de log. Nenhum log é desativado; nas demais rotas
  * só as chaves sensíveis conhecidas são afetadas (ver `lib/log-redacao.ts`).
@@ -137,6 +139,9 @@ dotenv.config();
 const app = Fastify({
   // Configuração única de log (redação de segredos, nível por LOG_LEVEL): lib/logger.ts.
   logger: opcoesDeLog,
+  // Fase 9: as duas linhas padrão ("incoming request"/"request completed") não diziam rota,
+  // módulo nem empresa. Foram trocadas por UMA linha completa (lib/observabilidade.ts).
+  logController: new LogController({ disableRequestLogging: true }),
   bodyLimit: 20 * 1024 * 1024,
   // `true` (padrão anterior) ou o número de proxies confiáveis em TRUST_PROXY_HOPS: lib/client-ip.ts.
   trustProxy: configuracaoTrustProxy(),
@@ -155,6 +160,9 @@ const app = Fastify({
 // downloads continuam abrindo normalmente.
 // Toda exportação bem-sucedida fica na auditoria (monitoramento de exportação em massa da NEXUS AI).
 app.addHook('onResponse', registrarExportacaoSeFor);
+// Fase 9: uma linha de log por requisição (rota, módulo, status, duração, empresa) + métricas.
+registrarLogDeRequisicao(app);
+ligarMonitorDeServicosExternos();
 
 app.addHook('onSend', async (request, reply, payload) => {
   reply.header('X-Request-Id', request.id);
@@ -205,6 +213,7 @@ app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: Fastif
   const rota = request.routeOptions?.url ?? request.url.split('?')[0];
   const resposta = classificarErro(error, request.id);
   if (resposta.tipo === 'sobrecarga') {
+    anotarSobrecarga();
     // Capacidade esgotada (fila de conexões/transação além do tempo): 503 com Retry-After,
     // para o cliente tentar de novo — não é bug, é sobrecarga. Registrado para o monitoramento.
     request.log.warn({ rota, evento: 'capacidade_excedida', mensagem: error.message?.slice(0, 200) }, 'transação sem conexão disponível a tempo');
@@ -214,7 +223,10 @@ app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: Fastif
     // Plano 7.1 — "não configurado" (PIX, cartão, fiscal…) não é falha do servidor: aviso, não erro.
     request.log.warn({ rota, evento: 'funcionalidade_nao_configurada', mensagem: error.message?.slice(0, 300) }, 'funcionalidade não configurada');
   } else {
-    request.log.error({ err: error, rota, evento: 'erro_interno' }, 'erro interno não tratado');
+    // Fase 9: onde (rota/módulo), qual dependência, se gravou e se é seguro repetir.
+    const temChave = Boolean(request.headers['x-idempotency-key'] ?? (request.body as { idempotencyKey?: unknown } | undefined)?.idempotencyKey);
+    const diagnostico = diagnosticarFalha(error, request.method, temChave);
+    request.log.error({ err: error, rota, modulo: moduloDaRota(request.routeOptions?.url), metodo: request.method, evento: 'erro_interno', ...diagnostico }, 'erro interno não tratado');
     // Fase 0.3: avisa o dono (e-mail/webhook), com o mesmo código de referência que o usuário vê.
     alertarErro({ origem: 'api', onde: `${request.method} ${rota}`, referencia: request.id, erro: error, empresaId: (request.user as { empresaId?: string } | undefined)?.empresaId });
   }
@@ -286,6 +298,38 @@ app.post('/telemetria/erro-frontend', { preHandler: limiteTelemetria, bodyLimit:
   const dados = esquemaErroFrontend.parse(request.body);
   request.log.warn({ evento: 'erro_frontend', ...dados, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 200) }, 'erro no frontend');
   alertarErro({ origem: 'frontend', onde: dados.pagina, referencia: dados.digest, erro: { nome: 'Erro de tela', mensagem: dados.mensagem, pilha: dados.pilha } });
+  return reply.status(204).send();
+});
+
+// Fase 9: venda presa na fila do caixa (recusada de vez ou falhando há vários envios).
+// O caixa manda só id local, chave, tentativas, idade e o erro; o servidor anota no log
+// com a empresa e o operador, diz o que ELE sabe daquela chave (gravou ou não) e avisa o dono.
+const limitePdvFila = createRateLimiter(30, 60_000, { nome: 'telemetria-pdv-fila' });
+const esquemaPdvFila = z.object({
+  operacaoId: z.string().min(8).max(64),
+  idempotencyKey: z.string().min(8).max(128),
+  tipo: z.string().max(30),
+  situacao: z.enum(['DIVERGENCIA', 'PERSISTENTE']),
+  tentativas: z.number().int().min(0).max(100000),
+  idadeS: z.number().int().min(0).max(10 * 365 * 86400),
+  erro: z.string().max(300).optional(),
+});
+app.post('/telemetria/pdv-fila', { preHandler: [limitePdvFila, (app as any).authenticate], bodyLimit: 8 * 1024 }, async (request, reply) => {
+  const dados = esquemaPdvFila.parse(request.body);
+  const u = (request as { usuarioValidado?: { id: string; empresaId: string } | null }).usuarioValidado;
+  const registro = u
+    ? await prisma.idempotencyKey.findFirst({ where: { empresaId: u.empresaId, key: dados.idempotencyKey }, select: { status: true, vendaId: true, updatedAt: true } })
+    : null;
+  const noServidor = registro ? { chaveNoServidor: registro.status, vendaGravada: Boolean(registro.vendaId), chaveAtualizadaEm: registro.updatedAt.toISOString() } : { chaveNoServidor: 'NAO_RECEBIDA', vendaGravada: false };
+  request.log.warn({ evento: 'pdv_fila_falha', modulo: 'pdv', empresaId: u?.empresaId, usuarioId: u?.id, ...dados, erro: dados.erro ? limparTexto(dados.erro) : undefined, ...noServidor }, 'venda presa na fila do caixa');
+  alertarErro({
+    origem: 'pdv',
+    onde: dados.situacao === 'DIVERGENCIA' ? 'venda recusada (precisa revisão)' : 'venda sem confirmar há vários envios',
+    referencia: dados.operacaoId,
+    empresaId: u?.empresaId,
+    chaveAntiSpam: `${u?.empresaId}|${dados.operacaoId}|${dados.situacao}`,
+    erro: { nome: dados.situacao, mensagem: `${dados.erro ?? 'sem mensagem'} · tentativas ${dados.tentativas} · na fila há ${Math.round(dados.idadeS / 60)} min · servidor: ${noServidor.chaveNoServidor}${noServidor.vendaGravada ? ' (venda gravada)' : ''}` },
+  });
   return reply.status(204).send();
 });
 
@@ -380,7 +424,9 @@ export { app };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT || 3333);
+  capturarFalhasDoProcesso();
   await app.listen({ port, host: '0.0.0.0' });
+  iniciarMonitor();
   // P13: avisa (uma vez) quando o IP do cliente pode ser forjado.
   const avisoProxy = process.env.NODE_ENV === 'production' ? avisoConfiguracaoProxy() : null;
   if (avisoProxy) app.log.warn({ evento: 'config_proxy_ausente' }, avisoProxy);
@@ -415,6 +461,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   async function encerrarComCuidado(sinal: string) {
     app.log.info(`${sinal} recebido, encerrando NEXUS OS...`);
     pararAgendadorDeSnapshot();
+    pararMonitor();
     await pararAgendadorML();
     await pararAgendadorShopee();
     await pararAgendadorIntegracoes();
