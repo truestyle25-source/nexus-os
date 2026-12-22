@@ -1,0 +1,15 @@
+const cap=require('./capkit.js');
+cap('troca', async k=>{ const p=k.p;
+  await k.go('/moda'); 
+  await k.clickSnap(p.getByRole('button',{name:'Trocas',exact:true}).first(),'aba',{wait:1500});
+  const inp=p.getByPlaceholder(/Nome do cliente ou número/);
+  await k.typeSnap(inp,'Mariana','busca',2,{wait:1500});
+  const v=p.getByText('Mariana Lopes').first();
+  await k.clickSnap(v,'venda',{wait:1500});
+  const linha=p.locator('tr,div').filter({hasText:/^Blusa de Linho Areia M/}).filter({has:p.locator('input')}).last();
+  const q=linha.locator('input').first();
+  await k.snap('qtd:antes',{at:q}); await q.fill('1'); await p.waitForTimeout(700); await k.snap('qtd',{at:q,click:true});
+  await k.snap('vale',{at:p.getByText('Vale-troca').first(),hl:p.getByText('Vale-troca').first()});
+  await k.clickSnap(p.getByText('Registrar troca e gerar vale').first(),'registrar',{wait:2200});
+  await k.snap('fim'); await p.screenshot({path:'/tmp/demo/cap/troca_dbg.png',fullPage:true});
+});

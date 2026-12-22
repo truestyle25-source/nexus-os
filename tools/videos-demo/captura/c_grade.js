@@ -1,0 +1,18 @@
+const cap=require('./capkit.js');
+cap('grade', async k=>{ const p=k.p;
+  require('child_process').execSync('bash /tmp/demo/limpa_verde.sh'); await k.go('/moda'); await k.snap('inicio');
+  const inp=p.getByPlaceholder('Nome, código ou marca');
+  await k.typeSnap(inp,'Vestido','busca',2);
+  const opt=p.getByText('Vestido Midi Floral',{exact:true}).first();
+  await k.clickSnap(opt,'escolhe',{wait:1800});
+  await k.snap('matriz',{hl:p.getByText('Cor \\ Tamanho').locator('xpath=ancestor::*[self::table or self::div][2]')});
+  require('child_process').execSync('bash /tmp/demo/limpa_verde.sh'); const cores=p.getByPlaceholder('Preto, Branco, Azul');
+  await cores.scrollIntoViewIfNeeded(); await p.mouse.wheel(0,250); await p.waitForTimeout(600);
+  await k.snap('form');
+  await cores.fill(''); await k.typeSnap(cores,'Verde','cor',1);
+  const btn=p.getByRole('button',{name:/Gerar/}).first();
+  await btn.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+  await k.clickSnap(btn,'gerar',{wait:2000});
+  await p.mouse.wheel(0,-2000); await p.waitForTimeout(800); await k.snap('nova');
+  await p.screenshot({path:'/tmp/demo/cap/grade_dbg3.png',fullPage:true});
+});

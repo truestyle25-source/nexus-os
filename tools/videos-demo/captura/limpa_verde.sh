@@ -1,0 +1,2 @@
+P="psql -q -h /tmp -p 5433 -U postgres nexus"
+$P -c "delete from \"Estoque\" where \"produtoId\" in (select id from \"Produto\" where sku like 'VMF%' and \"gradePaiId\" is not null and (\"gradeCor\" is null or \"gradeCor\" not in ('Azul','Rosa','Preto'))); delete from \"Produto\" where sku like 'VMF%' and \"gradePaiId\" is not null and (\"gradeCor\" is null or \"gradeCor\" not in ('Azul','Rosa','Preto'));" 
