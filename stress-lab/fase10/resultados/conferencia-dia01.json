@@ -1,0 +1,387 @@
+[
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "funcionários",
+  "esperado": 20,
+  "banco": 20,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "filiais",
+  "esperado": 1,
+  "banco": 1,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "usuários",
+  "esperado": 12,
+  "banco": 12,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "gerentes e supervisores com 2 etapas ligado",
+  "esperado": 4,
+  "banco": 4,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "funcionários ligados a usuário",
+  "esperado": 12,
+  "banco": 12,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "fornecedores",
+  "esperado": 3,
+  "banco": 3,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "clientes",
+  "esperado": 10,
+  "banco": 10,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "produtos",
+  "esperado": 23,
+  "banco": 23,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "saldos de estoque divergentes do lançado",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "movimentações sem histórico (saldo>0 sem movimento)",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "SUPERMERCADO",
+  "item": "funcionários de outra empresa ligados a usuário daqui",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "funcionários",
+  "esperado": 12,
+  "banco": 12,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "filiais",
+  "esperado": 1,
+  "banco": 1,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "usuários",
+  "esperado": 5,
+  "banco": 5,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "gerentes e supervisores com 2 etapas ligado",
+  "esperado": 2,
+  "banco": 2,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "funcionários ligados a usuário",
+  "esperado": 5,
+  "banco": 5,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "fornecedores",
+  "esperado": 3,
+  "banco": 3,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "clientes",
+  "esperado": 10,
+  "banco": 10,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "produtos",
+  "esperado": 14,
+  "banco": 14,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "saldos de estoque divergentes do lançado",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "movimentações sem histórico (saldo>0 sem movimento)",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "PADARIA",
+  "item": "funcionários de outra empresa ligados a usuário daqui",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "funcionários",
+  "esperado": 14,
+  "banco": 14,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "filiais",
+  "esperado": 1,
+  "banco": 1,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "usuários",
+  "esperado": 6,
+  "banco": 6,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "gerentes e supervisores com 2 etapas ligado",
+  "esperado": 2,
+  "banco": 2,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "funcionários ligados a usuário",
+  "esperado": 6,
+  "banco": 6,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "fornecedores",
+  "esperado": 3,
+  "banco": 3,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "clientes",
+  "esperado": 10,
+  "banco": 10,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "produtos",
+  "esperado": 91,
+  "banco": 91,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "saldos de estoque divergentes do lançado",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "movimentações sem histórico (saldo>0 sem movimento)",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "ROUPAS",
+  "item": "funcionários de outra empresa ligados a usuário daqui",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "funcionários",
+  "esperado": 16,
+  "banco": 16,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "filiais",
+  "esperado": 1,
+  "banco": 1,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "usuários",
+  "esperado": 6,
+  "banco": 6,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "gerentes e supervisores com 2 etapas ligado",
+  "esperado": 2,
+  "banco": 2,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "funcionários ligados a usuário",
+  "esperado": 6,
+  "banco": 6,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "fornecedores",
+  "esperado": 3,
+  "banco": 3,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "clientes",
+  "esperado": 10,
+  "banco": 10,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "produtos",
+  "esperado": 9,
+  "banco": 9,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "saldos de estoque divergentes do lançado",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "movimentações sem histórico (saldo>0 sem movimento)",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "item": "funcionários de outra empresa ligados a usuário daqui",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "funcionários",
+  "esperado": 30,
+  "banco": 30,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "filiais",
+  "esperado": 3,
+  "banco": 3,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "usuários",
+  "esperado": 16,
+  "banco": 16,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "gerentes e supervisores com 2 etapas ligado",
+  "esperado": 8,
+  "banco": 8,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "funcionários ligados a usuário",
+  "esperado": 16,
+  "banco": 16,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "fornecedores",
+  "esperado": 3,
+  "banco": 3,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "clientes",
+  "esperado": 10,
+  "banco": 10,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "produtos",
+  "esperado": 6,
+  "banco": 6,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "saldos de estoque divergentes do lançado",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "movimentações sem histórico (saldo>0 sem movimento)",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ },
+ {
+  "empresa": "REDE",
+  "item": "funcionários de outra empresa ligados a usuário daqui",
+  "esperado": 0,
+  "banco": 0,
+  "resultado": "APROVADO"
+ }
+]

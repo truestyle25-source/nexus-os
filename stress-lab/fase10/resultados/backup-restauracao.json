@@ -1,0 +1,19 @@
+{
+  "arquivo": "nexus_2026-12-22T03-42-48Z.dump.gpg",
+  "geradoEm": "2026-12-22T03-42-48Z",
+  "duracaoSegundos": 16,
+  "tamanhoDumpBytes": 7827802,
+  "tamanhoCifradoBytes": 7141001,
+  "sha256DumpEmClaro": "af2c9c6894f22528a43d1d205ecb66493aa16cfec1073d6f701766ae2b31bc70",
+  "objetosNoArquivo": 1772,
+  "tabelas": 197,
+  "chavesEstrangeiras": 311,
+  "migracoesAplicadas": 113,
+  "linhasRestauradas": 111706,
+  "tabelasComContagemDivergente": 0,
+  "rlsTabelas": 196,
+  "rlsPoliticas": 203,
+  "rlsProvaIsolamento": { "feita": true, "linhasDeOutraEmpresaVisiveis": 0, "linhasSemContexto": 0, "linhasDaPropriaEmpresa": 23028 },
+  "aprovado": true,
+  "problemas": []
+}

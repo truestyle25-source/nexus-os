@@ -1,0 +1,20 @@
+Fase 10 (22/12/2026) — provas do Bloco E repetidas na versão a70cb4d
+
+prova-devolucao (C-01)
+SUPERMERCADO devolvível 200 | devolução 201 valor 6.49 | estoque 48→49 | vale 200 saldo 6.49 | devolver a mais 422
+PADARIA      devolvível 200 | devolução 201 valor 2.45 | estoque 37→38 | vale 200 saldo 2.45 | devolver a mais 422
+ROUPAS       devolvível 200 | devolução 201 valor 49.9 | estoque 81→82 | vale 200 saldo 49.9 | devolver a mais 422
+RESTAURANTE  devolvível 200 | devolução 201 valor 20 | estoque 33.9→34.9 | vale 200 saldo 20 | devolver a mais 422
+REDE         devolvível 200 | devolução 201 valor 15.9 | estoque 12→13 | vale 200 saldo 15.9 | devolver a mais 422
+
+prova-datas (C-02)
+SUPERMERCADO: 31/02 → HTTP 400 ("Vencimento inválido. Use uma data real."); 28/02 → HTTP 200, vencimento 2027-02-28
+PADARIA: 31/02 → HTTP 400 ("Vencimento inválido. Use uma data real."); 28/02 → HTTP 200, vencimento 2027-02-28
+ROUPAS: 31/02 → HTTP 400 ("Vencimento inválido. Use uma data real."); 28/02 → HTTP 200, vencimento 2027-02-28
+RESTAURANTE: 31/02 → HTTP 400 ("Vencimento inválido. Use uma data real."); 28/02 → HTTP 200, vencimento 2027-02-28
+REDE: 31/02 → HTTP 400 ("Vencimento inválido. Use uma data real."); 28/02 → HTTP 200, vencimento 2027-02-28
+
+prova-compra-kg (D-01)
+SUPERMERCADO: Banana prata kg 12,5 kg → HTTP 200 (unidade KG, base 12.5)
+RESTAURANTE: Arroz kg (insumo) 12,5 kg → HTTP 200 (unidade KG, base 12.5)
+PADARIA: Pão francês kg 12,5 kg → HTTP 200 (unidade KG, base 12.5)

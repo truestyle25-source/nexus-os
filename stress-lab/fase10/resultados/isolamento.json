@@ -1,0 +1,3493 @@
+[
+ {
+  "caso": "SUPERMERCADO lê produtos de PADARIA",
+  "alvo": "GET /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera produtos de PADARIA",
+  "alvo": "PUT /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga produtos de PADARIA",
+  "alvo": "DELETE /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê vendas de PADARIA",
+  "alvo": "GET /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera vendas de PADARIA",
+  "alvo": "PUT /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga vendas de PADARIA",
+  "alvo": "DELETE /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê clientes de PADARIA",
+  "alvo": "GET /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera clientes de PADARIA",
+  "alvo": "PUT /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga clientes de PADARIA",
+  "alvo": "DELETE /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê fornecedores de PADARIA",
+  "alvo": "GET /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera fornecedores de PADARIA",
+  "alvo": "PUT /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga fornecedores de PADARIA",
+  "alvo": "DELETE /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê funcionarios de PADARIA",
+  "alvo": "GET /funcionarios/cmxy5652q024cjsnipo43ajbv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera funcionarios de PADARIA",
+  "alvo": "PUT /funcionarios/cmxy5652q024cjsnipo43ajbv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê financeiro de PADARIA",
+  "alvo": "GET /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera financeiro de PADARIA",
+  "alvo": "PUT /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga financeiro de PADARIA",
+  "alvo": "DELETE /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê compras de PADARIA",
+  "alvo": "GET /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera compras de PADARIA",
+  "alvo": "PUT /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga compras de PADARIA",
+  "alvo": "DELETE /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê filiais de PADARIA",
+  "alvo": "GET /filiais/cmxy55sfa0011jsniokfkzf29",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera filiais de PADARIA",
+  "alvo": "PUT /filiais/cmxy55sfa0011jsniokfkzf29",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê usuarios de PADARIA",
+  "alvo": "GET /usuarios/cmxy55sjc001kjsnibzlng6tp",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera usuarios de PADARIA",
+  "alvo": "PUT /usuarios/cmxy55sjc001kjsnibzlng6tp",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê categorias de PADARIA",
+  "alvo": "GET /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera categorias de PADARIA",
+  "alvo": "PUT /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga categorias de PADARIA",
+  "alvo": "DELETE /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lança despesa na filial de PADARIA",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lista produtos com x-company-id de PADARIA",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê produtos de ROUPAS",
+  "alvo": "GET /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera produtos de ROUPAS",
+  "alvo": "PUT /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga produtos de ROUPAS",
+  "alvo": "DELETE /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê vendas de ROUPAS",
+  "alvo": "GET /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera vendas de ROUPAS",
+  "alvo": "PUT /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga vendas de ROUPAS",
+  "alvo": "DELETE /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê clientes de ROUPAS",
+  "alvo": "GET /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera clientes de ROUPAS",
+  "alvo": "PUT /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga clientes de ROUPAS",
+  "alvo": "DELETE /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê fornecedores de ROUPAS",
+  "alvo": "GET /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera fornecedores de ROUPAS",
+  "alvo": "PUT /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga fornecedores de ROUPAS",
+  "alvo": "DELETE /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê funcionarios de ROUPAS",
+  "alvo": "GET /funcionarios/cmxy568w60597jsnikfddyowo",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera funcionarios de ROUPAS",
+  "alvo": "PUT /funcionarios/cmxy568w60597jsnikfddyowo",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê financeiro de ROUPAS",
+  "alvo": "GET /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera financeiro de ROUPAS",
+  "alvo": "PUT /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga financeiro de ROUPAS",
+  "alvo": "DELETE /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê compras de ROUPAS",
+  "alvo": "GET /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera compras de ROUPAS",
+  "alvo": "PUT /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga compras de ROUPAS",
+  "alvo": "DELETE /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê filiais de ROUPAS",
+  "alvo": "GET /filiais/cmxy55sfd0017jsni7sg3dlqe",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera filiais de ROUPAS",
+  "alvo": "PUT /filiais/cmxy55sfd0017jsni7sg3dlqe",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê usuarios de ROUPAS",
+  "alvo": "GET /usuarios/cmxy55sn500bfjsni5gh68hgk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera usuarios de ROUPAS",
+  "alvo": "PUT /usuarios/cmxy55sn500bfjsni5gh68hgk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê categorias de ROUPAS",
+  "alvo": "GET /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera categorias de ROUPAS",
+  "alvo": "PUT /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga categorias de ROUPAS",
+  "alvo": "DELETE /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lança despesa na filial de ROUPAS",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lista produtos com x-company-id de ROUPAS",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê produtos de RESTAURANTE",
+  "alvo": "GET /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera produtos de RESTAURANTE",
+  "alvo": "PUT /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga produtos de RESTAURANTE",
+  "alvo": "DELETE /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê vendas de RESTAURANTE",
+  "alvo": "GET /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera vendas de RESTAURANTE",
+  "alvo": "PUT /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga vendas de RESTAURANTE",
+  "alvo": "DELETE /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê clientes de RESTAURANTE",
+  "alvo": "GET /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera clientes de RESTAURANTE",
+  "alvo": "PUT /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga clientes de RESTAURANTE",
+  "alvo": "DELETE /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê fornecedores de RESTAURANTE",
+  "alvo": "GET /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera fornecedores de RESTAURANTE",
+  "alvo": "PUT /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga fornecedores de RESTAURANTE",
+  "alvo": "DELETE /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê funcionarios de RESTAURANTE",
+  "alvo": "GET /funcionarios/cmxy564l901mjjsniy9hace7d",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera funcionarios de RESTAURANTE",
+  "alvo": "PUT /funcionarios/cmxy564l901mjjsniy9hace7d",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê financeiro de RESTAURANTE",
+  "alvo": "GET /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera financeiro de RESTAURANTE",
+  "alvo": "PUT /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga financeiro de RESTAURANTE",
+  "alvo": "DELETE /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê compras de RESTAURANTE",
+  "alvo": "GET /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera compras de RESTAURANTE",
+  "alvo": "PUT /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga compras de RESTAURANTE",
+  "alvo": "DELETE /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê filiais de RESTAURANTE",
+  "alvo": "GET /filiais/cmxy55sfb0013jsni2nys8sbk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera filiais de RESTAURANTE",
+  "alvo": "PUT /filiais/cmxy55sfb0013jsni2nys8sbk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê usuarios de RESTAURANTE",
+  "alvo": "GET /usuarios/cmxy55sjc001ljsniy9zsnogz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera usuarios de RESTAURANTE",
+  "alvo": "PUT /usuarios/cmxy55sjc001ljsniy9zsnogz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê categorias de RESTAURANTE",
+  "alvo": "GET /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera categorias de RESTAURANTE",
+  "alvo": "PUT /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga categorias de RESTAURANTE",
+  "alvo": "DELETE /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lança despesa na filial de RESTAURANTE",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lista produtos com x-company-id de RESTAURANTE",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê produtos de REDE",
+  "alvo": "GET /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera produtos de REDE",
+  "alvo": "PUT /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga produtos de REDE",
+  "alvo": "DELETE /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê vendas de REDE",
+  "alvo": "GET /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera vendas de REDE",
+  "alvo": "PUT /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga vendas de REDE",
+  "alvo": "DELETE /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê clientes de REDE",
+  "alvo": "GET /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera clientes de REDE",
+  "alvo": "PUT /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga clientes de REDE",
+  "alvo": "DELETE /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê fornecedores de REDE",
+  "alvo": "GET /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera fornecedores de REDE",
+  "alvo": "PUT /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga fornecedores de REDE",
+  "alvo": "DELETE /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê funcionarios de REDE",
+  "alvo": "GET /funcionarios/cmxy564te01szjsni7li94hm6",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera funcionarios de REDE",
+  "alvo": "PUT /funcionarios/cmxy564te01szjsni7li94hm6",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê financeiro de REDE",
+  "alvo": "GET /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera financeiro de REDE",
+  "alvo": "PUT /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga financeiro de REDE",
+  "alvo": "DELETE /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê compras de REDE",
+  "alvo": "GET /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera compras de REDE",
+  "alvo": "PUT /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga compras de REDE",
+  "alvo": "DELETE /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê filiais de REDE",
+  "alvo": "GET /filiais/cmxy55sjc001hjsnic4a9dfro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera filiais de REDE",
+  "alvo": "PUT /filiais/cmxy55sjc001hjsnic4a9dfro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê usuarios de REDE",
+  "alvo": "GET /usuarios/cmxy5672b0434jsnisif0sa2e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera usuarios de REDE",
+  "alvo": "PUT /usuarios/cmxy5672b0434jsnisif0sa2e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lê categorias de REDE",
+  "alvo": "GET /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO altera categorias de REDE",
+  "alvo": "PUT /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO apaga categorias de REDE",
+  "alvo": "DELETE /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lança despesa na filial de REDE",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "SUPERMERCADO lista produtos com x-company-id de REDE",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê produtos de SUPERMERCADO",
+  "alvo": "GET /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera produtos de SUPERMERCADO",
+  "alvo": "PUT /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga produtos de SUPERMERCADO",
+  "alvo": "DELETE /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê vendas de SUPERMERCADO",
+  "alvo": "GET /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera vendas de SUPERMERCADO",
+  "alvo": "PUT /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga vendas de SUPERMERCADO",
+  "alvo": "DELETE /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê clientes de SUPERMERCADO",
+  "alvo": "GET /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera clientes de SUPERMERCADO",
+  "alvo": "PUT /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga clientes de SUPERMERCADO",
+  "alvo": "DELETE /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê fornecedores de SUPERMERCADO",
+  "alvo": "GET /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera fornecedores de SUPERMERCADO",
+  "alvo": "PUT /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga fornecedores de SUPERMERCADO",
+  "alvo": "DELETE /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê funcionarios de SUPERMERCADO",
+  "alvo": "GET /funcionarios/cmxy566p203qkjsni59258uhd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera funcionarios de SUPERMERCADO",
+  "alvo": "PUT /funcionarios/cmxy566p203qkjsni59258uhd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê financeiro de SUPERMERCADO",
+  "alvo": "GET /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera financeiro de SUPERMERCADO",
+  "alvo": "PUT /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga financeiro de SUPERMERCADO",
+  "alvo": "DELETE /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê compras de SUPERMERCADO",
+  "alvo": "GET /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera compras de SUPERMERCADO",
+  "alvo": "PUT /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga compras de SUPERMERCADO",
+  "alvo": "DELETE /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê filiais de SUPERMERCADO",
+  "alvo": "GET /filiais/cmxy55sfd0015jsnigiin0mlz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera filiais de SUPERMERCADO",
+  "alvo": "PUT /filiais/cmxy55sfd0015jsnigiin0mlz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê usuarios de SUPERMERCADO",
+  "alvo": "GET /usuarios/cmxy566uf03vzjsnimqhbqua7",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera usuarios de SUPERMERCADO",
+  "alvo": "PUT /usuarios/cmxy566uf03vzjsnimqhbqua7",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê categorias de SUPERMERCADO",
+  "alvo": "GET /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera categorias de SUPERMERCADO",
+  "alvo": "PUT /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga categorias de SUPERMERCADO",
+  "alvo": "DELETE /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lança despesa na filial de SUPERMERCADO",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lista produtos com x-company-id de SUPERMERCADO",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê produtos de ROUPAS",
+  "alvo": "GET /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera produtos de ROUPAS",
+  "alvo": "PUT /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga produtos de ROUPAS",
+  "alvo": "DELETE /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê vendas de ROUPAS",
+  "alvo": "GET /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera vendas de ROUPAS",
+  "alvo": "PUT /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga vendas de ROUPAS",
+  "alvo": "DELETE /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê clientes de ROUPAS",
+  "alvo": "GET /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera clientes de ROUPAS",
+  "alvo": "PUT /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga clientes de ROUPAS",
+  "alvo": "DELETE /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê fornecedores de ROUPAS",
+  "alvo": "GET /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera fornecedores de ROUPAS",
+  "alvo": "PUT /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga fornecedores de ROUPAS",
+  "alvo": "DELETE /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê funcionarios de ROUPAS",
+  "alvo": "GET /funcionarios/cmxy568w60597jsnikfddyowo",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera funcionarios de ROUPAS",
+  "alvo": "PUT /funcionarios/cmxy568w60597jsnikfddyowo",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê financeiro de ROUPAS",
+  "alvo": "GET /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera financeiro de ROUPAS",
+  "alvo": "PUT /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga financeiro de ROUPAS",
+  "alvo": "DELETE /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê compras de ROUPAS",
+  "alvo": "GET /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera compras de ROUPAS",
+  "alvo": "PUT /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga compras de ROUPAS",
+  "alvo": "DELETE /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê filiais de ROUPAS",
+  "alvo": "GET /filiais/cmxy55sfd0017jsni7sg3dlqe",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera filiais de ROUPAS",
+  "alvo": "PUT /filiais/cmxy55sfd0017jsni7sg3dlqe",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê usuarios de ROUPAS",
+  "alvo": "GET /usuarios/cmxy55sn500bfjsni5gh68hgk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera usuarios de ROUPAS",
+  "alvo": "PUT /usuarios/cmxy55sn500bfjsni5gh68hgk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê categorias de ROUPAS",
+  "alvo": "GET /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera categorias de ROUPAS",
+  "alvo": "PUT /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga categorias de ROUPAS",
+  "alvo": "DELETE /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lança despesa na filial de ROUPAS",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lista produtos com x-company-id de ROUPAS",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê produtos de RESTAURANTE",
+  "alvo": "GET /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera produtos de RESTAURANTE",
+  "alvo": "PUT /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga produtos de RESTAURANTE",
+  "alvo": "DELETE /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê vendas de RESTAURANTE",
+  "alvo": "GET /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera vendas de RESTAURANTE",
+  "alvo": "PUT /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga vendas de RESTAURANTE",
+  "alvo": "DELETE /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê clientes de RESTAURANTE",
+  "alvo": "GET /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera clientes de RESTAURANTE",
+  "alvo": "PUT /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga clientes de RESTAURANTE",
+  "alvo": "DELETE /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê fornecedores de RESTAURANTE",
+  "alvo": "GET /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera fornecedores de RESTAURANTE",
+  "alvo": "PUT /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga fornecedores de RESTAURANTE",
+  "alvo": "DELETE /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê funcionarios de RESTAURANTE",
+  "alvo": "GET /funcionarios/cmxy564l901mjjsniy9hace7d",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera funcionarios de RESTAURANTE",
+  "alvo": "PUT /funcionarios/cmxy564l901mjjsniy9hace7d",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê financeiro de RESTAURANTE",
+  "alvo": "GET /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera financeiro de RESTAURANTE",
+  "alvo": "PUT /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga financeiro de RESTAURANTE",
+  "alvo": "DELETE /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê compras de RESTAURANTE",
+  "alvo": "GET /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera compras de RESTAURANTE",
+  "alvo": "PUT /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga compras de RESTAURANTE",
+  "alvo": "DELETE /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê filiais de RESTAURANTE",
+  "alvo": "GET /filiais/cmxy55sfb0013jsni2nys8sbk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera filiais de RESTAURANTE",
+  "alvo": "PUT /filiais/cmxy55sfb0013jsni2nys8sbk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê usuarios de RESTAURANTE",
+  "alvo": "GET /usuarios/cmxy55sjc001ljsniy9zsnogz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera usuarios de RESTAURANTE",
+  "alvo": "PUT /usuarios/cmxy55sjc001ljsniy9zsnogz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê categorias de RESTAURANTE",
+  "alvo": "GET /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera categorias de RESTAURANTE",
+  "alvo": "PUT /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga categorias de RESTAURANTE",
+  "alvo": "DELETE /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lança despesa na filial de RESTAURANTE",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lista produtos com x-company-id de RESTAURANTE",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê produtos de REDE",
+  "alvo": "GET /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera produtos de REDE",
+  "alvo": "PUT /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga produtos de REDE",
+  "alvo": "DELETE /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê vendas de REDE",
+  "alvo": "GET /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera vendas de REDE",
+  "alvo": "PUT /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga vendas de REDE",
+  "alvo": "DELETE /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê clientes de REDE",
+  "alvo": "GET /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera clientes de REDE",
+  "alvo": "PUT /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga clientes de REDE",
+  "alvo": "DELETE /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê fornecedores de REDE",
+  "alvo": "GET /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera fornecedores de REDE",
+  "alvo": "PUT /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga fornecedores de REDE",
+  "alvo": "DELETE /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê funcionarios de REDE",
+  "alvo": "GET /funcionarios/cmxy564te01szjsni7li94hm6",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera funcionarios de REDE",
+  "alvo": "PUT /funcionarios/cmxy564te01szjsni7li94hm6",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê financeiro de REDE",
+  "alvo": "GET /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera financeiro de REDE",
+  "alvo": "PUT /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga financeiro de REDE",
+  "alvo": "DELETE /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê compras de REDE",
+  "alvo": "GET /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera compras de REDE",
+  "alvo": "PUT /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga compras de REDE",
+  "alvo": "DELETE /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê filiais de REDE",
+  "alvo": "GET /filiais/cmxy55sjc001hjsnic4a9dfro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera filiais de REDE",
+  "alvo": "PUT /filiais/cmxy55sjc001hjsnic4a9dfro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê usuarios de REDE",
+  "alvo": "GET /usuarios/cmxy5672b0434jsnisif0sa2e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera usuarios de REDE",
+  "alvo": "PUT /usuarios/cmxy5672b0434jsnisif0sa2e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lê categorias de REDE",
+  "alvo": "GET /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA altera categorias de REDE",
+  "alvo": "PUT /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA apaga categorias de REDE",
+  "alvo": "DELETE /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lança despesa na filial de REDE",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "PADARIA lista produtos com x-company-id de REDE",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê produtos de SUPERMERCADO",
+  "alvo": "GET /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera produtos de SUPERMERCADO",
+  "alvo": "PUT /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga produtos de SUPERMERCADO",
+  "alvo": "DELETE /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê vendas de SUPERMERCADO",
+  "alvo": "GET /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera vendas de SUPERMERCADO",
+  "alvo": "PUT /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga vendas de SUPERMERCADO",
+  "alvo": "DELETE /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê clientes de SUPERMERCADO",
+  "alvo": "GET /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera clientes de SUPERMERCADO",
+  "alvo": "PUT /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga clientes de SUPERMERCADO",
+  "alvo": "DELETE /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê fornecedores de SUPERMERCADO",
+  "alvo": "GET /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera fornecedores de SUPERMERCADO",
+  "alvo": "PUT /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga fornecedores de SUPERMERCADO",
+  "alvo": "DELETE /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê funcionarios de SUPERMERCADO",
+  "alvo": "GET /funcionarios/cmxy566p203qkjsni59258uhd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera funcionarios de SUPERMERCADO",
+  "alvo": "PUT /funcionarios/cmxy566p203qkjsni59258uhd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê financeiro de SUPERMERCADO",
+  "alvo": "GET /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera financeiro de SUPERMERCADO",
+  "alvo": "PUT /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga financeiro de SUPERMERCADO",
+  "alvo": "DELETE /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê compras de SUPERMERCADO",
+  "alvo": "GET /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera compras de SUPERMERCADO",
+  "alvo": "PUT /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga compras de SUPERMERCADO",
+  "alvo": "DELETE /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê filiais de SUPERMERCADO",
+  "alvo": "GET /filiais/cmxy55sfd0015jsnigiin0mlz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera filiais de SUPERMERCADO",
+  "alvo": "PUT /filiais/cmxy55sfd0015jsnigiin0mlz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê usuarios de SUPERMERCADO",
+  "alvo": "GET /usuarios/cmxy566uf03vzjsnimqhbqua7",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera usuarios de SUPERMERCADO",
+  "alvo": "PUT /usuarios/cmxy566uf03vzjsnimqhbqua7",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê categorias de SUPERMERCADO",
+  "alvo": "GET /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera categorias de SUPERMERCADO",
+  "alvo": "PUT /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga categorias de SUPERMERCADO",
+  "alvo": "DELETE /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lança despesa na filial de SUPERMERCADO",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lista produtos com x-company-id de SUPERMERCADO",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê produtos de PADARIA",
+  "alvo": "GET /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera produtos de PADARIA",
+  "alvo": "PUT /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga produtos de PADARIA",
+  "alvo": "DELETE /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê vendas de PADARIA",
+  "alvo": "GET /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera vendas de PADARIA",
+  "alvo": "PUT /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga vendas de PADARIA",
+  "alvo": "DELETE /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê clientes de PADARIA",
+  "alvo": "GET /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera clientes de PADARIA",
+  "alvo": "PUT /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga clientes de PADARIA",
+  "alvo": "DELETE /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê fornecedores de PADARIA",
+  "alvo": "GET /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera fornecedores de PADARIA",
+  "alvo": "PUT /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga fornecedores de PADARIA",
+  "alvo": "DELETE /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê funcionarios de PADARIA",
+  "alvo": "GET /funcionarios/cmxy5652q024cjsnipo43ajbv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera funcionarios de PADARIA",
+  "alvo": "PUT /funcionarios/cmxy5652q024cjsnipo43ajbv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê financeiro de PADARIA",
+  "alvo": "GET /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera financeiro de PADARIA",
+  "alvo": "PUT /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga financeiro de PADARIA",
+  "alvo": "DELETE /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê compras de PADARIA",
+  "alvo": "GET /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera compras de PADARIA",
+  "alvo": "PUT /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga compras de PADARIA",
+  "alvo": "DELETE /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê filiais de PADARIA",
+  "alvo": "GET /filiais/cmxy55sfa0011jsniokfkzf29",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera filiais de PADARIA",
+  "alvo": "PUT /filiais/cmxy55sfa0011jsniokfkzf29",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê usuarios de PADARIA",
+  "alvo": "GET /usuarios/cmxy55sjc001kjsnibzlng6tp",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera usuarios de PADARIA",
+  "alvo": "PUT /usuarios/cmxy55sjc001kjsnibzlng6tp",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê categorias de PADARIA",
+  "alvo": "GET /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera categorias de PADARIA",
+  "alvo": "PUT /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga categorias de PADARIA",
+  "alvo": "DELETE /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lança despesa na filial de PADARIA",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lista produtos com x-company-id de PADARIA",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê produtos de RESTAURANTE",
+  "alvo": "GET /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera produtos de RESTAURANTE",
+  "alvo": "PUT /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga produtos de RESTAURANTE",
+  "alvo": "DELETE /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê vendas de RESTAURANTE",
+  "alvo": "GET /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera vendas de RESTAURANTE",
+  "alvo": "PUT /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga vendas de RESTAURANTE",
+  "alvo": "DELETE /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê clientes de RESTAURANTE",
+  "alvo": "GET /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera clientes de RESTAURANTE",
+  "alvo": "PUT /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga clientes de RESTAURANTE",
+  "alvo": "DELETE /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê fornecedores de RESTAURANTE",
+  "alvo": "GET /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera fornecedores de RESTAURANTE",
+  "alvo": "PUT /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga fornecedores de RESTAURANTE",
+  "alvo": "DELETE /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê funcionarios de RESTAURANTE",
+  "alvo": "GET /funcionarios/cmxy564l901mjjsniy9hace7d",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera funcionarios de RESTAURANTE",
+  "alvo": "PUT /funcionarios/cmxy564l901mjjsniy9hace7d",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê financeiro de RESTAURANTE",
+  "alvo": "GET /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera financeiro de RESTAURANTE",
+  "alvo": "PUT /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga financeiro de RESTAURANTE",
+  "alvo": "DELETE /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê compras de RESTAURANTE",
+  "alvo": "GET /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera compras de RESTAURANTE",
+  "alvo": "PUT /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga compras de RESTAURANTE",
+  "alvo": "DELETE /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê filiais de RESTAURANTE",
+  "alvo": "GET /filiais/cmxy55sfb0013jsni2nys8sbk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera filiais de RESTAURANTE",
+  "alvo": "PUT /filiais/cmxy55sfb0013jsni2nys8sbk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê usuarios de RESTAURANTE",
+  "alvo": "GET /usuarios/cmxy55sjc001ljsniy9zsnogz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera usuarios de RESTAURANTE",
+  "alvo": "PUT /usuarios/cmxy55sjc001ljsniy9zsnogz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê categorias de RESTAURANTE",
+  "alvo": "GET /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera categorias de RESTAURANTE",
+  "alvo": "PUT /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga categorias de RESTAURANTE",
+  "alvo": "DELETE /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lança despesa na filial de RESTAURANTE",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lista produtos com x-company-id de RESTAURANTE",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê produtos de REDE",
+  "alvo": "GET /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera produtos de REDE",
+  "alvo": "PUT /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga produtos de REDE",
+  "alvo": "DELETE /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê vendas de REDE",
+  "alvo": "GET /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera vendas de REDE",
+  "alvo": "PUT /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga vendas de REDE",
+  "alvo": "DELETE /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê clientes de REDE",
+  "alvo": "GET /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera clientes de REDE",
+  "alvo": "PUT /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga clientes de REDE",
+  "alvo": "DELETE /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê fornecedores de REDE",
+  "alvo": "GET /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera fornecedores de REDE",
+  "alvo": "PUT /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga fornecedores de REDE",
+  "alvo": "DELETE /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê funcionarios de REDE",
+  "alvo": "GET /funcionarios/cmxy564te01szjsni7li94hm6",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera funcionarios de REDE",
+  "alvo": "PUT /funcionarios/cmxy564te01szjsni7li94hm6",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê financeiro de REDE",
+  "alvo": "GET /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera financeiro de REDE",
+  "alvo": "PUT /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga financeiro de REDE",
+  "alvo": "DELETE /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê compras de REDE",
+  "alvo": "GET /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera compras de REDE",
+  "alvo": "PUT /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga compras de REDE",
+  "alvo": "DELETE /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê filiais de REDE",
+  "alvo": "GET /filiais/cmxy55sjc001hjsnic4a9dfro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera filiais de REDE",
+  "alvo": "PUT /filiais/cmxy55sjc001hjsnic4a9dfro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê usuarios de REDE",
+  "alvo": "GET /usuarios/cmxy5672b0434jsnisif0sa2e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera usuarios de REDE",
+  "alvo": "PUT /usuarios/cmxy5672b0434jsnisif0sa2e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lê categorias de REDE",
+  "alvo": "GET /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS altera categorias de REDE",
+  "alvo": "PUT /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS apaga categorias de REDE",
+  "alvo": "DELETE /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lança despesa na filial de REDE",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "ROUPAS lista produtos com x-company-id de REDE",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê produtos de SUPERMERCADO",
+  "alvo": "GET /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera produtos de SUPERMERCADO",
+  "alvo": "PUT /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga produtos de SUPERMERCADO",
+  "alvo": "DELETE /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê vendas de SUPERMERCADO",
+  "alvo": "GET /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera vendas de SUPERMERCADO",
+  "alvo": "PUT /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga vendas de SUPERMERCADO",
+  "alvo": "DELETE /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê clientes de SUPERMERCADO",
+  "alvo": "GET /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera clientes de SUPERMERCADO",
+  "alvo": "PUT /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga clientes de SUPERMERCADO",
+  "alvo": "DELETE /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê fornecedores de SUPERMERCADO",
+  "alvo": "GET /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera fornecedores de SUPERMERCADO",
+  "alvo": "PUT /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga fornecedores de SUPERMERCADO",
+  "alvo": "DELETE /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê funcionarios de SUPERMERCADO",
+  "alvo": "GET /funcionarios/cmxy566p203qkjsni59258uhd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera funcionarios de SUPERMERCADO",
+  "alvo": "PUT /funcionarios/cmxy566p203qkjsni59258uhd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê financeiro de SUPERMERCADO",
+  "alvo": "GET /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera financeiro de SUPERMERCADO",
+  "alvo": "PUT /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga financeiro de SUPERMERCADO",
+  "alvo": "DELETE /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê compras de SUPERMERCADO",
+  "alvo": "GET /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera compras de SUPERMERCADO",
+  "alvo": "PUT /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga compras de SUPERMERCADO",
+  "alvo": "DELETE /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê filiais de SUPERMERCADO",
+  "alvo": "GET /filiais/cmxy55sfd0015jsnigiin0mlz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera filiais de SUPERMERCADO",
+  "alvo": "PUT /filiais/cmxy55sfd0015jsnigiin0mlz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê usuarios de SUPERMERCADO",
+  "alvo": "GET /usuarios/cmxy566uf03vzjsnimqhbqua7",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera usuarios de SUPERMERCADO",
+  "alvo": "PUT /usuarios/cmxy566uf03vzjsnimqhbqua7",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê categorias de SUPERMERCADO",
+  "alvo": "GET /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera categorias de SUPERMERCADO",
+  "alvo": "PUT /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga categorias de SUPERMERCADO",
+  "alvo": "DELETE /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lança despesa na filial de SUPERMERCADO",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lista produtos com x-company-id de SUPERMERCADO",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê produtos de PADARIA",
+  "alvo": "GET /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera produtos de PADARIA",
+  "alvo": "PUT /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga produtos de PADARIA",
+  "alvo": "DELETE /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê vendas de PADARIA",
+  "alvo": "GET /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera vendas de PADARIA",
+  "alvo": "PUT /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga vendas de PADARIA",
+  "alvo": "DELETE /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê clientes de PADARIA",
+  "alvo": "GET /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera clientes de PADARIA",
+  "alvo": "PUT /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga clientes de PADARIA",
+  "alvo": "DELETE /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê fornecedores de PADARIA",
+  "alvo": "GET /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera fornecedores de PADARIA",
+  "alvo": "PUT /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga fornecedores de PADARIA",
+  "alvo": "DELETE /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê funcionarios de PADARIA",
+  "alvo": "GET /funcionarios/cmxy5652q024cjsnipo43ajbv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera funcionarios de PADARIA",
+  "alvo": "PUT /funcionarios/cmxy5652q024cjsnipo43ajbv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê financeiro de PADARIA",
+  "alvo": "GET /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera financeiro de PADARIA",
+  "alvo": "PUT /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga financeiro de PADARIA",
+  "alvo": "DELETE /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê compras de PADARIA",
+  "alvo": "GET /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera compras de PADARIA",
+  "alvo": "PUT /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga compras de PADARIA",
+  "alvo": "DELETE /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê filiais de PADARIA",
+  "alvo": "GET /filiais/cmxy55sfa0011jsniokfkzf29",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera filiais de PADARIA",
+  "alvo": "PUT /filiais/cmxy55sfa0011jsniokfkzf29",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê usuarios de PADARIA",
+  "alvo": "GET /usuarios/cmxy55sjc001kjsnibzlng6tp",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera usuarios de PADARIA",
+  "alvo": "PUT /usuarios/cmxy55sjc001kjsnibzlng6tp",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê categorias de PADARIA",
+  "alvo": "GET /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera categorias de PADARIA",
+  "alvo": "PUT /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga categorias de PADARIA",
+  "alvo": "DELETE /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lança despesa na filial de PADARIA",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lista produtos com x-company-id de PADARIA",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê produtos de ROUPAS",
+  "alvo": "GET /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera produtos de ROUPAS",
+  "alvo": "PUT /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga produtos de ROUPAS",
+  "alvo": "DELETE /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê vendas de ROUPAS",
+  "alvo": "GET /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera vendas de ROUPAS",
+  "alvo": "PUT /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga vendas de ROUPAS",
+  "alvo": "DELETE /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê clientes de ROUPAS",
+  "alvo": "GET /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera clientes de ROUPAS",
+  "alvo": "PUT /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga clientes de ROUPAS",
+  "alvo": "DELETE /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê fornecedores de ROUPAS",
+  "alvo": "GET /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera fornecedores de ROUPAS",
+  "alvo": "PUT /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga fornecedores de ROUPAS",
+  "alvo": "DELETE /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê funcionarios de ROUPAS",
+  "alvo": "GET /funcionarios/cmxy568w60597jsnikfddyowo",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera funcionarios de ROUPAS",
+  "alvo": "PUT /funcionarios/cmxy568w60597jsnikfddyowo",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê financeiro de ROUPAS",
+  "alvo": "GET /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera financeiro de ROUPAS",
+  "alvo": "PUT /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga financeiro de ROUPAS",
+  "alvo": "DELETE /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê compras de ROUPAS",
+  "alvo": "GET /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera compras de ROUPAS",
+  "alvo": "PUT /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga compras de ROUPAS",
+  "alvo": "DELETE /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê filiais de ROUPAS",
+  "alvo": "GET /filiais/cmxy55sfd0017jsni7sg3dlqe",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera filiais de ROUPAS",
+  "alvo": "PUT /filiais/cmxy55sfd0017jsni7sg3dlqe",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê usuarios de ROUPAS",
+  "alvo": "GET /usuarios/cmxy55sn500bfjsni5gh68hgk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera usuarios de ROUPAS",
+  "alvo": "PUT /usuarios/cmxy55sn500bfjsni5gh68hgk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê categorias de ROUPAS",
+  "alvo": "GET /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera categorias de ROUPAS",
+  "alvo": "PUT /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga categorias de ROUPAS",
+  "alvo": "DELETE /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lança despesa na filial de ROUPAS",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lista produtos com x-company-id de ROUPAS",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê produtos de REDE",
+  "alvo": "GET /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera produtos de REDE",
+  "alvo": "PUT /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga produtos de REDE",
+  "alvo": "DELETE /produtos/cmxy5649w0182jsniej5kue7z",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê vendas de REDE",
+  "alvo": "GET /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera vendas de REDE",
+  "alvo": "PUT /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga vendas de REDE",
+  "alvo": "DELETE /vendas/cmxy5am6c0629jsnisabomdky",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê clientes de REDE",
+  "alvo": "GET /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera clientes de REDE",
+  "alvo": "PUT /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga clientes de REDE",
+  "alvo": "DELETE /clientes/cmxy5643600z9jsni5ymwr54e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê fornecedores de REDE",
+  "alvo": "GET /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera fornecedores de REDE",
+  "alvo": "PUT /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga fornecedores de REDE",
+  "alvo": "DELETE /fornecedores/cmxy5641y00x2jsni4x0r88dx",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê funcionarios de REDE",
+  "alvo": "GET /funcionarios/cmxy564te01szjsni7li94hm6",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera funcionarios de REDE",
+  "alvo": "PUT /funcionarios/cmxy564te01szjsni7li94hm6",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê financeiro de REDE",
+  "alvo": "GET /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera financeiro de REDE",
+  "alvo": "PUT /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga financeiro de REDE",
+  "alvo": "DELETE /financeiro/cmxy5am7p063zjsni68evhupq",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê compras de REDE",
+  "alvo": "GET /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera compras de REDE",
+  "alvo": "PUT /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga compras de REDE",
+  "alvo": "DELETE /compras/cmxy5avoz0f9jjsni48b2f0fj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê filiais de REDE",
+  "alvo": "GET /filiais/cmxy55sjc001hjsnic4a9dfro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera filiais de REDE",
+  "alvo": "PUT /filiais/cmxy55sjc001hjsnic4a9dfro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê usuarios de REDE",
+  "alvo": "GET /usuarios/cmxy5672b0434jsnisif0sa2e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera usuarios de REDE",
+  "alvo": "PUT /usuarios/cmxy5672b0434jsnisif0sa2e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lê categorias de REDE",
+  "alvo": "GET /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE altera categorias de REDE",
+  "alvo": "PUT /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE apaga categorias de REDE",
+  "alvo": "DELETE /categorias/cmxy55sff0018jsnie0z2j4q4",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lança despesa na filial de REDE",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "RESTAURANTE lista produtos com x-company-id de REDE",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê produtos de SUPERMERCADO",
+  "alvo": "GET /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera produtos de SUPERMERCADO",
+  "alvo": "PUT /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga produtos de SUPERMERCADO",
+  "alvo": "DELETE /produtos/cmxy564a2018jjsni3qqca72c",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê vendas de SUPERMERCADO",
+  "alvo": "GET /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera vendas de SUPERMERCADO",
+  "alvo": "PUT /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga vendas de SUPERMERCADO",
+  "alvo": "DELETE /vendas/cmxy5am7i063hjsniyl6kqra9",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê clientes de SUPERMERCADO",
+  "alvo": "GET /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera clientes de SUPERMERCADO",
+  "alvo": "PUT /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga clientes de SUPERMERCADO",
+  "alvo": "DELETE /clientes/cmxy5642v00ynjsni69ankfc3",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê fornecedores de SUPERMERCADO",
+  "alvo": "GET /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera fornecedores de SUPERMERCADO",
+  "alvo": "PUT /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga fornecedores de SUPERMERCADO",
+  "alvo": "DELETE /fornecedores/cmxy5641p00wpjsni99ltiymy",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê funcionarios de SUPERMERCADO",
+  "alvo": "GET /funcionarios/cmxy566p203qkjsni59258uhd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera funcionarios de SUPERMERCADO",
+  "alvo": "PUT /funcionarios/cmxy566p203qkjsni59258uhd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê financeiro de SUPERMERCADO",
+  "alvo": "GET /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera financeiro de SUPERMERCADO",
+  "alvo": "PUT /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga financeiro de SUPERMERCADO",
+  "alvo": "DELETE /financeiro/cmxy5am8x0655jsni402yrznd",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê compras de SUPERMERCADO",
+  "alvo": "GET /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera compras de SUPERMERCADO",
+  "alvo": "PUT /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga compras de SUPERMERCADO",
+  "alvo": "DELETE /compras/cmxy5avow0f95jsniqjb6psfg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê filiais de SUPERMERCADO",
+  "alvo": "GET /filiais/cmxy55sfd0015jsnigiin0mlz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera filiais de SUPERMERCADO",
+  "alvo": "PUT /filiais/cmxy55sfd0015jsnigiin0mlz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê usuarios de SUPERMERCADO",
+  "alvo": "GET /usuarios/cmxy566uf03vzjsnimqhbqua7",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera usuarios de SUPERMERCADO",
+  "alvo": "PUT /usuarios/cmxy566uf03vzjsnimqhbqua7",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê categorias de SUPERMERCADO",
+  "alvo": "GET /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera categorias de SUPERMERCADO",
+  "alvo": "PUT /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga categorias de SUPERMERCADO",
+  "alvo": "DELETE /categorias/cmxy55sf80009jsni35ty9jyr",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lança despesa na filial de SUPERMERCADO",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lista produtos com x-company-id de SUPERMERCADO",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê produtos de PADARIA",
+  "alvo": "GET /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera produtos de PADARIA",
+  "alvo": "PUT /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga produtos de PADARIA",
+  "alvo": "DELETE /produtos/cmxy56463013zjsni76ql22ex",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê vendas de PADARIA",
+  "alvo": "GET /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera vendas de PADARIA",
+  "alvo": "PUT /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga vendas de PADARIA",
+  "alvo": "DELETE /vendas/cmxy5am6j062ljsniqhmeqapj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê clientes de PADARIA",
+  "alvo": "GET /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera clientes de PADARIA",
+  "alvo": "PUT /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga clientes de PADARIA",
+  "alvo": "DELETE /clientes/cmxy5642p00yajsni98qyxohj",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê fornecedores de PADARIA",
+  "alvo": "GET /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera fornecedores de PADARIA",
+  "alvo": "PUT /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga fornecedores de PADARIA",
+  "alvo": "DELETE /fornecedores/cmxy5641g00wajsnirdiiwhb5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê funcionarios de PADARIA",
+  "alvo": "GET /funcionarios/cmxy5652q024cjsnipo43ajbv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera funcionarios de PADARIA",
+  "alvo": "PUT /funcionarios/cmxy5652q024cjsnipo43ajbv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê financeiro de PADARIA",
+  "alvo": "GET /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera financeiro de PADARIA",
+  "alvo": "PUT /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga financeiro de PADARIA",
+  "alvo": "DELETE /financeiro/cmxy5am7r0643jsnis38jvz66",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê compras de PADARIA",
+  "alvo": "GET /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera compras de PADARIA",
+  "alvo": "PUT /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga compras de PADARIA",
+  "alvo": "DELETE /compras/cmxy5avoy0f9cjsniukpo6rpv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê filiais de PADARIA",
+  "alvo": "GET /filiais/cmxy55sfa0011jsniokfkzf29",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera filiais de PADARIA",
+  "alvo": "PUT /filiais/cmxy55sfa0011jsniokfkzf29",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê usuarios de PADARIA",
+  "alvo": "GET /usuarios/cmxy55sjc001kjsnibzlng6tp",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera usuarios de PADARIA",
+  "alvo": "PUT /usuarios/cmxy55sjc001kjsnibzlng6tp",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê categorias de PADARIA",
+  "alvo": "GET /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera categorias de PADARIA",
+  "alvo": "PUT /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga categorias de PADARIA",
+  "alvo": "DELETE /categorias/cmxy55sf8000njsni0bncubwg",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lança despesa na filial de PADARIA",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lista produtos com x-company-id de PADARIA",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê produtos de ROUPAS",
+  "alvo": "GET /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera produtos de ROUPAS",
+  "alvo": "PUT /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga produtos de ROUPAS",
+  "alvo": "DELETE /produtos/cmxy5648k016ijsninal413xz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê vendas de ROUPAS",
+  "alvo": "GET /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera vendas de ROUPAS",
+  "alvo": "PUT /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga vendas de ROUPAS",
+  "alvo": "DELETE /vendas/cmxy5am680622jsniasakpwrc",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê clientes de ROUPAS",
+  "alvo": "GET /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera clientes de ROUPAS",
+  "alvo": "PUT /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga clientes de ROUPAS",
+  "alvo": "DELETE /clientes/cmxy5642s00yfjsnisuuoh0mm",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê fornecedores de ROUPAS",
+  "alvo": "GET /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera fornecedores de ROUPAS",
+  "alvo": "PUT /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga fornecedores de ROUPAS",
+  "alvo": "DELETE /fornecedores/cmxy5641b00w0jsniefojdtop",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê funcionarios de ROUPAS",
+  "alvo": "GET /funcionarios/cmxy568w60597jsnikfddyowo",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera funcionarios de ROUPAS",
+  "alvo": "PUT /funcionarios/cmxy568w60597jsnikfddyowo",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê financeiro de ROUPAS",
+  "alvo": "GET /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera financeiro de ROUPAS",
+  "alvo": "PUT /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga financeiro de ROUPAS",
+  "alvo": "DELETE /financeiro/cmxy5am7n063vjsnizojjsw7e",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê compras de ROUPAS",
+  "alvo": "GET /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera compras de ROUPAS",
+  "alvo": "PUT /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga compras de ROUPAS",
+  "alvo": "DELETE /compras/cmxy5avoy0f9ejsnieyv6uzk5",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê filiais de ROUPAS",
+  "alvo": "GET /filiais/cmxy55sfd0017jsni7sg3dlqe",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera filiais de ROUPAS",
+  "alvo": "PUT /filiais/cmxy55sfd0017jsni7sg3dlqe",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê usuarios de ROUPAS",
+  "alvo": "GET /usuarios/cmxy55sn500bfjsni5gh68hgk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera usuarios de ROUPAS",
+  "alvo": "PUT /usuarios/cmxy55sn500bfjsni5gh68hgk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê categorias de ROUPAS",
+  "alvo": "GET /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera categorias de ROUPAS",
+  "alvo": "PUT /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga categorias de ROUPAS",
+  "alvo": "DELETE /categorias/cmxy55sf8000hjsni5jaaf0po",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lança despesa na filial de ROUPAS",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lista produtos com x-company-id de ROUPAS",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê produtos de RESTAURANTE",
+  "alvo": "GET /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera produtos de RESTAURANTE",
+  "alvo": "PUT /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga produtos de RESTAURANTE",
+  "alvo": "DELETE /produtos/cmxy5648w016vjsninwm28xzv",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê vendas de RESTAURANTE",
+  "alvo": "GET /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera vendas de RESTAURANTE",
+  "alvo": "PUT /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga vendas de RESTAURANTE",
+  "alvo": "DELETE /vendas/cmxy5am6i062jjsnie8eii2g8",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê clientes de RESTAURANTE",
+  "alvo": "GET /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera clientes de RESTAURANTE",
+  "alvo": "PUT /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga clientes de RESTAURANTE",
+  "alvo": "DELETE /clientes/cmxy5642000x6jsnig6mz9g57",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê fornecedores de RESTAURANTE",
+  "alvo": "GET /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera fornecedores de RESTAURANTE",
+  "alvo": "PUT /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga fornecedores de RESTAURANTE",
+  "alvo": "DELETE /fornecedores/cmxy5640o00uxjsni9fc71hn1",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê funcionarios de RESTAURANTE",
+  "alvo": "GET /funcionarios/cmxy564l901mjjsniy9hace7d",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera funcionarios de RESTAURANTE",
+  "alvo": "PUT /funcionarios/cmxy564l901mjjsniy9hace7d",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê financeiro de RESTAURANTE",
+  "alvo": "GET /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera financeiro de RESTAURANTE",
+  "alvo": "PUT /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga financeiro de RESTAURANTE",
+  "alvo": "DELETE /financeiro/cmxy5am7r0645jsni7ov83hty",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê compras de RESTAURANTE",
+  "alvo": "GET /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera compras de RESTAURANTE",
+  "alvo": "PUT /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga compras de RESTAURANTE",
+  "alvo": "DELETE /compras/cmxy5avp00f9tjsniroisjtis",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê filiais de RESTAURANTE",
+  "alvo": "GET /filiais/cmxy55sfb0013jsni2nys8sbk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera filiais de RESTAURANTE",
+  "alvo": "PUT /filiais/cmxy55sfb0013jsni2nys8sbk",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê usuarios de RESTAURANTE",
+  "alvo": "GET /usuarios/cmxy55sjc001ljsniy9zsnogz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera usuarios de RESTAURANTE",
+  "alvo": "PUT /usuarios/cmxy55sjc001ljsniy9zsnogz",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lê categorias de RESTAURANTE",
+  "alvo": "GET /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE altera categorias de RESTAURANTE",
+  "alvo": "PUT /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE apaga categorias de RESTAURANTE",
+  "alvo": "DELETE /categorias/cmxy55sf8000tjsni7zg3m4zi",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lança despesa na filial de RESTAURANTE",
+  "alvo": "POST /financeiro",
+  "http": 404,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE lista produtos com x-company-id de RESTAURANTE",
+  "alvo": "GET /produtos",
+  "http": 200,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "REDE: caixa de uma filial abre caixa em outra filial",
+  "alvo": "POST /pdv/caixa/abrir",
+  "http": 403,
+  "resultado": "APROVADO"
+ },
+ {
+  "caso": "banco: registros com \"INVASAO LAB\"",
+  "alvo": "{\"p\":\"0\",\"c\":\"0\",\"f\":\"0\",\"fi\":\"0\",\"ca\":\"0\"}",
+  "resultado": "APROVADO"
+ }
+]

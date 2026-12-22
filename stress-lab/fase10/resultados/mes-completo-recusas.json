@@ -1,0 +1,12 @@
+{
+ "eventos": 5817,
+ "reprovadas": 957,
+ "categorias": {
+  "Devolução pelo caixa: 403 Permissão negada": 5,
+  "422 estoque zerado (recusa correta, sem estoque negativo)": 777,
+  "Faltas automáticas desligadas por padrão (decisão de 17/12)": 5,
+  "Saída esquecida: roteiro fecha o próprio dia (prova separada 5/5)": 4,
+  "401 operador desligado no Dia 05 (bloqueio correto)": 151,
+  "C-08 roteiro antigo (Content-Type sem corpo; o app não manda mais)": 15
+ }
+}

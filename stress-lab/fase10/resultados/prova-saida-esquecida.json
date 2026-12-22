@@ -1,0 +1,47 @@
+[
+ {
+  "empresa": "SUPERMERCADO",
+  "dia": "2026-12-18",
+  "batida": 200,
+  "fechamento": 200,
+  "inconsistencia": "Saída não registrada: o dia foi encerrado só com a entrada. Corrija a batida ou justifique.",
+  "falta": false,
+  "ok": true
+ },
+ {
+  "empresa": "PADARIA",
+  "dia": "2026-12-18",
+  "batida": 200,
+  "fechamento": 200,
+  "inconsistencia": "Saída não registrada: o dia foi encerrado só com a entrada. Corrija a batida ou justifique.",
+  "falta": false,
+  "ok": true
+ },
+ {
+  "empresa": "ROUPAS",
+  "dia": "2026-12-18",
+  "batida": 200,
+  "fechamento": 200,
+  "inconsistencia": "Saída não registrada: o dia foi encerrado só com a entrada. Corrija a batida ou justifique.",
+  "falta": false,
+  "ok": true
+ },
+ {
+  "empresa": "RESTAURANTE",
+  "dia": "2026-12-18",
+  "batida": 200,
+  "fechamento": 200,
+  "inconsistencia": "Saída não registrada: o dia foi encerrado só com a entrada. Corrija a batida ou justifique.",
+  "falta": false,
+  "ok": true
+ },
+ {
+  "empresa": "REDE",
+  "dia": "2026-12-18",
+  "batida": 200,
+  "fechamento": 200,
+  "inconsistencia": "Saída não registrada: o dia foi encerrado só com a entrada. Corrija a batida ou justifique.",
+  "falta": false,
+  "ok": true
+ }
+]
