@@ -7,7 +7,10 @@
 #   2. Integridade do arquivo: pg_restore --list precisa listar objetos.
 #   3. TESTE DE RESTAURAÇÃO: restaura num banco DESCARTÁVEL (nunca na produção) e confere
 #      tabelas, chaves estrangeiras, migrações do Prisma e contagem de linhas de CADA tabela
-#      contra a origem.
+#      contra a origem. Fase 8 (F8-02): confere também o RLS restaurado (tabelas com RLS,
+#      políticas e funções de contexto iguais à origem) e faz uma prova real de isolamento com
+#      um papel temporário sem privilégios especiais: com o contexto de uma empresa, nenhuma
+#      linha de outra empresa aparece; sem contexto, nenhuma linha aparece.
 #   4. SHA-256 do dump e cifragem AES-256 (gpg simétrico) — só o arquivo cifrado sai daqui.
 #   5. Relatório JSON (sem segredos) para o resumo do workflow.
 #
@@ -34,11 +37,16 @@ CARIMBO="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
 BASE="nexus_${CARIMBO}"
 DUMP="$SAIDA_DIR/$BASE.dump"
 BANCO_VERIF="verif_$(date -u +%Y%m%d%H%M%S)_$$"
+PAPEL_PROVA="verif_rls_$$"
 url_com_banco() { sed -E "s#^(.*://[^/]+)/[^?]*#\1/$2#" <<<"$1"; }
 VERIF_URL="$(url_com_banco "$VERIFICACAO_ADMIN_URL" "$BANCO_VERIF")"
 inicio=$(date +%s)
 
-limpar() { psql "$VERIFICACAO_ADMIN_URL" -qAt -c "DROP DATABASE IF EXISTS \"$BANCO_VERIF\"" >/dev/null 2>&1 || true; rm -f "$DUMP"; }
+limpar() {
+  psql "$VERIFICACAO_ADMIN_URL" -qAt -c "DROP DATABASE IF EXISTS \"$BANCO_VERIF\"" >/dev/null 2>&1 || true
+  psql "$VERIFICACAO_ADMIN_URL" -qAt -c "DROP ROLE IF EXISTS \"$PAPEL_PROVA\"" >/dev/null 2>&1 || true
+  rm -f "$DUMP"
+}
 trap limpar EXIT
 
 echo "[1/5] pg_dump (schema public, formato custom)"
@@ -80,7 +88,44 @@ while read -r t; do
   fi
 done < <(consulta "$ORIGEM_URL" "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")
 
+# Fase 8 (F8-02) — RLS depois da restauração.
+SQL_RLS="SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relrowsecurity"
+SQL_POL="SELECT count(*) FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'"
+SQL_FUN="SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('app_empresa_id','app_escopo_sistema','app_consumidor_id')"
+RLS_TABELAS=$(consulta "$VERIF_URL" "$SQL_RLS");   RLS_TABELAS_ORIGEM=$(consulta "$ORIGEM_URL" "$SQL_RLS")
+RLS_POLITICAS=$(consulta "$VERIF_URL" "$SQL_POL"); RLS_POLITICAS_ORIGEM=$(consulta "$ORIGEM_URL" "$SQL_POL")
+RLS_FUNCOES=$(consulta "$VERIF_URL" "$SQL_FUN")
+# Prova de isolamento: papel temporário (sem BYPASSRLS, não é dono das tabelas) lê as tabelas
+# que têm "empresaId" (com ou sem RLS ligado) com o contexto de UMA empresa. Linhas de outra empresa visíveis = falha.
+# Linhas com "empresaId" NULL são globais de propósito (ex.: TermoVersao da plataforma) e ficam fora da conta.
+RLS_VAZAMENTO=-1; RLS_SEM_CONTEXTO=-1; RLS_LINHAS_PROPRIAS=0
+EMPRESA_PROVA=$(consulta "$VERIF_URL" "SELECT \"empresaId\" FROM public.\"Usuario\" GROUP BY 1 ORDER BY count(*) DESC LIMIT 1" || true)
+if [[ -n "$EMPRESA_PROVA" ]]; then
+  psql "$VERIF_URL" -qAt -v ON_ERROR_STOP=1 >/dev/null <<SQL
+CREATE ROLE "$PAPEL_PROVA" NOLOGIN NOSUPERUSER NOBYPASSRLS;
+GRANT USAGE ON SCHEMA public TO "$PAPEL_PROVA";
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO "$PAPEL_PROVA";
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "$PAPEL_PROVA";
+SQL
+  TABELAS_EMPRESA=$(consulta "$VERIF_URL" "SELECT string_agg(format('%I', c.relname), ' ') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='empresaId' AND NOT a.attisdropped WHERE n.nspname='public' AND c.relkind='r'")
+  UNIAO_OUTRAS=""; UNIAO_PROPRIAS=""; UNIAO_TODAS=""
+  for t in $TABELAS_EMPRESA; do
+    UNIAO_OUTRAS+="${UNIAO_OUTRAS:+ + }(SELECT count(*) FROM public.$t WHERE \"empresaId\" <> '$EMPRESA_PROVA')"
+    UNIAO_PROPRIAS+="${UNIAO_PROPRIAS:+ + }(SELECT count(*) FROM public.$t WHERE \"empresaId\" = '$EMPRESA_PROVA')"
+    UNIAO_TODAS+="${UNIAO_TODAS:+ + }(SELECT count(*) FROM public.$t WHERE \"empresaId\" IS NOT NULL)"
+  done
+  como_papel() { psql "$VERIF_URL" -qAt -v ON_ERROR_STOP=1 -c "SET ROLE \"$PAPEL_PROVA\"; $1" | tail -1; }
+  RLS_VAZAMENTO=$(como_papel "SELECT set_config('app.empresa_id', '$EMPRESA_PROVA', false); SELECT $UNIAO_OUTRAS")
+  RLS_LINHAS_PROPRIAS=$(como_papel "SELECT set_config('app.empresa_id', '$EMPRESA_PROVA', false); SELECT $UNIAO_PROPRIAS")
+  RLS_SEM_CONTEXTO=$(como_papel "SELECT $UNIAO_TODAS")
+fi
+
 PROBLEMAS=()
+[[ "$RLS_TABELAS" != "$RLS_TABELAS_ORIGEM" ]] && PROBLEMAS+=("RLS ligado em $RLS_TABELAS tabelas restauradas; origem $RLS_TABELAS_ORIGEM")
+[[ "$RLS_POLITICAS" != "$RLS_POLITICAS_ORIGEM" ]] && PROBLEMAS+=("políticas RLS restauradas $RLS_POLITICAS != origem $RLS_POLITICAS_ORIGEM")
+[[ "$RLS_FUNCOES" != "3" ]] && PROBLEMAS+=("funções de contexto do RLS restauradas: $RLS_FUNCOES de 3")
+[[ -n "$EMPRESA_PROVA" && "$RLS_VAZAMENTO" != "0" ]] && PROBLEMAS+=("prova de isolamento: $RLS_VAZAMENTO linha(s) de outra empresa visíveis no restaurado")
+[[ -n "$EMPRESA_PROVA" && "$RLS_SEM_CONTEXTO" != "0" ]] && PROBLEMAS+=("prova de isolamento: $RLS_SEM_CONTEXTO linha(s) visíveis sem contexto de empresa")
 [[ "$TABELAS" != "$TABELAS_ORIGEM" ]] && PROBLEMAS+=("tabelas restauradas $TABELAS != origem $TABELAS_ORIGEM")
 [[ "$FKS_INVALIDAS" != "0" ]] && PROBLEMAS+=("$FKS_INVALIDAS FK(s) não validadas")
 [[ "$MIGRACOES" != "$MIGRACOES_ORIGEM" ]] && PROBLEMAS+=("migrações $MIGRACOES != origem $MIGRACOES_ORIGEM")
@@ -112,6 +157,9 @@ cat > "$SAIDA_DIR/$BASE.relatorio.json" <<JSON
   "migracoesAplicadas": $MIGRACOES,
   "linhasRestauradas": $LINHAS_TOTAL,
   "tabelasComContagemDivergente": $DIVERGENTES,
+  "rlsTabelas": $RLS_TABELAS,
+  "rlsPoliticas": $RLS_POLITICAS,
+  "rlsProvaIsolamento": { "feita": $([[ -n "$EMPRESA_PROVA" ]] && echo true || echo false), "linhasDeOutraEmpresaVisiveis": $RLS_VAZAMENTO, "linhasSemContexto": $RLS_SEM_CONTEXTO, "linhasDaPropriaEmpresa": $RLS_LINHAS_PROPRIAS },
   "aprovado": $APROVADO,
   "problemas": $LISTA_PROBLEMAS
 }
