@@ -1,0 +1,1 @@
+psql -q -h /tmp -p 5433 -U postgres nexus -c "delete from \"ComandaItem\" i using \"Comanda\" c, \"Empresa\" e where i.\"comandaId\"=c.id and c.\"empresaId\"=e.id and e.nome='Padaria Trigo Dourado'; delete from \"Comanda\" c using \"Empresa\" e where c.\"empresaId\"=e.id and e.nome='Padaria Trigo Dourado';" 2>&1 | tail -2

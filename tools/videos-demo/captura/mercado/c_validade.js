@@ -1,0 +1,11 @@
+const cap=require('../capkit.js');
+cap('m_validade', async k=>{ const p=k.p;
+  await k.go('/gondola'); await p.waitForTimeout(1200);
+  await k.snap('inicio');
+  const linha=p.locator('tr').filter({hasText:'Carne Moída'}).first();
+  await k.snap('linha',{hl:linha});
+  const btn=linha.getByText('Retirar').first();
+  await k.clickSnap(btn,'retirar',{wait:1800});
+  await k.snap('fim');
+  await p.screenshot({path:'/tmp/demo/mercado/val.png'});
+});

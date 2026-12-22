@@ -1,0 +1,5 @@
+import fs from 'fs';
+const API='http://localhost:3333'; const pw=fs.readFileSync('/tmp/demo-pw','utf8').trim();
+const tok=(await (await fetch(API+'/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'helena@trigodourado.exemplo.com',senha:pw})})).json()).token;
+const {filialId}=JSON.parse(fs.readFileSync('ctx.json')); const prods=JSON.parse(fs.readFileSync('prods.json'));
+for(const p of prods){ if(p.tipo==='i') continue; const q=p.tipo==='c'?300:(p.un==='KG'?30:60); const r=await fetch(API+'/estoque/movimentar',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({produtoId:p.pid,filialId,quantidade:q,tipo:'ENTRADA',motivo:'Produção do dia',origem:'MANUAL'})}); if(!r.ok) console.log(p.sku,await r.text()); }

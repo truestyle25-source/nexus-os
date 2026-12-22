@@ -1,0 +1,16 @@
+const cap=require('../capkit.js');
+cap('p_caixa', async k=>{ const p=k.p;
+  await k.go('/mesas'); await p.waitForTimeout(800);
+  await k.clickSnap(p.getByText('Aberta').first(),'mesa',{wait:1300});
+  await k.clickSnap(p.getByText('Fechar conta no caixa').first(),'fechar',{wait:3500});
+  await p.waitForLoadState('networkidle').catch(()=>{}); await p.waitForTimeout(1500);
+  await k.snap('pdv'); await p.screenshot({path:'/tmp/demo/padaria/x1.png'});
+  const busca=p.getByPlaceholder(/Buscar produto/);
+  await busca.fill(''); await k.typeSnap(busca,'0,450*PFR','bip',3,{wait:150}); await busca.press('Enter'); await p.waitForTimeout(1300); await k.snap('bip+ok',{at:busca});
+  const rec=p.getByText('Valor recebido R$').locator('xpath=following::input[1]');
+  await rec.fill(''); await k.typeSnap(rec,'50','valor',1);
+  await k.clickSnap(p.getByRole('button',{name:/Adicionar/}).first(),'adicionar',{wait:900});
+  await p.screenshot({path:'/tmp/demo/padaria/x2.png'});
+  await k.clickSnap(p.getByRole('button',{name:/Finalizar venda/}).first(),'finalizar',{wait:2500});
+  await p.waitForTimeout(1200); await k.snap('fim'); await p.screenshot({path:'/tmp/demo/padaria/x3.png'});
+});
