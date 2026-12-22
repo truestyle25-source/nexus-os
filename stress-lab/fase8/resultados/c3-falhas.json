@@ -1,0 +1,167 @@
+{
+ "quando": "2026-12-22T01:48:47.391Z",
+ "cenarios": {
+  "falhaNaTransacaoDaVenda": {
+   "respostaComFalha": 500,
+   "vendasGravadasNaFalha": 0,
+   "estoqueMexidoNaFalha": 0,
+   "chaveDepoisDaFalha": "PROCESSANDO",
+   "reenvio": 201,
+   "reenvioDeNovo": 201,
+   "mesmaVendaNosDois": true,
+   "integridadeFinal": {
+    "vendasGravadas": 1,
+    "chavesComDuasVendas": 0,
+    "vendasSemItens": 0,
+    "vendasSemReceita": 0,
+    "chaveConfirmadaSemVenda": 0,
+    "vendaSemChaveConfirmada": 0,
+    "chavesPresasProcessando": 0,
+    "estoqueDivergente": 0,
+    "exemplosEstoqueDivergente": [],
+    "estoquesNegativos": 0,
+    "ok": true
+   },
+   "ok": true
+  },
+  "conexaoPerdidaNaVenda": {
+   "tentativas": [
+    {
+     "corteMs": 1,
+     "primeiraResposta": 0,
+     "consulta": "CONFIRMADA",
+     "reenvio": 201
+    },
+    {
+     "corteMs": 5,
+     "primeiraResposta": 0,
+     "consulta": "CONFIRMADA",
+     "reenvio": 201
+    },
+    {
+     "corteMs": 15,
+     "primeiraResposta": 0,
+     "consulta": "CONFIRMADA",
+     "reenvio": 201
+    },
+    {
+     "corteMs": 40,
+     "primeiraResposta": 201,
+     "consulta": "CONFIRMADA",
+     "reenvio": 201
+    },
+    {
+     "corteMs": 80,
+     "primeiraResposta": 201,
+     "consulta": "CONFIRMADA",
+     "reenvio": 201
+    }
+   ],
+   "integridade": {
+    "vendasGravadas": 5,
+    "chavesComDuasVendas": 0,
+    "vendasSemItens": 0,
+    "vendasSemReceita": 0,
+    "chaveConfirmadaSemVenda": 0,
+    "vendaSemChaveConfirmada": 0,
+    "chavesPresasProcessando": 0,
+    "estoqueDivergente": 0,
+    "exemplosEstoqueDivergente": [],
+    "estoquesNegativos": 0,
+    "ok": true
+   },
+   "ok": true
+  },
+  "vinteEnviosSimultaneos": {
+   "status": {
+    "201": 1,
+    "409": 19
+   },
+   "vendasDistintasNasRespostas": 1,
+   "integridade": {
+    "vendasGravadas": 1,
+    "chavesComDuasVendas": 0,
+    "vendasSemItens": 0,
+    "vendasSemReceita": 0,
+    "chaveConfirmadaSemVenda": 0,
+    "vendaSemChaveConfirmada": 0,
+    "chavesPresasProcessando": 0,
+    "estoqueDivergente": 0,
+    "exemplosEstoqueDivergente": [],
+    "estoquesNegativos": 0,
+    "ok": true
+   },
+   "ok": true
+  },
+  "falhaNoFechamento": {
+   "respostaComFalha": 500,
+   "caixaDepoisDaFalha": "ABERTO",
+   "valorContadoGravadoNaFalha": null,
+   "divergenciasCriadas": 0,
+   "reenvio": 200,
+   "segundoFechamento": 422,
+   "caixaFinal": "FECHADO",
+   "ok": true
+  },
+  "servidorCaiNoFechamento": {
+   "tentativas": [
+    {
+     "matarAposMs": 0,
+     "respostaAntesDaQueda": 0,
+     "estadoAposVolta": "ABERTO",
+     "consistente": true,
+     "reenvioDoFechamento": 200,
+     "estadoFinal": "FECHADO",
+     "caixasAindaAbertos": 0
+    },
+    {
+     "matarAposMs": 2,
+     "respostaAntesDaQueda": 0,
+     "estadoAposVolta": "ABERTO",
+     "consistente": true,
+     "reenvioDoFechamento": 200,
+     "estadoFinal": "FECHADO",
+     "caixasAindaAbertos": 0
+    },
+    {
+     "matarAposMs": 5,
+     "respostaAntesDaQueda": 0,
+     "estadoAposVolta": "ABERTO",
+     "consistente": true,
+     "reenvioDoFechamento": 200,
+     "estadoFinal": "FECHADO",
+     "caixasAindaAbertos": 0
+    },
+    {
+     "matarAposMs": 10,
+     "respostaAntesDaQueda": 0,
+     "estadoAposVolta": "ABERTO",
+     "consistente": true,
+     "reenvioDoFechamento": 200,
+     "estadoFinal": "FECHADO",
+     "caixasAindaAbertos": 0
+    },
+    {
+     "matarAposMs": 25,
+     "respostaAntesDaQueda": 200,
+     "estadoAposVolta": "FECHADO",
+     "consistente": true,
+     "reenvioDoFechamento": 422,
+     "estadoFinal": "FECHADO",
+     "caixasAindaAbertos": 0
+    }
+   ],
+   "ok": true
+  },
+  "dezFechamentosSimultaneos": {
+   "status": {
+    "200": 1,
+    "422": 9
+   },
+   "caixa": "FECHADO",
+   "divergencias": 0,
+   "ok": true
+  }
+ },
+ "ok": true
+}

@@ -1,0 +1,59 @@
+{
+ "cenario": "Queda do PostgreSQL no meio das vendas",
+ "quando": "2026-12-22T01:43:57.483Z",
+ "caixas": 17,
+ "caiuEm": 5119,
+ "voltouEm": 15243,
+ "prontoAposMs": 65,
+ "primeiraVendaOkAposVoltaMs": 190,
+ "vendasTentadas": 1929,
+ "porFase": {
+  "antes": {
+   "total": 466,
+   "status": {
+    "201": 466
+   },
+   "msMax": 399
+  },
+  "fora": {
+   "total": 172,
+   "status": {
+    "201": 2,
+    "500": 170
+   },
+   "msMax": 322
+  },
+  "depois": {
+   "total": 1291,
+   "status": {
+    "201": 1291
+   },
+   "msMax": 559
+  },
+  "reenvio": {
+   "total": 410,
+   "status": {
+    "201": 158,
+    "409": 252
+   },
+   "msMax": 64
+  }
+ },
+ "reenvioFinal": {
+  "201": 158
+ },
+ "aindaPendentes": 12,
+ "integridade": {
+  "vendasGravadas": 1917,
+  "chavesComDuasVendas": 0,
+  "vendasSemItens": 0,
+  "vendasSemReceita": 0,
+  "chaveConfirmadaSemVenda": 0,
+  "vendaSemChaveConfirmada": 0,
+  "chavesPresasProcessando": 12,
+  "estoqueDivergente": 0,
+  "exemplosEstoqueDivergente": [],
+  "estoquesNegativos": 0,
+  "ok": true
+ }
+}

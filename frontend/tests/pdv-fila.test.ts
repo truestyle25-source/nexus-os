@@ -104,3 +104,32 @@ test('SyncQueue: contador reflete transições apenas do operador solicitado', a
     assert.equal((await contarPorStatus(operadorB)).PENDENTE, 1);
   } finally { await banco.delete(); setDb(null); }
 });
+
+// Fase 8 (F8-01): queda do servidor ou do banco por mais de ~30 s não pode deixar a venda presa
+// em DIVERGENCIA para sempre (antes: 5 falhas passageiras = divergência, sem novo envio nem tela
+// para resolver). Falha passageira continua na fila com a MESMA chave; só recusa definitiva diverge.
+test('SyncQueue: falha passageira nunca vira divergência; recusa definitiva vira', async () => {
+  const banco = await novoBanco('transitoria');
+  try {
+    const op = await enfileirar({ ...operadorA, id: 'op-queda', tipo: 'VENDA', payload: {}, idempotencyKey: 'venda-chave-queda' });
+    const chaves: string[] = [];
+    let respostas = 0;
+    const enviar = async (operacao: { idempotencyKey: string }) => {
+      chaves.push(operacao.idempotencyKey);
+      respostas++;
+      return respostas <= 8 ? { ok: false as const, erro: 'HTTP 500: banco fora do ar' } : { ok: true as const, vendaIdRemota: 'venda-depois-da-queda' };
+    };
+    for (let i = 0; i < 8; i++) {
+      await processarFila(enviar, operadorA);
+      assert.equal((await db().operacoes.get(op.id))?.status, 'ERRO', `tentativa ${i + 1} continua na fila`);
+      await db().operacoes.update(op.id, { atualizadoEm: Date.now() - 61_000 });
+    }
+    await processarFila(enviar, operadorA);
+    assert.equal((await db().operacoes.get(op.id))?.status, 'CONFIRMADO');
+    assert.ok(chaves.every((c) => c === 'venda-chave-queda'), 'sempre a mesma chave');
+
+    const recusada = await enfileirar({ ...operadorA, id: 'op-recusada', tipo: 'VENDA', payload: {}, idempotencyKey: 'venda-chave-recusada' });
+    await processarFila(async () => ({ ok: false as const, erro: 'HTTP 422: estoque insuficiente', definitivo: true }), operadorA);
+    assert.equal((await db().operacoes.get(recusada.id))?.status, 'DIVERGENCIA');
+  } finally { await banco.delete(); setDb(null); }
+});

@@ -15,6 +15,8 @@ export interface ResultadoProcessamento {
   status: StatusSync;
   resposta?: unknown;
   erro?: string;
+  /** Falha passageira que já se repetiu muitas vezes (a venda continua na fila). */
+  persistente?: boolean;
 }
 
 export type EnviarOperacao = (op: OperacaoPendente) => Promise<
@@ -170,11 +172,19 @@ async function reivindicar(id: string, contexto: ContextoLocal): Promise<Operaca
   });
 }
 
+/**
+ * Fase 8 (F8-01): falha passageira (rede, 5xx, chave ainda em processamento) fica em ERRO e é
+ * reenviada com a MESMA chave, com espera crescente até 1 min, quantas vezes for preciso. Antes,
+ * depois de `maxTentativas` (≈30 s de queda) a venda virava DIVERGENCIA e nunca mais era enviada:
+ * estoque e financeiro do servidor ficavam sem ela. Só recusa definitiva (4xx) vira DIVERGENCIA.
+ * `maxTentativas` passou a ser só o número de envios a partir do qual o erro é mostrado como
+ * persistente (`persistente` no resultado), sem desistir da venda.
+ */
 export async function processarFila(enviar: EnviarOperacao, contexto: ContextoLocal, maxTentativas = 5): Promise<ResultadoProcessamento[]> {
   if (!Number.isInteger(maxTentativas) || maxTentativas < 1) throw new Error('maxTentativas precisa ser um inteiro positivo.');
   const agora = Date.now();
   const snapshot = (await databasePendentes(contexto)).filter((operacao) =>
-    operacao.status === 'PENDENTE' || (operacao.tentativas < maxTentativas && agora - operacao.atualizadoEm >= atrasoRetryMs(operacao.tentativas)),
+    operacao.status === 'PENDENTE' || (operacao.status === 'ERRO' && agora - operacao.atualizadoEm >= atrasoRetryMs(operacao.tentativas)),
   );
   const resultados: ResultadoProcessamento[] = [];
 
@@ -209,9 +219,9 @@ async function tratarFalha(
   maxTentativas: number,
   resultados: ResultadoProcessamento[],
 ): Promise<void> {
-  const estado = definitivo || operacao.tentativas >= maxTentativas ? 'DIVERGENCIA' : 'ERRO';
+  const estado = definitivo ? 'DIVERGENCIA' : 'ERRO';
   await marcar(operacao.id, estado, { ultimoErro: erro });
-  resultados.push({ id: operacao.id, ok: false, status: estado, erro });
+  resultados.push({ id: operacao.id, ok: false, status: estado, erro, ...(!definitivo && operacao.tentativas >= maxTentativas ? { persistente: true } : {}) });
 }
 
 /** Housekeeping explícito: mantém confirmado localmente por sete dias. */
