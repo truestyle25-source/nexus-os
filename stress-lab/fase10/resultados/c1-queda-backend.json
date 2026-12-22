@@ -1,0 +1,66 @@
+{
+ "cenario": "Backend morto (SIGKILL) no meio das vendas",
+ "quando": "2026-12-22T03:42:10.222Z",
+ "caixas": 17,
+ "caiuEm": 5010,
+ "voltouEm": 15020,
+ "prontoAposMs": 828,
+ "primeiraVendaOkAposVoltaMs": 1316,
+ "vendasTentadas": 2386,
+ "porFase": {
+  "antes": {
+   "total": 571,
+   "status": {
+    "201": 571
+   },
+   "msMax": 330
+  },
+  "fora": {
+   "total": 172,
+   "status": {
+    "0": 170,
+    "201": 2
+   },
+   "msMax": 190
+  },
+  "voltando": {
+   "total": 17,
+   "status": {
+    "0": 17
+   },
+   "msMax": 5
+  },
+  "depois": {
+   "total": 1626,
+   "status": {
+    "201": 1626
+   },
+   "msMax": 400
+  },
+  "reenvio": {
+   "total": 417,
+   "status": {
+    "201": 177,
+    "409": 240
+   },
+   "msMax": 43
+  }
+ },
+ "reenvioFinal": {
+  "201": 177
+ },
+ "aindaPendentes": 10,
+ "integridade": {
+  "vendasGravadas": 2376,
+  "chavesComDuasVendas": 0,
+  "vendasSemItens": 0,
+  "vendasSemReceita": 0,
+  "chaveConfirmadaSemVenda": 0,
+  "vendaSemChaveConfirmada": 0,
+  "chavesPresasProcessando": 10,
+  "estoqueDivergente": 0,
+  "exemplosEstoqueDivergente": [],
+  "estoquesNegativos": 0,
+  "ok": true
+ }
+}

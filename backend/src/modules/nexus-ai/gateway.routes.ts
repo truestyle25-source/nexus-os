@@ -12,6 +12,7 @@ import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { createRateLimiter } from '../../middlewares/rateLimiter.js';
 import { temPermissao } from '../../lib/permissoes.js';
+import { filialDoUsuario, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
 import { carregarCatalogo } from './catalogo.js';
 import { todosAgentes } from './agentes/registro.js';
 import { agenteParaVoz } from './roteamento-voz.js';
@@ -25,6 +26,12 @@ import { TIPOS_MEMORIA, adicionarDocumento, excluirDocumento, excluirMemoria, in
 
 const porEmpresa = (req: any) => (req.user?.empresaId ? `e:${req.user.empresaId}` : null);
 const limitePerguntas = createRateLimiter(30, 60_000, { nome: 'nexus-ai-perguntas', chaveExtra: porEmpresa });
+
+/**
+ * Filial a que o usuário está preso na IA: a mesma regra dos relatórios (gerente de filial, ou usuário
+ * com filial e sem `administrar` em relatórios/vendas/PDV). null = vê todas as filiais.
+ */
+const filialLimiteDaIA = (req: any) => filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_RELATORIOS);
 
 export async function nexusAiRoutes(app: FastifyInstance): Promise<void> {
   carregarCatalogo();
@@ -40,7 +47,8 @@ export async function nexusAiRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(`${B}/perguntar`, { preHandler: [auth, usar, limitePerguntas] }, async (req: any) => {
     const d = z.object({ pergunta: z.string().min(1).max(2000), agente: z.string().max(40).default('geral'), conversaId: z.string().max(40).optional(), idempotencyKey: z.string().min(8).max(100).optional(), modo: z.enum(['texto', 'voz']).default('texto') }).parse(req.body ?? {});
-    const ctx = contexto(req.user.empresaId, req.user.id, { filialId: req.user.filialId ?? null });
+    const filialLimite = await filialLimiteDaIA(req);
+    const ctx = contexto(req.user.empresaId, req.user.id, { filialId: filialLimite ?? req.user.filialId ?? null, filialLimite });
     // Modo voz: resposta curta para ser falada e, se a pergunta for de uma área só, direto ao especialista.
     if (d.modo === 'voz') ctx.voz = true;
     const agenteId = d.modo === 'voz' && d.agente === 'nexus' ? await agenteParaVoz(d.pergunta, req.user.id) : d.agente;
@@ -48,11 +56,13 @@ export async function nexusAiRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post(`${B}/execucoes/:id/retomar`, { preHandler: [auth, usar, limitePerguntas] }, async (req: any) =>
-    retomarInvestigacao(contexto(req.user.empresaId, req.user.id), z.object({ id: z.string().max(40) }).parse(req.params).id));
+    retomarInvestigacao(contexto(req.user.empresaId, req.user.id, { filialLimite: await filialLimiteDaIA(req) }), z.object({ id: z.string().max(40) }).parse(req.params).id));
 
   app.get(`${B}/execucoes/:id`, { preHandler: [auth, usar] }, async (req: any) => {
     const { id } = z.object({ id: z.string().max(40) }).parse(req.params);
-    const ex = await prisma.aIExecucao.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { id: true } });
+    // Quem vê só uma filial abre só as próprias investigações (as dos outros podem ter dados de outras lojas).
+    const limite = await filialLimiteDaIA(req);
+    const ex = await prisma.aIExecucao.findFirst({ where: { id, empresaId: req.user.empresaId, ...(limite ? { usuarioId: req.user.id } : {}) }, select: { id: true } });
     if (!ex) throw NaoEncontrado('Investigação não encontrada.');
     return montarResultado(ex.id);
   });
@@ -107,6 +117,8 @@ export async function nexusAiRoutes(app: FastifyInstance): Promise<void> {
   };
   app.get(`${B}/insights`, { preHandler: [auth, usar] }, async (req: any) => {
     const { status } = z.object({ status: z.enum(['ABERTO', 'LIDO', 'DESCARTADO']).optional() }).parse(req.query ?? {});
+    // Os alertas da IA são calculados sobre a empresa inteira (sem filial): não aparecem para quem vê só uma filial.
+    if (await filialLimiteDaIA(req)) return { insights: [], escopo: 'Os alertas da IA usam dados da empresa inteira e não aparecem para quem vê só uma filial.' };
     const itens = await prisma.aIInsight.findMany({ where: { empresaId: req.user.empresaId, ...(status ? { status } : { status: { not: 'DESCARTADO' } }) }, orderBy: { createdAt: 'desc' }, take: 200 });
     const ok = await modulosVisiveis(req.user.id, itens.map((i) => i.modulo));
     return { insights: itens.filter((i) => ok.has(i.modulo)) };
@@ -115,13 +127,13 @@ export async function nexusAiRoutes(app: FastifyInstance): Promise<void> {
     const { id } = z.object({ id: z.string().max(40) }).parse(req.params);
     const { status } = z.object({ status: z.enum(['ABERTO', 'LIDO', 'DESCARTADO']) }).parse(req.body ?? {});
     const i = await prisma.aIInsight.findFirst({ where: { id, empresaId: req.user.empresaId } });
-    if (!i || !(await temPermissao(req.user.id, i.modulo as any, 'visualizar'))) throw NaoEncontrado('Insight não encontrado.');
+    if (!i || (await filialLimiteDaIA(req)) || !(await temPermissao(req.user.id, i.modulo as any, 'visualizar'))) throw NaoEncontrado('Insight não encontrado.');
     return prisma.aIInsight.update({ where: { id }, data: { status } });
   });
   app.post(`${B}/insights/:id/propor-bloqueio`, { preHandler: [auth, usar] }, async (req: any) => {
     const { id } = z.object({ id: z.string().max(40) }).parse(req.params);
     const i = await prisma.aIInsight.findFirst({ where: { id, empresaId: req.user.empresaId } });
-    if (!i || !(await temPermissao(req.user.id, i.modulo as any, 'visualizar'))) throw NaoEncontrado('Insight não encontrado.');
+    if (!i || (await filialLimiteDaIA(req)) || !(await temPermissao(req.user.id, i.modulo as any, 'visualizar'))) throw NaoEncontrado('Insight não encontrado.');
     const alvo = usuarioAlvoDoInsight(i.tipo, i.evidencias);
     if (!alvo) throw new ErroDeNegocio('Este alerta não aponta um usuário para bloquear.', 422);
     if (alvo === req.user.id) throw new ErroDeNegocio('Este alerta é sobre a sua própria conta: você não pode bloqueá-la. Troque a senha ou peça a outro administrador.', 422);
@@ -129,7 +141,9 @@ export async function nexusAiRoutes(app: FastifyInstance): Promise<void> {
   });
   app.get(`${B}/aprovacoes`, { preHandler: [auth, usar] }, async (req: any) => {
     const { status } = z.object({ status: z.enum(['PENDENTE', 'EXECUTADA', 'REJEITADA', 'FALHOU', 'EXPIRADA']).optional() }).parse(req.query ?? {});
-    const itens = await listarAprovacoes(req.user.empresaId, status);
+    // Quem vê só uma filial vê só as propostas que ele mesmo pediu (as outras podem ser de outras lojas).
+    const limite = await filialLimiteDaIA(req);
+    const itens = (await listarAprovacoes(req.user.empresaId, status)).filter((a) => !limite || a.solicitadoPor === req.user.id);
     const ok = await modulosVisiveis(req.user.id, itens.map((a) => acaoAprovavel(a.acao)?.permissao.modulo ?? 'ia'));
     const podeDecidir = new Map<string, boolean>();
     for (const a of acoesAprovaveis()) podeDecidir.set(a.id, await temPermissao(req.user.id, a.permissao.modulo, a.permissao.acao));
@@ -138,6 +152,10 @@ export async function nexusAiRoutes(app: FastifyInstance): Promise<void> {
   app.post(`${B}/aprovacoes/:id/:decisao`, { preHandler: [auth, usar] }, async (req: any) => {
     const p = z.object({ id: z.string().max(40), decisao: z.enum(['aprovar', 'rejeitar']) }).parse(req.params);
     const { motivo } = z.object({ motivo: z.string().max(300).optional() }).parse(req.body ?? {});
+    if (await filialLimiteDaIA(req)) {
+      const ap = await prisma.aIAprovacao.findFirst({ where: { id: p.id, empresaId: req.user.empresaId }, select: { solicitadoPor: true } });
+      if (!ap || ap.solicitadoPor !== req.user.id) throw NaoEncontrado('Proposta não encontrada.');
+    }
     return decidir(req.user.empresaId, req.user.id, p.id, p.decisao, motivo);
   });
   // Qualidade das respostas (30 dias). As perguntas avaliadas como incorretas só aparecem para quem administra a IA.

@@ -38,15 +38,18 @@ export interface ResultadoInvestigacao {
 
 const MENSAGEM_NAO_VERIFICADA = 'Não consegui confirmar com segurança os números desta análise nos dados do sistema, então não vou apresentá-los. Tente reformular a pergunta ou restringir o período.';
 
-export function contexto(empresaId: string, usuarioId: string | null, opcoes: { filialId?: string | null; sistema?: boolean } = {}): ContextoIA {
-  return { empresaId, usuarioId, filialId: opcoes.filialId ?? null, permissoes: new Map(), sistema: opcoes.sistema };
+export function contexto(empresaId: string, usuarioId: string | null, opcoes: { filialId?: string | null; filialLimite?: string | null; sistema?: boolean } = {}): ContextoIA {
+  return { empresaId, usuarioId, filialId: opcoes.filialId ?? null, filialLimite: opcoes.filialLimite ?? null, permissoes: new Map(), sistema: opcoes.sistema };
 }
+
+/** Usuário preso a uma filial: as ferramentas já filtram; o texto deixa isso claro para o modelo. */
+const REGRA_FILIAL = 'ESCOPO: este usuário só pode ver a filial dele. Todas as ferramentas já devolvem só os dados dessa filial; não fale de outras filiais nem da empresa inteira. Se uma ferramenta for recusada por escopo, diga que esse dado é da empresa inteira e não está disponível para ele.';
 
 /** Instrução extra quando a resposta será FALADA pelo NEXUS (modo voz). */
 const REGRA_VOZ = 'MODO VOZ: esta resposta será falada em voz alta. Responda em no máximo 3 frases curtas, começando pela conclusão, com só os números principais. Sem listas, títulos, tabelas ou ids. Se houver limitação, diga em uma frase curta no fim.';
 
 function papelCompleto(a: Agente, ctx?: ContextoIA) {
-  return `${REGRAS_GERAIS}${ctx?.voz ? `\n${REGRA_VOZ}` : ''}\n\nSua especialidade: ${a.nome}.\n${a.papel}\nData de hoje: ${new Date().toISOString().slice(0, 10)}.`;
+  return `${REGRAS_GERAIS}${ctx?.voz ? `\n${REGRA_VOZ}` : ''}${ctx?.filialLimite ? `\n${REGRA_FILIAL}` : ''}\n\nSua especialidade: ${a.nome}.\n${a.papel}\nData de hoje: ${new Date().toISOString().slice(0, 10)}.`;
 }
 
 async function historicoDaConversa(empresaId: string, conversaId: string | null): Promise<MensagemIA[]> {

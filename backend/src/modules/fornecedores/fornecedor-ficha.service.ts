@@ -19,6 +19,18 @@ import { zDataOuInstante } from '../../lib/data-calendario.js';
 type Tx = Prisma.TransactionClient;
 
 export const STATUS_FICHA = ['Ativo', 'Inativo', 'Bloqueado', 'Crítico'] as const;
+
+/**
+ * Fornecedor dentro de uma compra (listas e detalhe de Compras): identificação, contato e
+ * condições de compra. Sem dados bancários, fiscais nem observações internas: quem só tem
+ * permissão de compras não precisa deles (a ficha do fornecedor exige fornecedores.administrar).
+ */
+export const FORNECEDOR_NA_COMPRA = {
+  id: true, codigo: true, nome: true, nomeFantasia: true, cnpj: true, tipoPessoa: true, status: true,
+  contato: true, telefone: true, whatsapp: true, email: true, emailPedidos: true,
+  cidade: true, uf: true, condicaoPagamento: true, prazoEntregaDias: true, pedidoMinimo: true,
+  modalidadeFrete: true, transportadora: true,
+} as const;
 /** Status que podem receber pedido de compra. Bloqueado e Inativo não recebem. */
 export const STATUS_QUE_RECEBEM_PEDIDO = ['Ativo', 'Crítico'];
 

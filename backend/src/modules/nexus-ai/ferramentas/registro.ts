@@ -33,11 +33,33 @@ export async function podeUsar(ctx: ContextoIA, f: Ferramenta): Promise<boolean>
   return ctx.permissoes.get(chave)!;
 }
 
+/**
+ * Usuário preso a uma filial: a ferramenta lê só a filial dele. Pedir outra filial é recusado, e a
+ * ferramenta que só sabe responder pela empresa inteira também (padrão seguro: sem escopo declarado,
+ * recusa).
+ */
+export function aplicarEscopoDeFilial(ctx: ContextoIA, f: Ferramenta, args: unknown): unknown {
+  const limite = ctx.filialLimite;
+  if (!limite) return args;
+  if (f.escopoFilial === 'neutro') return args;
+  if (f.escopoFilial !== 'filial') {
+    throw new FerramentaNegada(`"${f.nome}" só responde com dados da empresa inteira, e você só pode consultar a sua filial.`);
+  }
+  const a = { ...((args && typeof args === 'object' ? args : {}) as Record<string, unknown>) };
+  if (typeof a.filialId === 'string' && a.filialId && a.filialId !== limite) {
+    throw new FerramentaNegada('Você só pode consultar a sua filial.');
+  }
+  a.filialId = limite;
+  return a;
+}
+
 export async function executarFerramenta(ctx: ContextoIA, nome: string, permitidas: string[], argsBrutos: unknown) {
   const f = FERRAMENTAS.get(nome);
   if (!f || !permitidas.includes(nome)) throw new FerramentaNegada(`Ferramenta "${nome}" não disponível para este agente.`);
   if (!(await podeUsar(ctx, f))) throw new FerramentaNegada(`Sem permissão (${f.permissao.modulo}.${f.permissao.acao}) para "${nome}".`);
-  const args = f.validar.parse(argsBrutos ?? {});
+  // Escopo de filial antes da validação: a recusa vale para qualquer argumento, e o filialId forçado
+  // passa pela mesma validação do resto.
+  const args = f.validar.parse(aplicarEscopoDeFilial(ctx, f, argsBrutos ?? {}));
   const bruto = await f.executar(ctx, args);
   const { valor, achados } = neutralizarDados(bruto);
   return { args, resultado: valor, injecoes: achados };

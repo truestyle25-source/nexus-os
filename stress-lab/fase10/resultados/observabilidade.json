@@ -1,0 +1,169 @@
+{
+ "verificacoes": [
+  {
+   "nome": "backend subiu",
+   "ok": true
+  },
+  {
+   "nome": "venda gravada",
+   "ok": true,
+   "detalhe": 201
+  },
+  {
+   "nome": "linha da venda tem rota/módulo/empresa/operador/status/duração/id",
+   "ok": true,
+   "detalhe": {
+    "modulo": "vendas",
+    "status": 201,
+    "duracaoMs": 95,
+    "temEmpresa": true,
+    "temUsuario": true
+   }
+  },
+  {
+   "nome": "venda: só 1 linha por requisição (sem incoming/completed)",
+   "ok": true
+  },
+  {
+   "nome": "relato da fila aceito (204) e sem login recusado (401) e formato errado (400)",
+   "ok": true,
+   "detalhe": [
+    204,
+    204,
+    401,
+    400
+   ]
+  },
+  {
+   "nome": "relato de chave que o servidor gravou diz CONFIRMADA e venda gravada",
+   "ok": true,
+   "detalhe": {
+    "chave": "CONFIRMADA",
+    "gravada": true
+   }
+  },
+  {
+   "nome": "relato de chave que nunca chegou diz NAO_RECEBIDA",
+   "ok": true,
+   "detalhe": {
+    "chave": "NAO_RECEBIDA"
+   }
+  },
+  {
+   "nome": "relato da fila tem empresa e operador",
+   "ok": true
+  },
+  {
+   "nome": "monitoramento: outro usuário 403, dono 200",
+   "ok": true,
+   "detalhe": [
+    403,
+    200
+   ]
+  },
+  {
+   "nome": "monitoramento mostra tempos por rota (POST /vendas) e banco",
+   "ok": true,
+   "detalhe": {
+    "total": 7,
+    "erros5xx": 0,
+    "erros4xx": 3,
+    "mediaMs": 21,
+    "p50Ms": 25,
+    "p95Ms": 100,
+    "p99Ms": 100,
+    "maxMs": 95
+   }
+  },
+  {
+   "nome": "monitoramento sem e-mail, nome de empresa ou token",
+   "ok": true
+  },
+  {
+   "nome": "com o banco fora as requisições falham (5xx)",
+   "ok": true,
+   "detalhe": [
+    500,
+    500,
+    500,
+    500,
+    500,
+    500,
+    500,
+    500,
+    500,
+    500,
+    500,
+    500
+   ]
+  },
+  {
+   "nome": "falha de leitura: dependência banco, gravação não se aplica, seguro repetir",
+   "ok": true,
+   "detalhe": {
+    "rota": "/pdv/caixa/atual",
+    "modulo": "pdv",
+    "dependencia": "banco",
+    "codigo": "P1017",
+    "persistida": "nao-se-aplica",
+    "seguroRepetir": "sim"
+   }
+  },
+  {
+   "nome": "falha da venda: dependência banco, não gravou, seguro repetir (chave de idempotência)",
+   "ok": true,
+   "detalhe": {
+    "rota": "/vendas",
+    "dependencia": "banco",
+    "codigo": "P1001",
+    "persistida": "nao",
+    "seguroRepetir": "sim"
+   }
+  },
+  {
+   "nome": "resposta 500 traz a referência = reqId do log",
+   "ok": true
+  },
+  {
+   "nome": "backend volta sozinho",
+   "ok": true
+  },
+  {
+   "nome": "resumo periódico no log com banco e tempos",
+   "ok": true,
+   "detalhe": {
+    "banco": {
+     "ok": true,
+     "latenciaMs": 4,
+     "conexoes": 1
+    },
+    "geral": {
+     "total": 21,
+     "erros5xx": 12,
+     "erros4xx": 3,
+     "mediaMs": 9,
+     "p50Ms": 25,
+     "p95Ms": 25,
+     "p99Ms": 100,
+     "maxMs": 95
+    }
+   }
+  },
+  {
+   "nome": "alerta de limiar \"taxa-5xx\" disparado",
+   "ok": true,
+   "detalhe": [
+    "12 de 21 requisições falharam no servidor (5xx) em 5 minutos."
+   ]
+  },
+  {
+   "nome": "log sem token, senha ou e-mail",
+   "ok": true,
+   "detalhe": {
+    "bytes": 24504
+   }
+  }
+ ],
+ "duracaoS": 20,
+ "aprovado": true
+}

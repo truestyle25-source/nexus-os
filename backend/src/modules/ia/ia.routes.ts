@@ -4,6 +4,7 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { createRateLimiter } from '../../middlewares/rateLimiter.js';
 import { consultarIA } from './ia.service.js';
+import { filialDoUsuario, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
 import { executarRegrasCadastradas, notificarDestinatarios, validarCorpoDeRegra } from './automacoes.service.js';
 
 export async function iaRoutes(app: FastifyInstance): Promise<void> {
@@ -32,6 +33,8 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
       isAdminSeed || perms.some((p: any) => p.modulo === modulo && p.acao === acao);
 
     let contextoDados = '';
+    // Gerente de filial (ou usuário preso a uma filial): os números do contexto são só da filial dele.
+    const limite = await filialDoUsuario(usuarioId, empresaId, GESTAO_RELATORIOS);
     try {
       if (pode('produtos', 'visualizar')) {
         const criticos = await prisma.produto.count({
@@ -40,6 +43,7 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
             estoques: {
               some: {
                 quantidade: { lte: 5 },
+                ...(limite ? { filialId: limite } : {}),
               },
             },
           },
@@ -50,7 +54,7 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
         const hoje = new Date();
         hoje.setHours(0, 0, 0, 0);
         const vendasHoje = await prisma.venda.count({
-          where: { empresaId, createdAt: { gte: hoje } },
+          where: { empresaId, createdAt: { gte: hoje }, ...(limite ? { filialId: limite } : {}) },
         });
         contextoDados += `\n- VENDAS HOJE: ${vendasHoje}`;
       }
@@ -116,6 +120,9 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate, await permissaoMiddleware('ia', 'visualizar')] },
     async (req: FastifyRequest) => {
       const empresaId = (req as any).user.empresaId;
+      // Gerente de filial (ou usuário preso a uma filial): vendas, estoque e metas só da filial dele;
+      // financeiro é da empresa inteira e fica de fora.
+      const limite = await filialDoUsuario((req as any).user.id, empresaId, GESTAO_RELATORIOS);
       const hoje = new Date();
       hoje.setHours(0, 0, 0, 0);
       const amanha = new Date(hoje);
@@ -125,21 +132,21 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
 
       const [vendasHoje, vendasOntem, estoques, financeiroHoje, metasBaixas] = await Promise.all([
         prisma.venda.findMany({
-          where: { empresaId, createdAt: { gte: hoje, lt: amanha }, status: 'FINALIZADA' },
+          where: { empresaId, createdAt: { gte: hoje, lt: amanha }, status: 'FINALIZADA', ...(limite ? { filialId: limite } : {}) },
           include: { itens: { select: { produtoId: true, quantidade: true } } },
         }),
         prisma.venda.findMany({
-          where: { empresaId, createdAt: { gte: ontem, lt: hoje }, status: 'FINALIZADA' },
+          where: { empresaId, createdAt: { gte: ontem, lt: hoje }, status: 'FINALIZADA', ...(limite ? { filialId: limite } : {}) },
         }),
         prisma.estoque.findMany({
-          where: { empresaId },
-          include: { produto: true, filial: true },
+          where: { empresaId, ...(limite ? { filialId: limite } : {}) },
+          include: { produto: { select: { nome: true, estoqueMinimo: true, estoqueMaximo: true } }, filial: { select: { nome: true } } },
         }),
-        prisma.financeiro.findMany({
+        limite ? Promise.resolve([]) : prisma.financeiro.findMany({
           where: { empresaId, createdAt: { gte: hoje, lt: amanha } },
         }),
         prisma.meta.findMany({
-          where: { empresaId, percentual: { lt: 70 } },
+          where: { empresaId, percentual: { lt: 70 }, ...(limite ? { filialId: limite } : {}) },
         }),
       ]);
 
@@ -612,7 +619,7 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
           status: { in: ['SOLICITADA', 'PEDIDO'] },
           createdAt: { lt: cincoDiasAtras },
         },
-        include: { fornecedor: true, filial: true },
+        include: { fornecedor: { select: { nome: true } }, filial: { select: { nome: true } } },
       });
 
       const alertasCriados: any[] = [];

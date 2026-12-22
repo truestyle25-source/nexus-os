@@ -13,6 +13,12 @@ export interface ContextoIA {
   empresaId: string;
   usuarioId: string | null; // null = execução de sistema (evento), sem usuário
   filialId?: string | null;
+  /**
+   * Filial a que o usuário está preso (gerente de filial, ou usuário com filial e sem `administrar`
+   * em relatórios/vendas/PDV). Com ela, toda ferramenta só lê dados dessa filial; as que só sabem
+   * responder pela empresa inteira são recusadas. null = vê todas as filiais.
+   */
+  filialLimite?: string | null;
   /** Cache de permissões da execução (evita consultar o banco a cada ferramenta). */
   permissoes: Map<string, boolean>;
   /** Permissões efetivas para execuções de sistema (eventos): só o que o agente declara. */
@@ -40,6 +46,13 @@ export interface Ferramenta<Args = any, Res = any> {
   parametros: EsquemaParametros;
   validar: z.ZodType<Args>;
   permissao: { modulo: Modulo; acao: Acao };
+  /**
+   * Como a ferramenta trata um usuário preso a uma filial (ContextoIA.filialLimite):
+   *  - 'filial': filtra pela filial do usuário (o filialId pedido é trocado pelo dele; outra filial = recusa);
+   *  - 'neutro': não lê dados de filial (cadastro, memória, documentos);
+   *  - sem valor = 'empresa': só responde pela empresa inteira, então é recusada para esse usuário.
+   */
+  escopoFilial?: 'filial' | 'neutro';
   /** Ferramentas com efeito NUNCA executam direto: viram proposta de aprovação (Fase 06). */
   efeito?: false;
   executar(ctx: ContextoIA, args: Args): Promise<Res>;

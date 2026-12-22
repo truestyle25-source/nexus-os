@@ -1,0 +1,72 @@
+[
+ {
+  "usuarios": 10,
+  "requisicoes": 12611,
+  "porSegundo": 420,
+  "p50": 22,
+  "p95": 40,
+  "p99": 48,
+  "status": {
+   "200": 12611
+  },
+  "falhasRede": 0,
+  "erros5xx": 0,
+  "picoConexoesBanco": 21
+ },
+ {
+  "usuarios": 25,
+  "requisicoes": 14339,
+  "porSegundo": 478,
+  "p50": 51,
+  "p95": 78,
+  "p99": 90,
+  "status": {
+   "200": 14339
+  },
+  "falhasRede": 0,
+  "erros5xx": 0,
+  "picoConexoesBanco": 22
+ },
+ {
+  "usuarios": 50,
+  "requisicoes": 13785,
+  "porSegundo": 460,
+  "p50": 108,
+  "p95": 170,
+  "p99": 190,
+  "status": {
+   "200": 13785
+  },
+  "falhasRede": 0,
+  "erros5xx": 0,
+  "picoConexoesBanco": 21
+ },
+ {
+  "usuarios": 100,
+  "requisicoes": 14337,
+  "porSegundo": 478,
+  "p50": 217,
+  "p95": 330,
+  "p99": 358,
+  "status": {
+   "200": 14337
+  },
+  "falhasRede": 0,
+  "erros5xx": 0,
+  "picoConexoesBanco": 22
+ },
+ {
+  "usuarios": 250,
+  "requisicoes": 14724,
+  "porSegundo": 491,
+  "p50": 551,
+  "p95": 789,
+  "p99": 860,
+  "status": {
+   "200": 14724
+  },
+  "falhasRede": 0,
+  "erros5xx": 0,
+  "picoConexoesBanco": 22
+ }
+]

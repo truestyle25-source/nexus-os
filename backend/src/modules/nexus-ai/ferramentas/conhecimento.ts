@@ -16,6 +16,7 @@ export const consultarMemoria: Ferramenta<{ termo?: string }> = {
   parametros: { type: 'object', properties: { termo: { type: 'string', description: 'Filtro opcional (ex.: "margem", "estoque").' } } },
   validar: z.object({ termo: z.string().trim().max(100).optional() }),
   permissao: { modulo: 'ia', acao: 'visualizar' },
+  escopoFilial: 'neutro',
   async executar(ctx, { termo }) {
     const itens = await listarMemoria(ctx.empresaId, termo || undefined);
     return { itens: itens.map((i) => ({ tipo: i.tipo, titulo: i.titulo, conteudo: i.conteudo, atualizadoEm: i.updatedAt.toISOString().slice(0, 10) })), total: itens.length };
@@ -28,6 +29,7 @@ export const buscarDocumentos: Ferramenta<{ consulta: string }> = {
   parametros: { type: 'object', properties: { consulta: { type: 'string', description: 'Palavras-chave do assunto procurado.' } }, required: ['consulta'] },
   validar: z.object({ consulta: z.string().trim().min(2).max(200) }),
   permissao: { modulo: 'ia', acao: 'visualizar' },
+  escopoFilial: 'neutro',
   async executar(ctx, { consulta }) {
     const trechos = await buscarTrechos(ctx.empresaId, ctx.usuarioId, consulta, 5);
     return { trechos, total: trechos.length, ...(trechos.length ? {} : { observacao: 'Nenhum documento encontrado sobre o assunto.' }) };
@@ -48,10 +50,11 @@ export const investigacoesAnteriores: Ferramenta<{ termo?: string; limite: numbe
   parametros: { type: 'object', properties: { termo: { type: 'string', description: 'Filtro opcional na pergunta.' }, limite: { type: 'integer', description: '1 a 10. Padrão 5.' } } },
   validar: z.object({ termo: z.string().trim().max(100).optional(), limite: z.coerce.number().int().min(1).max(10).default(5) }),
   permissao: { modulo: 'ia', acao: 'visualizar' },
+  escopoFilial: 'neutro',
   async executar(ctx, { termo, limite }) {
     const agentes = await agentesPermitidos(ctx);
     const lista = await prisma.aIExecucao.findMany({
-      where: { empresaId: ctx.empresaId, status: 'CONCLUIDA', origem: { not: 'SUBAGENTE' }, agente: { in: agentes }, ...(ctx.execucaoId ? { id: { not: ctx.execucaoId } } : {}), ...(termo ? { entrada: { contains: termo, mode: 'insensitive' } } : {}) },
+      where: { empresaId: ctx.empresaId, status: 'CONCLUIDA', origem: { not: 'SUBAGENTE' }, agente: { in: agentes }, ...(ctx.filialLimite ? { usuarioId: ctx.usuarioId } : {}), ...(ctx.execucaoId ? { id: { not: ctx.execucaoId } } : {}), ...(termo ? { entrada: { contains: termo, mode: 'insensitive' } } : {}) },
       orderBy: { createdAt: 'desc' }, take: limite, select: { agente: true, entrada: true, resposta: true, createdAt: true },
     });
     return { investigacoes: lista.map((e) => ({ data: e.createdAt.toISOString().slice(0, 10), agente: e.agente, pergunta: e.entrada, resposta: (e.resposta ?? '').slice(0, 600) })), total: lista.length };
@@ -64,6 +67,7 @@ export const consultarEspecialista: Ferramenta<{ agente: string; pergunta: strin
   parametros: { type: 'object', properties: { agente: { type: 'string', description: 'Especialista.', enum: ['estoque', 'comercial', 'financeiro', 'compras', 'rh'] }, pergunta: { type: 'string', description: 'Pergunta objetiva, com o período quando houver.' } }, required: ['agente', 'pergunta'] },
   validar: z.object({ agente: z.enum(['estoque', 'comercial', 'financeiro', 'compras', 'rh']), pergunta: z.string().trim().min(3).max(1000) }),
   permissao: { modulo: 'ia', acao: 'visualizar' },
+  escopoFilial: 'neutro',
   async executar(ctx, { agente, pergunta }) {
     const { executarEspecialista } = await import('../motor.js');
     return executarEspecialista(ctx, agente, pergunta);

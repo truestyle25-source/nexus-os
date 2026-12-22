@@ -216,7 +216,7 @@ export async function executarRegrasCadastradas(empresaId: string): Promise<{
   const compras = seAtivas.has('compra_parada')
     ? await prisma.compra.findMany({
         where: { empresaId, status: { in: ['SOLICITADA', 'PEDIDO'] } },
-        include: { fornecedor: true, filial: true },
+        include: { fornecedor: { select: { nome: true } }, filial: { select: { nome: true } } },
       })
     : [];
 

@@ -20,6 +20,7 @@ export const equipeDoDiaFerramenta: Ferramenta<{ dia?: string; filialId?: string
   } },
   validar: z.object({ dia: zDia().optional(), filialId: z.string().trim().min(1).max(60).optional() }),
   permissao: { modulo: 'rh', acao: 'visualizar' },
+  escopoFilial: 'filial',
   async executar(ctx, { dia, filialId }) {
     const r = await equipeDoDia(ctx.empresaId, dia ?? diaLocal(new Date()), filialId ?? null);
     return { ...r, totais: { trabalham: r.trabalham.length, folga: r.folga.length, ferias: r.ferias.length } };
