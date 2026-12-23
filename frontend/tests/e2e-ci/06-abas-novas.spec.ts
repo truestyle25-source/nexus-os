@@ -69,6 +69,13 @@ test('alimentação: garçom, delivery, setores/QR, couvert e as páginas do cli
   if (PRINTS) await page.screenshot({ path: `${PRINTS}/mesas-qr-imagem.png` });
   await aba(page, 'Couvert e happy hour', 'mesas-couvert-happy-hour');
 
+  // Gôndola do ramo alimentação: validade, perdas e balança, sem as abas do varejo.
+  await abrir(page, '/gondola');
+  await expect(page.getByText('Nada vencendo neste período')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Promoções', exact: true })).toHaveCount(0);
+  await aba(page, 'Perdas e quebra de caixa', 'alimentacao-perdas');
+  await expect(page.getByText('Perdas no período', { exact: true })).toBeVisible();
+
   // Páginas do cliente (sem login, celular).
   const cliente = await page.context().browser()!.newContext({ viewport: { width: 390, height: 780 } });
   const cel = await cliente.newPage();

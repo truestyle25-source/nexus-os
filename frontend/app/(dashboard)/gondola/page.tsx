@@ -31,35 +31,44 @@ const campo = 'h-9 rounded-[10px] bg-[#121221] border border-white/10 px-3 text-
 const botao = 'h-9 px-4 rounded-[10px] bg-[#7C3AED] hover:bg-[#6B4FE0] text-white text-[12.5px] font-semibold disabled:opacity-40';
 const botao2 = 'h-9 px-4 rounded-[10px] border border-white/10 text-white/70 hover:text-white text-[12.5px]';
 
-/** 10/12: validade, sugestão e etiquetas são do pacote Varejo; Alimentação vê só a balança (comida por quilo). */
-const ABAS_VAREJO: Aba[] = ['validade', 'sugestao', 'etiquetas', 'promocoes', 'perdas'];
+/** 10/12: sugestão, etiquetas e promoções são do pacote Varejo. 23/12: Alimentação vê validade, perdas e balança. */
+const ABAS_VAREJO: Aba[] = ['sugestao', 'etiquetas', 'promocoes'];
+const ABAS_VALIDADE: Aba[] = ['validade', 'perdas'];
 
 export default function GondolaPage() {
   const [aba, setAba] = useState<Aba>('validade');
   const [filiais, setFiliais] = useState<Filial[]>([]);
   const [filialId, setFilialId] = useState('');
-  const [soBalanca, setSoBalanca] = useState(false);
+  const [temVarejo, setTemVarejo] = useState(true);
+  const [temValidade, setTemValidade] = useState(true);
   // Fase 5: só abre a aba depois de saber o plano (antes a Validade pedia dados num restaurante e levava 403).
   const [planoPronto, setPlanoPronto] = useState(false);
   useEffect(() => {
     api.get<{ filiais: Filial[] } | Filial[]>('/filiais').then(({ data }) => setFiliais(Array.isArray(data) ? data : data?.filiais ?? [])).catch(falhaIgnorada('gondola/page'));
     api.get<{ modulos: string[] | null }>('/assinatura/acesso')
       .then(({ data }) => {
-        const so = Array.isArray(data?.modulos) && !data.modulos.includes('varejo');
-        setSoBalanca(so);
-        if (so) setAba('balanca');
+        if (!Array.isArray(data?.modulos)) return; // empresa sem plano: vê tudo
+        const varejo = data.modulos.includes('varejo');
+        const validade = varejo || data.modulos.includes('validade');
+        setTemVarejo(varejo);
+        setTemValidade(validade);
+        if (!validade) setAba('balanca');
       })
       .catch(falhaIgnorada('gondola/page'))
       .finally(() => setPlanoPronto(true));
   }, []);
   // Fase 5 (C-10): aba que o cargo não pode usar não aparece (o servidor recusaria).
   const permissoes = usePermissoes();
-  const abaPermitida = (a: Aba) => a !== 'sugestao' || pode(permissoes, 'compras:visualizar');
-  const abas = (soBalanca ? ABAS.filter((a) => !ABAS_VAREJO.includes(a.key)) : ABAS).filter((a) => abaPermitida(a.key));
+  const abaPermitida = (a: Aba) => (temVarejo || !ABAS_VAREJO.includes(a))
+    && (temValidade || !ABAS_VALIDADE.includes(a))
+    && (a !== 'sugestao' || pode(permissoes, 'compras:visualizar'));
+  const abas = ABAS.filter((a) => abaPermitida(a.key));
+  const subtitulo = temVarejo ? 'Validade, sugestão de compra, etiquetas, promoções, perdas e balança.'
+    : temValidade ? 'Validade, perdas e balança.' : 'Formato da etiqueta da balança e carga de produtos (comida por quilo).';
 
   return (
     <main className="p-6 md:p-8 space-y-5 max-w-[1400px] mx-auto">
-      <ModuleHeader kicker={soBalanca ? 'Balança' : 'Mercado'} title="Gôndola" subtitle={soBalanca ? 'Formato da etiqueta da balança e carga de produtos (comida por quilo).' : 'Validade, sugestão de compra, etiquetas, promoções, perdas e balança.'} />
+      <ModuleHeader kicker={temVarejo ? 'Mercado' : temValidade ? 'Alimentação' : 'Balança'} title="Gôndola" subtitle={subtitulo} />
       <div className="nx-abas-fixas flex flex-wrap items-center justify-between gap-3">
         <TabsPill items={abas} value={aba} onChange={setAba} />
         {filiais.length > 1 && (
@@ -69,11 +78,11 @@ export default function GondolaPage() {
           </select>
         )}
       </div>
-      {planoPronto && aba === 'validade' && !soBalanca && <Validade filialId={filialId} filiais={filiais} />}
-      {planoPronto && aba === 'sugestao' && !soBalanca && abaPermitida('sugestao') && <Sugestao filialId={filialId} />}
-      {planoPronto && aba === 'etiquetas' && !soBalanca && <Etiquetas filialId={filialId} />}
-      {planoPronto && aba === 'promocoes' && !soBalanca && <Promocoes filialId={filialId} />}
-      {planoPronto && aba === 'perdas' && !soBalanca && <Perdas filialId={filialId} />}
+      {planoPronto && aba === 'validade' && abaPermitida('validade') && <Validade filialId={filialId} filiais={filiais} />}
+      {planoPronto && aba === 'sugestao' && abaPermitida('sugestao') && <Sugestao filialId={filialId} />}
+      {planoPronto && aba === 'etiquetas' && abaPermitida('etiquetas') && <Etiquetas filialId={filialId} />}
+      {planoPronto && aba === 'promocoes' && abaPermitida('promocoes') && <Promocoes filialId={filialId} />}
+      {planoPronto && aba === 'perdas' && abaPermitida('perdas') && <Perdas filialId={filialId} />}
       {aba === 'balanca' && <Balanca filialId={filialId} />}
     </main>
   );

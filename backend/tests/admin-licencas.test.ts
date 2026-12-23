@@ -69,8 +69,11 @@ test('preços: tabela de 10/12 (1 loja incluída em todos os planos)', () => {
 });
 
 test('brechas: telas de ramo no servidor, extras e bloqueio à mão', () => {
-  assert.equal(moduloDaRota('/estoque/validade?dias=7'), 'varejo');
-  assert.equal(moduloDaRota('/estoque/lotes/abc/descartar', 'POST'), 'varejo');
+  assert.equal(moduloDaRota('/estoque/validade?dias=7'), 'validade');
+  assert.equal(moduloDaRota('/estoque/lotes/abc/descartar', 'POST'), 'validade');
+  assert.equal(moduloDaRota('/mercado/perdas'), 'validade');
+  assert.equal(moduloDaRota('/mercado/metas-perda', 'PUT'), 'validade');
+  assert.equal(moduloDaRota('/mercado/promocoes'), 'varejo');
   assert.equal(moduloDaRota('/compras/sugestao'), 'varejo');
   assert.equal(moduloDaRota('/produtos/etiquetas-alteradas'), 'varejo');
   assert.equal(moduloDaRota('/produtos/carga-balanca'), 'gondola');
@@ -88,14 +91,14 @@ test('brechas: telas de ramo no servidor, extras e bloqueio à mão', () => {
   assert.equal(moduloDaRota('/clientes'), null);
 
   const roupas = modulosDoPlano('ESSENCIAL', 'ROUPAS')!;
-  assert.ok(roupas.includes('moda') && !roupas.includes('gondola') && !roupas.includes('clube') && !roupas.includes('mesas'));
+  assert.ok(roupas.includes('moda') && !roupas.includes('gondola') && !roupas.includes('validade') && !roupas.includes('clube') && !roupas.includes('mesas'));
   const roupasMaisFood = modulosDoPlano('ESSENCIAL', 'ROUPAS', { ramosExtras: ['ALIMENTACAO'] })!;
   assert.ok(roupasMaisFood.includes('mesas') && roupasMaisFood.includes('moda') && roupasMaisFood.includes('gondola') && !roupasMaisFood.includes('varejo'));
   // 10/12: cada ramo leva só o que é dele.
   const mercado = modulosDoPlano('ESSENCIAL', 'MERCADO')!;
-  assert.ok(mercado.includes('gondola') && mercado.includes('varejo') && !mercado.includes('moda') && !mercado.includes('mesas'));
+  assert.ok(mercado.includes('gondola') && mercado.includes('varejo') && mercado.includes('validade') && !mercado.includes('moda') && !mercado.includes('mesas'));
   const food = modulosDoPlano('ESSENCIAL', 'ALIMENTACAO')!;
-  assert.ok(food.includes('mesas') && food.includes('gondola') && !food.includes('varejo') && !food.includes('moda'), 'alimentação: só a balança da Gôndola');
+  assert.ok(food.includes('mesas') && food.includes('gondola') && food.includes('validade') && !food.includes('varejo') && !food.includes('moda'), 'alimentação: balança, validade e perdas da Gôndola');
   const outro = modulosDoPlano('COMPLETO', 'OUTRO')!;
   assert.ok(outro.includes('varejo') && !outro.includes('moda') && !outro.includes('mesas'), 'outro = varejo');
   const comAdicionais = modulosDoPlano('ESSENCIAL', 'MERCADO', { adicionais: ['ia', 'clube'] })!;

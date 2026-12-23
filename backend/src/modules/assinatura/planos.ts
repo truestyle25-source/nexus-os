@@ -24,7 +24,7 @@ export type Plano = (typeof PLANOS)[number];
  * Configurações ficam sempre visíveis e não entram nesta lista.
  */
 const MODULOS_ESSENCIAL = [
-  'pdv', 'vendas', 'produtos', 'estoque', 'gondola', 'varejo', 'moda', 'compras', 'fornecedores', 'clientes',
+  'pdv', 'vendas', 'produtos', 'estoque', 'gondola', 'validade', 'varejo', 'moda', 'compras', 'fornecedores', 'clientes',
   'financeiro', 'fluxo', 'dre', 'fiscal', 'relatorios', 'importacao', 'alertas',
 ] as const;
 const MODULOS_COMPLETO = [
@@ -80,12 +80,15 @@ export function ehRamo(v: unknown): v is Ramo {
  * Telas próprias de um ramo: só aparecem para empresas desse ramo (ou sem ramo escolhido).
  * 10/12/2026 (decisão do dono): cada ramo leva só o que é dele; outro ramo = complemento pago.
  *  - Varejo (MERCADO e OUTRO): Gôndola inteira (validade e lote, sugestão de compra, etiquetas, balança).
- *  - Alimentação: mesas, comandas e cozinha; da Gôndola, só a balança (comida por quilo).
+ *  - Alimentação: mesas, comandas e cozinha; da Gôndola, a balança (comida por quilo) e, desde
+ *    23/12/2026 (decisão do dono), validade e lote e o painel de perdas.
  *  - Moda (ROUPAS): grade, troca com vale-troca e comissão por vendedor.
- * `varejo` não é tela do menu: é a parte da Gôndola que só o varejo usa.
+ * `varejo` e `validade` não são telas do menu: são partes da Gôndola. `varejo` = o que só o
+ * varejo usa; `validade` = validade, lote e perdas (varejo e alimentação).
  */
 export const MODULOS_DO_RAMO: Record<string, Ramo[]> = {
   gondola: ['MERCADO', 'ALIMENTACAO', 'OUTRO'],
+  validade: ['MERCADO', 'ALIMENTACAO', 'OUTRO'],
   varejo: ['MERCADO', 'OUTRO'],
   mesas: ['ALIMENTACAO'],
   cozinha: ['ALIMENTACAO'],
@@ -143,12 +146,14 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   // 04/12 — telas de ramo barradas também no servidor (antes só sumiam do menu).
   // Gôndola: validade e lote, sugestão de compra, etiquetas e balança. A leitura do formato
   // da balança (GET /empresa/balanca) fica livre porque o PDV usa ao abrir.
-  // 10/12: validade, lote, sugestão de compra e etiquetas = só varejo; balança = varejo e alimentação.
-  [/^\/estoque\/(lotes|validade)(\/|$)/, 'varejo'],
+  // 10/12: sugestão de compra e etiquetas = só varejo; balança = varejo e alimentação.
+  // 23/12: validade, lote e painel de perdas = varejo e alimentação.
+  [/^\/estoque\/(lotes|validade)(\/|$)/, 'validade'],
+  [/^\/mercado\/(perdas|metas-perda)(\/|$)/, 'validade'],
   [/^\/compras\/sugestao(\/|$)/, 'varejo'],
   [/^\/produtos\/etiquetas-alteradas(\/|$)/, 'varejo'],
-  // Fase 3 (11/12): promoções do mercado, cotação de rede e painel de perdas = varejo.
-  [/^\/mercado\/(promocoes|etiquetas-oferta|rebaixa-validade|perdas|metas-perda)(\/|$)/, 'varejo'],
+  // Fase 3 (11/12): promoções do mercado e cotação de rede = varejo.
+  [/^\/mercado\/(promocoes|etiquetas-oferta|rebaixa-validade)(\/|$)/, 'varejo'],
   [/^\/compras\/cotacoes(\/|$)/, 'varejo'],
   [/^\/produtos\/carga-balanca(\/|$)/, 'gondola'],
   [/^\/empresa\/balanca(\/|$)/, 'gondola', ['PUT', 'POST', 'PATCH', 'DELETE']],
@@ -186,7 +191,7 @@ export function rotaNoPlano(modulos: string[] | null, url: string, metodo?: stri
 export const NOME_MODULO: Record<string, string> = {
   mesas: 'Mesas e cozinha', ia: 'IA NEXUS', metas: 'Metas', rh: 'RH', ponto: 'Ponto', 'radar-organizacional': 'Radar organizacional',
   'central-integracoes': 'Marketplaces, WhatsApp e entrega por km',
-  gondola: 'Balança', varejo: 'Gôndola (validade, lote, sugestão de compra e etiquetas)', moda: 'Moda (grade, vale-troca e comissão)', clube: 'NEXUS CLUB',
+  gondola: 'Balança', validade: 'Gôndola (validade, lote e perdas)', varejo: 'Gôndola (sugestão de compra, etiquetas e promoções)', moda: 'Moda (grade, vale-troca e comissão)', clube: 'NEXUS CLUB',
 };
 
 /**
