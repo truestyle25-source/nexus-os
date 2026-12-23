@@ -316,17 +316,17 @@ export default function FormularioDisc() {
 
       {/* -- Confirmação salva ------------------------------------------ */}
       {salvo && (
-        <div className="rounded-[12px] border border-[#1a4a2a] bg-[#0f2a1a] p-4">
-          <p className="text-[13px] font-bold text-[#22c55e]">Avaliação registrada</p>
-          <p className="mt-1 text-[12px] text-[#c8e6d0]">
+        <div className="rounded-[12px] border border-[color-mix(in_srgb,var(--nx-green)_35%,var(--nx-border))] bg-[color-mix(in_srgb,var(--nx-green)_10%,var(--nx-surface))] p-4">
+          <p className="text-[13px] font-bold text-[var(--nx-green)]">Avaliação registrada</p>
+          <p className="mt-1 text-[12px] text-[var(--nx-ink)]">
             Perfil predominante: <strong>{salvo.perfil}</strong> · D {salvo.resultado.D}% ·
             I {salvo.resultado.I}% · S {salvo.resultado.S}% · C {salvo.resultado.C}%
           </p>
-          <p className="mt-1 text-[11px] text-[#8ab89a]">
+          <p className="mt-1 text-[11px] text-[var(--nx-ink-2)]">
             Salva em {salvo.dataAvaliacao}. A avaliação anterior, se houver, continua no histórico.
           </p>
           {salvo.vigente ? (
-            <p className="mt-1 text-[11px] text-[#8ab89a]">
+            <p className="mt-1 text-[11px] text-[var(--nx-ink-2)]">
               Ela já aparece na seção PERFIL DISC do Radar Organizacional.
             </p>
           ) : (
@@ -343,7 +343,7 @@ export default function FormularioDisc() {
             <button
               type="button"
               onClick={() => setPlanoAberto(true)}
-              className="mt-3 h-[36px] rounded-[10px] bg-[linear-gradient(135deg,var(--primary),var(--primary2))] px-4 text-[12px] font-bold text-white transition hover:brightness-110"
+              className="mt-3 h-[36px] inline-flex items-center justify-center rounded-[10px] bg-[var(--nx-accent)] px-4 text-[12px] font-bold text-[var(--nx-ink)] shadow-md transition hover:opacity-90 disabled:opacity-50"
             >
               Criar Plano de Desenvolvimento
             </button>
@@ -387,7 +387,7 @@ export default function FormularioDisc() {
             <p className="text-[12px] text-white/60">
               {respondidas} de {total} perguntas respondidas
             </p>
-            <div className="h-[6px] w-[200px] overflow-hidden rounded-full bg-[#1e1e36]">
+            <div className="h-[6px] w-[200px] overflow-hidden rounded-full bg-[var(--nx-surface-3)]">
               <div
                 className="h-full rounded-full bg-[#7C3AED] transition-all"
                 style={{ width: total > 0 ? `${(respondidas / total) * 100}%` : '0%' }}
@@ -423,7 +423,7 @@ export default function FormularioDisc() {
                       className="flex items-center gap-2.5 rounded-[10px] border border-[var(--border3)] bg-[var(--card3)] p-2.5 text-[12px] transition"
                       style={ehMais ? { borderColor: '#22c55e', background: '#22c55e14' } : ehMenos ? { borderColor: '#ef4444', background: '#ef444410' } : undefined}
                     >
-                      <span className="flex-1 text-[#d0d0e0]">{a.texto}</span>
+                      <span className="flex-1 text-[var(--nx-ink-2)]">{a.texto}</span>
                       <button
                         type="button"
                         aria-pressed={ehMais}
@@ -513,7 +513,7 @@ export default function FormularioDisc() {
                 <span className="w-[120px] text-[12px]" style={{ color: CORES[f] }}>
                   {f} — {rotulos.get(f) ?? f}
                 </span>
-                <div className="h-[8px] flex-1 overflow-hidden rounded-full bg-[#1e1e36]">
+                <div className="h-[8px] flex-1 overflow-hidden rounded-full bg-[var(--nx-surface-3)]">
                   <div
                     className="h-full rounded-full"
                     style={{ width: `${resultado[f]}%`, background: CORES[f] }}
@@ -541,7 +541,7 @@ export default function FormularioDisc() {
               type="button"
               onClick={() => setConfirmando(false)}
               disabled={salvando}
-              className="h-[40px] rounded-[10px] border border-[var(--border3)] bg-[#1e1e36] px-4 text-[12px] font-bold text-white/70 transition hover:border-[#3a3a6a]"
+              className="h-[40px] rounded-[10px] border border-[var(--nx-border)] bg-[var(--nx-surface-2)] px-4 text-[12px] font-bold text-[var(--nx-ink-2)] transition hover:border-[var(--nx-border-strong)] hover:text-[var(--nx-ink)]"
             >
               Voltar
             </button>
@@ -549,7 +549,7 @@ export default function FormularioDisc() {
               type="button"
               onClick={confirmar}
               disabled={salvando}
-              className="h-[40px] rounded-[10px] bg-[linear-gradient(135deg,var(--primary),var(--primary2))] px-4 text-[12px] font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+              className="h-[40px] inline-flex items-center justify-center rounded-[10px] bg-[var(--nx-accent)] px-4 text-[12px] font-bold text-[var(--nx-ink)] shadow-md transition hover:opacity-90 disabled:opacity-50"
             >
               {salvando ? 'Confirmando…' : 'Confirmar avaliação'}
             </button>

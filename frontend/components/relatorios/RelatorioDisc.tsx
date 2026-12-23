@@ -104,7 +104,7 @@ function Lista({ titulo, itens, cor }: { titulo: string; itens: string[]; cor: s
       <p className="text-[10px] font-bold uppercase tracking-[0.8px]" style={{ color: cor }}>{titulo}</p>
       <ul className="mt-2 space-y-1">
         {itens.map((i) => (
-          <li key={i} className="flex gap-2 text-[12px] text-[#d0d0e0]">
+          <li key={i} className="flex gap-2 text-[12px] text-[var(--nx-ink-2)]">
             <span style={{ color: cor }}>•</span>
             <span>{i}</span>
           </li>
@@ -160,7 +160,7 @@ export default function RelatorioDisc({
             <span className="w-[130px] text-[12px]" style={{ color: CORES[f] }}>
               {f} · {nomes.get(f) ?? f}
             </span>
-            <div className="h-[8px] flex-1 overflow-hidden rounded-full bg-[#1e1e36]">
+            <div className="h-[8px] flex-1 overflow-hidden rounded-full bg-[var(--nx-surface-3)]">
               <div className="h-full rounded-full" style={{ width: `${dados.scores[f]}%`, background: CORES[f] }} />
             </div>
             <span className="w-[46px] text-right text-[12px] font-bold text-white">{dados.scores[f]}%</span>
@@ -168,7 +168,7 @@ export default function RelatorioDisc({
         ))}
       </div>
 
-      <p className="mt-3 text-[12.5px] leading-relaxed text-[#d0d0e0]">{t1.resumo}</p>
+      <p className="mt-3 text-[12.5px] leading-relaxed text-[var(--nx-ink-2)]">{t1.resumo}</p>
 
       <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
         <Lista titulo="Pontos fortes" itens={t1.pontosFortes} cor="var(--nx-green)" />
@@ -179,11 +179,11 @@ export default function RelatorioDisc({
       <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
         <div className="rounded-[10px] border border-[var(--border3)] bg-[var(--card3)] p-3">
           <p className="text-[10px] font-bold uppercase tracking-[0.8px] text-[var(--label2)]">Como se comunicar</p>
-          <p className="mt-1 text-[12px] text-[#d0d0e0]">{t1.comoComunicar}</p>
+          <p className="mt-1 text-[12px] text-[var(--nx-ink-2)]">{t1.comoComunicar}</p>
         </div>
         <div className="rounded-[10px] border border-[var(--border3)] bg-[var(--card3)] p-3">
           <p className="text-[10px] font-bold uppercase tracking-[0.8px] text-[var(--label2)]">Onde costuma render mais</p>
-          <p className="mt-1 text-[12px] text-[#d0d0e0]">{t1.ondeRende[ramo] ?? t1.ondeRende.OUTRO}</p>
+          <p className="mt-1 text-[12px] text-[var(--nx-ink-2)]">{t1.ondeRende[ramo] ?? t1.ondeRende.OUTRO}</p>
         </div>
       </div>
 
