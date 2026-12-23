@@ -59,6 +59,10 @@ test('perdas: classificação do motivo', () => {
   assert.equal(classificarPerda('DESCARTE', null), 'VENCIDO');
   assert.equal(classificarPerda('PERDA', 'produto vencido'), 'VENCIDO');
   assert.equal(classificarPerda('AVARIA', ''), 'AVARIA');
+  // O tipo escolhido manda: o texto do motivo não troca avaria por vencido nem perda por avaria.
+  assert.equal(classificarPerda('AVARIA', 'amassada, perto da validade'), 'AVARIA');
+  assert.equal(classificarPerda('PERDA', 'caiu e quebrou'), 'PERDA');
+  assert.equal(classificarPerda('PERDA', 'furto'), 'FURTO');
   assert.equal(classificarPerda('AJUSTE', 'furto na loja'), 'FURTO');
   assert.equal(classificarPerda('AJUSTE', 'contagem'), 'AJUSTE');
 });

@@ -15,7 +15,7 @@ type Painel = {
   maioresProdutos: Array<{ produtoId: string; nome: string; valor: number; quantidade: number }>;
 };
 type Quebras = { operadores: Array<{ usuarioId: string; operador: string; caixas: number; faltas: number; sobras: number; saldo: number; maiorFalta: number; divergenciasAbertas: number }>; totalFaltas: number; totalSobras: number };
-const TIPO: Record<string, string> = { PERDA: 'Perda', AVARIA: 'Avaria', DESCARTE: 'Descarte', AJUSTE: 'Ajuste (negativo)', INVENTARIO: 'Inventário (negativo)' };
+const TIPO: Record<string, string> = { PERDA: 'Perda', AVARIA: 'Avaria', VENCIDO: 'Perda (vencido)', FURTO: 'Perda (furto)', DESCARTE: 'Descarte', AJUSTE: 'Ajuste (negativo)', INVENTARIO: 'Inventário (negativo)' };
 const pct = (v: number | null) => (v == null ? '—' : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`);
 
 export default function Perdas({ filialId }: { filialId: string }) {

@@ -13,11 +13,15 @@ export const TIPOS_PERDA = ['PERDA', 'AVARIA', 'DESCARTE'] as const;
 
 export type PeriodoFiltro = { de: Date; ate: Date; filialId?: string | null };
 
-/** Classifica o motivo livre em furto / quebra / vencido / outros (só para o agrupamento do painel). */
+/**
+ * Agrupamento do painel. O tipo escolhido no lançamento manda: avaria é sempre avaria e
+ * perda nunca vira avaria. O motivo livre só detalha a perda ou o ajuste (vencido ou furto).
+ */
 export function classificarPerda(tipo: string, motivo: string | null | undefined): 'VENCIDO' | 'AVARIA' | 'FURTO' | 'AJUSTE' | 'PERDA' {
+  if (tipo === 'AVARIA') return 'AVARIA';
+  if (tipo === 'DESCARTE') return 'VENCIDO';
   const m = (motivo ?? '').toLowerCase();
-  if (tipo === 'DESCARTE' || /venc|validade/.test(m)) return 'VENCIDO';
-  if (tipo === 'AVARIA' || /quebr|avari|danific/.test(m)) return 'AVARIA';
+  if (/venc|validade/.test(m)) return 'VENCIDO';
   if (/furt|roub/.test(m)) return 'FURTO';
   if (tipo === 'AJUSTE' || tipo === 'INVENTARIO') return 'AJUSTE';
   return 'PERDA';
