@@ -37,6 +37,8 @@ function naTabela(nome: string) {
 
 /** Peso médio de 1 unidade, sem casca. */
 const POR_UNIDADE: Record<string, number> = { ovo: 50, gema: 18, clara: 32 };
+/** Palavras que não mudam o peso do ovo. Qualquer outra ("codorna", "páscoa") deixa o ingrediente sem peso conhecido. */
+const NEUTRAS_DO_OVO = new Set(['de', 'da', 'do', 'em', 'e', 'a', 'ovo', 'galinha', 'caipira', 'branco', 'vermelho', 'inteiro', 'grande', 'medio', 'fresco', 'organico', 'cozido', 'batido', 'batida', 'neve', 'peneirada', 'temperatura', 'ambiente']);
 
 /** Quanto a quantidade pesa, em gramas. Null quando não há como saber ("2 cebolas", "100 mL" de algo fora da tabela). */
 export function pesoEmGramas(quantidade: number, unidade: string, nome: string): number | null {
@@ -44,12 +46,15 @@ export function pesoEmGramas(quantidade: number, unidade: string, nome: string):
   if (unidade === 'kg') return quantidade * 1000;
   if (unidade === 'mg') return quantidade / 1000;
   if (unidade === 'mL' || unidade === 'L') { const p = naTabela(nome); return p ? quantidade * (unidade === 'L' ? 1000 : 1) * p.gramas / 240 : null; }
-  const cada = POR_UNIDADE[semAcento(nome).split(/[^a-z]+/)[0].replace(/s$/, '')];
+  const [primeira, ...resto] = semAcento(nome).split(/[^a-z0-9]+/).filter(Boolean).map((x) => x.replace(/s$/, ''));
+  const cada = resto.every((x) => NEUTRAS_DO_OVO.has(x)) ? POR_UNIDADE[primeira] : undefined;
   return cada && (unidade === 'UN' || unidade === 'DZ') ? quantidade * cada * (unidade === 'DZ' ? 12 : 1) : null;
 }
 
 /** "xícaras (chá)" → 240. Sem resposta para "colher" sozinha e para medida "cheia". */
 function mililitros(unidade: string): number | null {
+  // "1-2 xícaras" e "1 xícara 1/2" chegam aqui com número sobrando: a quantidade não é só a que veio antes.
+  if (/[\d½¼¾⅓⅔⅛]/.test(unidade)) return null;
   const p = semAcento(unidade).split(/[^a-z]+/).filter((x) => x && !['de', 'da', 'rasa', 'rasas', 'raso', 'rasos'].includes(x)).map((x) => x.replace(/^(xicara|copo|sopa|cha|cafe|sobremesa)s$/, '$1').replace(/^colheres$/, 'colher'));
   return ({
     xicara: 240, 'xicara cha': 240, xic: 240, 'xic cha': 240, 'xicara cafe': 50, copo: 200, 'copo americano': 200,

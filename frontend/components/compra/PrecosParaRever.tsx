@@ -54,6 +54,7 @@ export default function PrecosParaRever({ compraId, itens, podeMudar, aoTerminar
                   <span className={s.ajuda}>{`Custo: de ${reais(p.custoAntes)} para ${reais(p.custoAgora)}`}</span>
                 </span>
                 {p.kit && <Selo>Kit</Selo>}
+                {p.fornada && <Selo>Fornada</Selo>}
               </label>
               <span className={s.ajuda}>{`Preço atual: ${reais(p.preco)}`}<br />{`Margem: de ${fmtNum(p.margemAntes, 1)}% para ${fmtNum(p.margemAgora, 1)}%`}</span>
               <span>
