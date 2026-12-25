@@ -89,10 +89,13 @@ export function interpretarReceita(bruto: unknown): LeituraReceita {
   if (b.variasReceitas === true) throw new ErroDeNegocio('Há mais de uma receita nas fotos. Envie uma por vez.', 422);
   const lidos = lista(b.itens);
   if (lidos.length > INGREDIENTES_MAXIMOS) throw new ErroDeNegocio(`A receita tem mais de ${INGREDIENTES_MAXIMOS} ingredientes. Envie uma parte por vez.`, 422);
+  // "1 e 1/2" é o jeito mais comum de escrever 1 1/2.
+  const mista = (v: string) => v.replace(/^(\d+) ?e ?(?=\d\/\d|[½¼¾⅓⅔⅛])/i, '$1 ');
   const itens = lidos.map((i, n): Ingrediente => {
     // "300g" junto no mesmo campo também acontece.
-    const junto = t(i.quantidade, 40).match(/^([\d.,/ ½¼¾⅓⅔⅛]+?)\s*([a-zA-ZÀ-ú].*)$/);
-    const qtd = junto && !t(i.unidade, 40) ? junto[1] : t(i.quantidade, 40);
+    const escrita = mista(t(i.quantidade, 40));
+    const junto = escrita.match(/^([\d.,/ ½¼¾⅓⅔⅛]+?)\s*([a-zA-ZÀ-ú].*)$/);
+    const qtd = junto && !t(i.unidade, 40) ? junto[1] : escrita;
     const un = junto && !t(i.unidade, 40) ? junto[2] : t(i.unidade, 40);
     const simbolo = un ? UNIDADES[semAcento(un).replace(/\.$/, '')] ?? null : 'UN';
     const quantidade = simbolo ? quantidadeEscrita(qtd) : null;

@@ -81,6 +81,14 @@ test('medida padrão: xícara 240 mL, e gramas conforme o ingrediente ou o estoq
   for (const [n, u, nome, aceitas, esperado] of casos) { const m = medidaPadrao(n, u, nome, aceitas); assert.equal(m && `${m.quantidade} ${m.unidade}`, esperado, `${n} ${u} de ${nome}`); }
 });
 
+test('faixa e número sobrando não viram medida; "1 e 1/2" vira', () => {
+  const le = (quantidade: string, unidade: string) => { const [i] = interpretarReceita(com({ itens: [linha('Leite', quantidade, unidade)] })).itens; return i.medida; };
+  const converte = (medida: string) => { const [, n, u] = medida.match(/^([\d.,/ ½¼¾⅓⅔⅛]+)\s*(.*)$/)!; return medidaPadrao(quantidadeEscrita(n), u, 'Leite', null); };
+  for (const [q, u] of [['1-2', 'xícaras'], ['1-2', 'litros'], ['1 a 2', 'xícaras'], ['1', 'xícara 1/2'], ['1', 'xícara ½'], ['1+1/2', 'xícara'], ['2 e 3', 'xícaras']]) assert.equal(converte(le(q, u)), null, `${q} ${u}`);
+  for (const [q, u] of [['1 e 1/2', 'xícara'], ['1e1/2', 'xícara'], ['1 e ½', 'xícara'], ['1 e 1/2 xícara', '']]) assert.deepEqual(converte(le(q, u)), { quantidade: 360, unidade: 'mL' }, `${q} ${u}`);
+  assert.equal(interpretarReceita(com({ itens: [linha('Farinha', '1 e 1/2', 'kg')] })).itens[0].quantidade, 1.5);
+});
+
 // ---------------------------------------------------------------- rotas e banco
 let app: FastifyInstance;
 let ia: () => Response | Promise<Response>;
@@ -216,7 +224,8 @@ test('xícara, unidade sem conversão, repetido e ingrediente novo', opcoes, asy
 
 test('peso: líquido pela densidade, ovo pela média; o que não dá para saber não é chutado', () => {
   assert.deepEqual([[2, 'kg', 'x'], [500, 'mg', 'x'], [1, 'L', 'Leite'], [240, 'mL', 'Óleo'], [3, 'UN', 'Ovos'], [1, 'DZ', 'ovo caipira']].map(([q, u, n]) => pesoEmGramas(q as number, u as string, n as string)), [2000, 0.5, 1000, 220, 150, 600]);
-  for (const [u, n] of [['UN', 'Cebola'], ['mL', 'Calda especial'], ['CX', 'Ovos']]) assert.equal(pesoEmGramas(2, u, n), null);
+  assert.deepEqual(['Clara de ovo', 'Claras em neve', 'Gemas', 'Ovos inteiros grandes'].map((n) => pesoEmGramas(1, 'UN', n)), [32, 32, 18, 50]);
+  for (const [u, n] of [['UN', 'Ovos de codorna'], ['UN', 'Ovo de páscoa'], ['UN', 'Cebola'], ['mL', 'Calda especial'], ['CX', 'Ovos']]) assert.equal(pesoEmGramas(2, u, n), null);
 });
 
 test('xícara: a tela abre com a medida padrão, pede conferência e troca mL por gramas com o produto do estoque', opcoes, async () => {
