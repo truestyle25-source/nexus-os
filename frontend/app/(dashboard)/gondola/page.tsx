@@ -261,7 +261,8 @@ function Sugestao({ filialId }: { filialId: string }) {
                 {itens.map((i: any) => (
                   <tr key={i.produtoId} className="border-t border-white/[0.05] text-white/75">
                     <td className="py-2.5 pr-3"><Badge tone={i.classe === 'A' ? 'emerald' : i.classe === 'B' ? 'amber' : 'neutral'}>{i.classe}</Badge></td>
-                    <td className="py-2.5 pr-3 text-white">{i.nome}<div className="text-[11px] text-white/35">{i.participacao}% do faturamento</div></td>
+                    <td className="py-2.5 pr-3 text-white">{i.nome}<div className="text-[11px] text-white/35">{i.participacao}% do faturamento</div>
+                      {(i.aCaminho > 0 || i.poucosDados || i.acao === 'PRODUZIR') && <div className="text-[11px] text-amber-300/80">{[i.aCaminho > 0 && `${i.aCaminho} a caminho`, i.poucosDados && 'Poucos dados', i.acao === 'PRODUZIR' && 'Fabricação própria'].filter(Boolean).join(' · ')}</div>}</td>
                     <td className="py-2.5 pr-3 text-right">{i.mediaDia}</td>
                     <td className="py-2.5 pr-3 text-right">{i.estoque}</td>
                     <td className={`py-2.5 pr-3 text-right ${i.diasDeEstoque != null && i.diasDeEstoque < 7 ? 'text-red-300' : ''}`}>{i.diasDeEstoque == null ? '—' : `${i.diasDeEstoque} dias`}</td>

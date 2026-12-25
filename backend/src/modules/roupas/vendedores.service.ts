@@ -15,6 +15,7 @@ import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { transferirEstoque } from '../estoque/estoque.service.js';
 import { ordenarTamanhos } from './roupas.service.js';
+import { calcularReposicao, reposicaoLigada } from '../compras/reposicao.service.js';
 
 const DIA = 86_400_000;
 const arred2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -215,7 +216,17 @@ export async function reposicaoDaGrade(p: { empresaId: string; filialId: string;
   const e = new Map(est.map((x) => [x.produtoId, Number(x.quantidade)]));
   const s = new Map(ven.map((x) => [x.produtoId, Number(x.qtd)]));
   const modelos = new Map((await prisma.produto.findMany({ where: { empresaId: p.empresaId, id: { in: [...new Set(vs.map((v) => v.gradePaiId!))] } }, select: { id: true, nome: true } })).map((m) => [m.id, m.nome]));
+  // Reposição inteligente ligada: os mesmos números de Compras e da IA (cancelamento, pedido a caminho, produto novo).
+  const unico = (await reposicaoLigada(p.empresaId)) ? new Map((await calcularReposicao(p.empresaId, { dias: p.dias, coberturaDias: p.cobertura, filialId: p.filialId, produtoIds: ids })).map((i) => [i.produtoId, i])) : null;
   const itens = vs.map((v) => {
+    if (unico) {
+      const i = unico.get(v.id);
+      return {
+        produtoId: v.id, modelo: modelos.get(v.gradePaiId!) ?? '—', nome: v.nome, sku: v.sku, tamanho: v.gradeTamanho, cor: v.gradeCor,
+        vendidos: i?.demanda ?? 0, estoque: i?.saldo ?? e.get(v.id) ?? 0, diasDeEstoque: i?.diasDeEstoque ?? null, sugerido: i?.acao === 'COMPRAR' ? i.repor : 0,
+        ...(i ? { aCaminho: i.aCaminho, poucosDados: i.poucosDados } : {}),
+      };
+    }
     const vendidos = s.get(v.id) ?? 0; const estoque = e.get(v.id) ?? 0;
     const porDia = vendidos / p.dias;
     const sugerido = Math.max(0, Math.ceil(porDia * p.cobertura - estoque));

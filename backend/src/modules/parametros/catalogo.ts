@@ -87,6 +87,11 @@ export const PARAMETROS: DefParametro[] = [
     ondeVale: 'Servidor: concluir folha de inventário.', porFilial: true,
   },
   {
+    chave: 'estoque.reposicaoInteligente', grupo: 'ESTOQUE', tipo: 'booleano', padrao: false,
+    rotulo: 'Reposição inteligente', ajuda: 'Avisa em Compras o que acaba antes de o fornecedor entregar e usa uma conta só em Compras, Moda e NEXUS AI: desconta devoluções e o que já foi pedido, e conta os ingredientes no lugar do lanche.',
+    ondeVale: 'Compras (aviso e sugestão), Moda (reposição) e NEXUS AI.', porFilial: false,
+  },
+  {
     chave: 'mercado.rebaixaValidadeDias', grupo: 'ESTOQUE', tipo: 'numero', padrao: 0, min: 0, max: 60, inteiro: true, unidade: 'dias',
     rotulo: 'Rebaixa automática: lotes vencendo em até', ajuda: '0 = desligado. O lote perto de vencer ganha uma oferta na filial dele até a validade.',
     ondeVale: 'Servidor: rotina de rebaixa por validade (cria a promoção do lote).', porFilial: false,

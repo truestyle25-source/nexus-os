@@ -9,12 +9,15 @@ import { prisma } from '../../../lib/prisma.js';
 import { temPermissao } from '../../../lib/permissoes.js';
 import type { Modulo } from '../../../lib/permissoes-catalogo.js';
 import type { ContextoIA, Ferramenta } from '../tipos.js';
+import { calcularReposicao, reposicaoLigada } from '../../compras/reposicao.service.js';
 import { arred } from './geral.js';
 
 const N = (v: unknown) => Number(v ?? 0);
 const DIA = 86400_000;
 /** Saídas que representam demanda (perdas e descartes não são demanda). */
 const DEMANDA = ['VENDA', 'SAIDA', 'CONSUMO_INSUMO'] as const;
+/** Período da média usado em "quando acaba": o mesmo padrão da tela de Compras e do aviso. */
+const PERIODO_UNICO = 30;
 const PERDAS = ['PERDA', 'AVARIA', 'DESCARTE'] as const;
 
 async function pode(ctx: ContextoIA, modulo: Modulo) {
@@ -56,6 +59,9 @@ export const previsaoDemanda: Ferramenta<{ produtoId?: string; historicoDias: nu
   escopoFilial: 'filial',
   async executar(ctx, { produtoId, historicoDias, horizonteDias, filialId, limite }) {
     const agora = Date.now(); const de = new Date(agora - historicoDias * DIA);
+    const unico = (await reposicaoLigada(ctx.empresaId))
+      ? new Map((await calcularReposicao(ctx.empresaId, { dias: PERIODO_UNICO, coberturaDias: horizonteDias, filialId: filialId || ctx.filialLimite, ...(produtoId ? { produtoIds: [produtoId] } : {}) })).map((i) => [i.produtoId, i]))
+      : null;
     const movs = await prisma.estoqueMovimentacao.findMany({
       where: { empresaId: ctx.empresaId, tipo: { in: [...DEMANDA, 'DEVOLUCAO'] }, createdAt: { gte: de }, ...(produtoId ? { produtoId } : {}), ...(filialId ? { filialId } : {}) },
       select: { produtoId: true, tipo: true, quantidade: true, createdAt: true }, take: 100_000,
@@ -99,9 +105,13 @@ export const previsaoDemanda: Ferramenta<{ produtoId?: string; historicoDias: nu
         demandaPrevista: arred(prevista, 1), mediaDiariaPrevista: arred(diaria, 2), saldoAtual: arred(sal, 3),
         diasAteAcabar: diaria > 0 ? arred(Math.max(0, sal) / diaria, 1) : null,
         faltaParaOHorizonte: arred(Math.max(0, prevista - Math.max(0, sal)), 1),
+        // Reposição inteligente ligada: "quando acaba" é o mesmo número de Compras. A previsão pela tendência continua acima.
+        ...(unico ? {
+          diasAteAcabar: unico.get(id)?.diasDeEstoque ?? null, mediaDiariaAtual: unico.get(id)?.mediaDia ?? 0, aCaminho: unico.get(id)?.aCaminho ?? 0, poucosDados: unico.get(id)?.poucosDados ?? false,
+        } : {}),
       };
     }).sort((x, y) => y.demandaPrevista - x.demandaPrevista).slice(0, limite);
-    return { metodo: 'regressão linear das saídas diárias (vendas, saídas e consumo) desde a primeira saída do produto no histórico; com menos de 7 dias, média simples; vendas canceladas e devoluções descontadas; sem valores negativos', historico: `${historicoDias} dias`, horizonte: `${horizonteDias} dias`, itens };
+    return { metodo: 'regressão linear das saídas diárias (vendas, saídas e consumo) desde a primeira saída do produto no histórico; com menos de 7 dias, média simples; vendas canceladas e devoluções descontadas; sem valores negativos' + (unico ? `; diasAteAcabar usa a média dos últimos ${PERIODO_UNICO} dias (mediaDiariaAtual), igual à tela de Compras` : ''), historico: `${historicoDias} dias`, horizonte: `${horizonteDias} dias`, itens };
   },
 };
 

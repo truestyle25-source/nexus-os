@@ -199,6 +199,13 @@
 .avisoErro { border-color: var(--nx-red); color: var(--nx-red); }
 .avisoOk { border-color: var(--nx-green); color: var(--nx-green); }
 
+/* Aviso de reposição em Compras: uma linha por produto; no celular as partes quebram de linha. */
+.listaAvisos { list-style: none; margin: 0; padding: 0; }
+.linhaAviso { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pf-1) var(--pf-3); padding: var(--pf-2) 0; border-top: var(--pf-borda); font-size: var(--pf-fonte-campo); }
+.linhaAviso:last-child { padding-bottom: 0; }
+.nomeAviso { display: flex; flex-direction: column; flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.qtdAviso { margin-left: auto; white-space: nowrap; }
+
 /* ---------------------------------------------------------------- tabelas */
 .tabelaCaixa { width: 100%; overflow-x: auto; border: var(--pf-borda); border-radius: var(--pf-raio); }
 .tabela { width: 100%; border-collapse: collapse; font-size: var(--pf-fonte-campo); }
