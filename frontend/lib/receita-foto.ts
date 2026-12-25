@@ -6,6 +6,7 @@ export type Receita = { produtoId: string | null; modo: Modo | null; rendimento:
 export type Ingrediente = { nItem: number; nome: string; /** Como está no papel: "2 xícaras". */ medida: string; quantidade: number | null; unidade: string | null; destino: 'EXISTENTE' | 'NOVO' | null; produtoId: string | null };
 export type ConferenciaItem = {
   nItem: number; id: string; travas: string[]; avisos: string[]; parecidos: Array<{ id: string; nome: string; igual: boolean }>; ligado: { id: string; nome: string } | null;
+  /** A medida do papel na unidade do estoque: "1 xícara" → 240 mL. */ sugestao?: { quantidade: number; unidade: string } | null;
   unidades: Array<{ simbolo: string; nome: string }>; porUnidade: string | null; custo?: number | null;
 };
 export type ConferenciaReceita = {
@@ -21,6 +22,19 @@ type Conferivel = { id: string; travas: string[]; avisos: string[] };
 export const conferido = (c: Conferivel, marcados: ReadonlySet<string>) => c.travas.length === 0 && marcados.has(c.id);
 /** Sem trava nem aviso: pode ser marcado junto com os outros. O que tem aviso pede um olhar só dele. */
 export const simples = (c: Conferivel) => c.travas.length === 0 && c.avisos.length === 0;
+
+/** Trocar o produto ligado pode trocar mL por gramas. O que a pessoa digitou nunca é mexido. */
+export function aplicarMedidas(itens: Ingrediente[], conferencias: ConferenciaItem[], digitados: ReadonlySet<number>): Ingrediente[] {
+  const conf = new Map(conferencias.map((c) => [c.nItem, c.sugestao]));
+  let mudou = false;
+  const novos = itens.map((i) => {
+    const s = conf.get(i.nItem);
+    if (!s || digitados.has(i.nItem) || (s.quantidade === i.quantidade && s.unidade === i.unidade)) return i;
+    mudou = true;
+    return { ...i, quantidade: s.quantidade, unidade: s.unidade };
+  });
+  return mudou ? novos : itens;
+}
 
 /** O produto ligado aparece na lista mesmo quando veio da busca e o nome não se parece. */
 export function opcoesDeLigacao(c: ConferenciaItem | undefined): Array<{ valor: string; texto: string }> {

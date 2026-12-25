@@ -15,7 +15,7 @@ import { mostrarNumero, numeroDigitado } from '@/lib/nota-foto';
 import type { Foto } from '@/lib/arquivo-nota';
 import { falhaIgnorada } from '@/lib/falha-ignorada';
 import {
-  conferido, faltaConferir, ingredienteEmBranco, margemDaReceita, opcoesDeLigacao, simples,
+  aplicarMedidas, conferido, faltaConferir, ingredienteEmBranco, margemDaReceita, opcoesDeLigacao, simples,
   type ConferenciaReceita, type Ingrediente, type LeituraReceita, type Modo, type Receita, type Resultado,
 } from '@/lib/receita-foto';
 
@@ -81,6 +81,8 @@ export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar
   /** O que a conferência da tela descreve: enquanto for outro, não dá para marcar nem salvar. */
   const [comparados, setComparados] = useState<typeof dados>(null);
   const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set());
+  /** Quantidades mexidas à mão: a medida padrão não passa por cima. */
+  const [digitados, setDigitados] = useState<ReadonlySet<number>>(new Set());
   const [buscando, setBuscando] = useState<number | 'produto' | null>(null);
   const [ocupado, setOcupado] = useState<'' | 'lendo' | 'salvando'>('');
   const [erro, setErro] = useState('');
@@ -90,7 +92,7 @@ export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar
     try {
       const { data } = await api.post<LeituraReceita>('/receita/foto/ler', { fotos: fotos.map((f) => f.base64), produtoId: produto?.id ?? null });
       const novos = { receita: { produtoId: produto?.id ?? null, modo: null, rendimento: null, trocar: false }, itens: data.itens };
-      setLida(data); setDados(novos); setComparados(novos); setConferencia(data.conferencia); setMarcados(new Set()); setBuscando(produto ? null : 'produto');
+      setLida(data); setDados(novos); setComparados(novos); setConferencia(data.conferencia); setMarcados(new Set()); setDigitados(new Set()); setBuscando(produto ? null : 'produto');
     } catch (e) { setErro(mensagemDeErro(e)); } finally { setOcupado(''); }
   }
   // Cada correção volta ao servidor, que compara de novo com o estoque e refaz o custo.
@@ -99,11 +101,15 @@ export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar
     let vivo = true;
     const h = setTimeout(() => {
       api.post<{ conferencia: ConferenciaReceita }>('/receita/foto/conferir', { leituraId: lida.leituraId, ...dados })
-        .then(({ data }) => { if (vivo) { setErro(''); setConferencia(data.conferencia); setComparados(dados); } })
+        .then(({ data }) => { if (!vivo) return;
+          setErro(''); setConferencia(data.conferencia); setComparados(dados);
+          const itens = aplicarMedidas(dados.itens, data.conferencia.itens, digitados);
+          if (itens !== dados.itens) setDados({ ...dados, itens });
+        })
         .catch((e) => { if (vivo) setErro(mensagemDeErro(e)); });
     }, 400);
     return () => { vivo = false; clearTimeout(h); };
-  }, [dados, comparados, lida]);
+  }, [dados, comparados, lida, digitados]);
   const conf = useMemo(() => new Map(conferencia?.itens.map((c) => [c.nItem, c])), [conferencia]);
 
   if (!dados || !lida || !conferencia) {
@@ -124,6 +130,7 @@ export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar
   const prontos = comparando ? [] : conferencia.itens.filter((c) => simples(c) && !marcados.has(c.id)).map((c) => c.id);
   const mudaReceita = (p: Partial<Receita>) => setDados({ receita: { ...receita, ...p }, itens });
   const mudaItem = (nItem: number, p: Partial<Ingrediente>) => setDados({ receita, itens: itens.map((i) => (i.nItem === nItem ? { ...i, ...p } : i)) });
+  const digitar = (nItem: number, p: Partial<Ingrediente>) => { setDigitados((x) => new Set(x).add(nItem)); mudaItem(nItem, p); };
   const marcar = (ids: string[], sim: boolean) => setMarcados((x) => { const n = new Set(x); for (const id of ids) if (sim) n.add(id); else n.delete(id); return n; });
   const proximo = () => document.querySelector('[data-item="aberto"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   /** Com ingrediente travado o custo ainda não é o da receita inteira. */
@@ -193,8 +200,8 @@ export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar
                 <section key={i.nItem} className={cx(css.item, css.itemCardapio, ok && css.itemPronto)} aria-label={i.nome || `Ingrediente ${k + 1}`} data-item={ok ? 'conferido' : 'aberto'}>
                   <div className={css.linhaCardapio}>
                     <CampoTexto l={12} rotulo="Ingrediente" maxLength={150} valor={i.nome} onChange={(v) => mudaItem(i.nItem, { nome: v })} />
-                    <Numero rotulo="Quantidade" casas={6} valor={i.quantidade} onChange={(v) => mudaItem(i.nItem, { quantidade: v })} />
-                    <CampoSelecao l={12} rotulo="Unidade" valor={i.unidade ?? ''} vazio="Escolha" onChange={(v) => mudaItem(i.nItem, { unidade: v || null })}
+                    <Numero rotulo="Quantidade" casas={6} valor={i.quantidade} onChange={(v) => digitar(i.nItem, { quantidade: v })} />
+                    <CampoSelecao l={12} rotulo="Unidade" valor={i.unidade ?? ''} vazio="Escolha" onChange={(v) => digitar(i.nItem, { unidade: v || null })}
                       opcoes={[...(i.unidade && !unidades.some((u) => u.simbolo === i.unidade) ? [{ valor: i.unidade, texto: i.unidade }] : []), ...unidades.map((u) => ({ valor: u.simbolo, texto: u.simbolo }))]} />
                   </div>
                   {buscando === i.nItem
@@ -213,6 +220,7 @@ export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar
                     {c?.porUnidade && <span>{`Por unidade: ${c.porUnidade}`}</span>}
                     {c?.custo != null && c.custo > 0 && <span>{`Custo: R$ ${fmtNum(c.custo)}`}</span>}
                   </span>
+                  {c?.sugestao && (c.sugestao.quantidade !== i.quantidade || c.sugestao.unidade !== i.unidade) && <div><Botao pequeno onClick={() => mudaItem(i.nItem, c.sugestao!)}>{`Usar a medida padrão: ${mostrarNumero(c.sugestao.quantidade, 0)} ${c.sugestao.unidade}`}</Botao></div>}
                   {recados(c, ok)}
                   <div className={css.topoItem}>
                     <Botao pequeno onClick={() => setDados({ receita, itens: itens.filter((x) => x.nItem !== i.nItem) })}>Tirar da lista</Botao>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { conferido, faltaConferir, ingredienteEmBranco, margemDaReceita, opcoesDeLigacao, resumoDoResultado, simples, type ConferenciaItem, type ConferenciaReceita } from '../lib/receita-foto';
+import { aplicarMedidas, conferido, faltaConferir, ingredienteEmBranco, margemDaReceita, opcoesDeLigacao, resumoDoResultado, simples, type ConferenciaItem, type ConferenciaReceita } from '../lib/receita-foto';
 
 const conf = (p: Partial<ConferenciaItem> = {}): ConferenciaItem => ({ nItem: 1, id: 'c1', travas: [], avisos: [], parecidos: [], ligado: null, unidades: [], porUnidade: null, ...p });
 const rec = (p: Partial<ConferenciaReceita['receita']>) => ({ id: 'r', travas: [], avisos: [], produto: null, ...p });
@@ -26,4 +26,12 @@ test('margem só aparece quando o custo está completo', () => {
 test('textos', () => {
   assert.equal(faltaConferir(0, false), 'Tudo conferido.'); assert.equal(faltaConferir(0, true), 'Falta conferir o rendimento e o custo.'); assert.equal(faltaConferir(1, true), 'Falta conferir 1 ingrediente.'); assert.equal(faltaConferir(4, false), 'Faltam conferir 4 ingredientes.');
   assert.deepEqual(resumoDoResultado({ produtoId: 'p', produto: 'Pão', ingredientes: 4, novos: 1, modo: 'FORNADA' }), ['Ficha técnica salva.', '4 ingredientes.', '1 cadastrado agora, sem custo nem saldo.']);
+});
+
+test('medida padrão: entra quando o produto muda, nunca por cima do que foi digitado', () => {
+  const i = (nItem: number, quantidade: number | null, unidade: string | null) => ({ ...ingredienteEmBranco([]), nItem, quantidade, unidade });
+  const g = { quantidade: 240, unidade: 'g' }; const itens = [i(1, 240, 'mL'), i(2, 200, 'mL'), i(3, 5, 'g')];
+  const cs = [conf({ nItem: 1, sugestao: g }), conf({ nItem: 2, sugestao: g }), conf({ nItem: 3, sugestao: null })];
+  const novos = aplicarMedidas(itens, cs, new Set([2])); assert.deepEqual(novos.map((x) => [x.quantidade, x.unidade]), [[240, 'g'], [200, 'mL'], [5, 'g']]);
+  assert.equal(aplicarMedidas(novos, cs, new Set([2])), novos, 'sem mudança devolve a mesma lista, para não conferir em laço');
 });

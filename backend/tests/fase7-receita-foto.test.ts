@@ -22,6 +22,7 @@ import { expandirKitParaVenda, validarMudancaDeTipo } from '../src/modules/produ
 import { quantidadeLivre } from '../src/modules/clube/loja-clube.service.js';
 import { faltasDeIngredientes, fichasSemBaixa } from '../src/modules/comandas/operacao-restaurante.service.js';
 import { CHAVE_RECEITA, receitaFotoRoutes } from '../src/modules/produtos/receita-foto.routes.js';
+import { medidaPadrao } from '../src/modules/produtos/medida-caseira.js';
 import { gravarReceita, interpretarReceita, parecidos, quantidadeEscrita } from '../src/modules/produtos/receita-foto.service.js';
 
 const BANCO_DE_TESTE = /@(localhost|127\.0\.0\.1):5432\/nexus_os_test/.test(process.env.DATABASE_URL ?? '');
@@ -64,6 +65,20 @@ test('ingrediente encontra o produto do estoque sem confundir', () => {
   assert.equal(parecidos('farinha de trigo', p)[0].id, 'Farinha de Trigo Especial 5kg');
   assert.equal(parecidos('ovos', p)[0].id, 'Ovo branco'); assert.deepEqual(parecidos('sal', p), [{ id: 'SAL', nome: 'SAL', igual: true }]);
   assert.ok(parecidos('trigo', p).every((x) => !x.igual), 'só sugestão'); assert.deepEqual(parecidos('manteiga', p), []);
+});
+
+test('medida padrão: xícara 240 mL, e gramas conforme o ingrediente ou o estoque', () => {
+  const kg = ['kg', 'g']; const L = ['L', 'mL'];
+  const casos: Array<[number, string, string, string[] | null, string | null]> = [
+    [1, 'xícara', 'Leite', null, '240 mL'], [1, 'xícara', 'Leite integral', kg, '240 g'], [0.5, 'xícara (chá)', 'Açúcar', null, '100 g'], [2, 'xícaras de chá', 'Farinha de trigo', kg, '240 g'], [1, 'copo', 'Água morna', null, '200 mL'],
+    [1, 'colher de sopa', 'Manteiga sem sal', null, '14 g'], [1, 'colher (chá)', 'Sal', kg, '6 g'], [3, 'colheres de sopa', 'Óleo de soja', L, '45 mL'], [1, 'xícara de café', 'Água', null, '50 mL'], [1, 'xícara', 'Leite em pó', null, '120 g'],
+    [1, 'xícara', 'Calda especial', L, '240 mL'], [200, 'ml', 'Óleo', kg, '183 g'], [220, 'g', 'Óleo', L, '240 mL'],
+    // Sem peso seguro, continua pedindo para pesar.
+    [1, 'xícara', 'Farinha de amêndoas', kg, null], [1, 'xícara', 'Leite ninho', null, null], [1, 'xícara', 'Arroz cozido', kg, null], [1, 'colher', 'Sal', null, null], [2, 'colheres de sopa cheias', 'Cacau', null, null], [1, 'pitada', 'Sal', null, null], [1, 'xícara', 'Leite', ['UN'], null],
+    // O que já está numa unidade que serve não é tocado.
+    [300, 'g', 'Farinha de trigo', kg, null], [200, 'ml', 'Leite', null, null],
+  ];
+  for (const [n, u, nome, aceitas, esperado] of casos) { const m = medidaPadrao(n, u, nome, aceitas); assert.equal(m && `${m.quantidade} ${m.unidade}`, esperado, `${n} ${u} de ${nome}`); }
 });
 
 // ---------------------------------------------------------------- rotas e banco
@@ -186,7 +201,7 @@ test('xícara, unidade sem conversão, repetido e ingrediente novo', opcoes, asy
   const r = (await ler(l, bolo.id)).json; const receita = { produtoId: bolo.id, modo: 'FORNADA', rendimento: 1, trocar: false }; const it = r.itens;
   const travas = async () => (await conferir(l, r.leituraId, receita, it)).itens.map((i: any) => i.travas.join(' '));
   let t = await travas();
-  assert.match(t[0], /Na receita está “2 xícaras”\. Pese/); assert.match(t[0], /Não achei este ingrediente/); assert.match(t[1], /controlado em KG|controlado em kg/); assert.match(t[1], /converter de mL/);
+  assert.deepEqual([it[0].quantidade, it[0].unidade], [400, 'g'], '2 xícaras de açúcar na medida padrão'); assert.match(t[0], /Não achei este ingrediente/); assert.deepEqual([it[1].quantidade, it[1].unidade], [183, 'g'], 'óleo controlado em kg: 200 mL viram gramas'); assert.equal(t[1], '');
   Object.assign(it[0], { destino: 'NOVO', quantidade: 360, unidade: 'g' }); it[1].unidade = 'g'; it[2].destino = 'NOVO'; Object.assign(it[3], { destino: 'NOVO', nome: 'óleo de SOJA' });
   t = await travas(); assert.deepEqual(t.slice(0, 3), ['', '', '']); assert.match(t[3], /Já existe um produto com este nome/);
   Object.assign(it[3], { nome: 'cenoura' }); t = await travas(); assert.match(t[2], /mais de uma vez/); assert.match(t[3], /mais de uma vez/);
@@ -194,8 +209,24 @@ test('xícara, unidade sem conversão, repetido e ingrediente novo', opcoes, asy
   const ok = await salvar(l, r.leituraId, receita, it); assert.equal(ok.status, 201, JSON.stringify(ok.json)); assert.equal(ok.json.novos, 3);
   const novos = await prisma.produto.findMany({ where: { empresaId: l.id, origem: 'IA' }, include: { tipoProduto: true, estoques: true }, orderBy: { nome: 'asc' } });
   assert.deepEqual(novos.map((n) => [n.nome, n.unidade, n.tipoProduto!.codigo, n.enviaCozinha, n.estoques.length]), [['Açúcar', 'kg', 'INSUMO', false, 1], ['Cenoura', 'kg', 'INSUMO', false, 1], ['Ovos', 'UN', 'INSUMO', false, 1]]);
-  const comp = await prisma.composicaoKit.findMany({ where: { empresaId: l.id }, orderBy: { ordem: 'asc' } }); assert.deepEqual(comp.map((x) => Number(x.quantidadePorKit)), [0.36, 0.2, 0.25, 3]);
+  const comp = await prisma.composicaoKit.findMany({ where: { empresaId: l.id }, orderBy: { ordem: 'asc' } }); assert.deepEqual(comp.map((x) => Number(x.quantidadePorKit)), [0.36, 0.183, 0.25, 3]);
   assert.equal(comp[1].ingredienteProdutoId, oleo.id);
+});
+
+test('xícara: a tela abre com a medida padrão, pede conferência e troca mL por gramas com o produto do estoque', opcoes, async () => {
+  const l = await novaLoja(); const bolo = await produto(l, 'Bolo de fubá', { precoVenda: 30 });
+  const leite = await produto(l, 'Leite de caixinha', { unidade: 'KG', custo: 5 }, 10); await produto(l, 'Açúcar', { unidade: 'KG', custo: 4 }, 10); await produto(l, 'Farinha de amêndoas', { unidade: 'KG', custo: 60 }, 5);
+  ia = responde(com({ itens: [linha('Leite', '1', 'xícara'), linha('Açúcar', '1/2', 'xícara'), linha('Farinha de amêndoas', '1', 'xícara')], duvidas: [{ campo: 'quantidade', linha: 2, motivo: 'borrado' }] }));
+  const r = (await ler(l, bolo.id)).json; const receita = { produtoId: bolo.id, modo: 'FORNADA', rendimento: 1, trocar: false };
+  assert.deepEqual(r.itens.map((i: any) => [i.quantidade, i.unidade]), [[240, 'mL'], [100, 'g'], [null, null]]);
+  assert.deepEqual(r.conferencia.itens[1].avisos.filter((x: string) => /Medida|incerta/.test(x)), ['Medida padrão: 1/2 xícara = 100 g. Confira.', 'Leitura incerta: borrado']);
+  Object.assign(r.itens[0], { destino: 'EXISTENTE', produtoId: leite.id });
+  const c = await conferir(l, r.leituraId, receita, r.itens);
+  assert.match(c.itens[0].travas.join(), /converter de mL/);   assert.deepEqual(c.itens[0].sugestao, { quantidade: 240, unidade: 'g' }); assert.match(c.itens[2].travas.join(), /Na receita está “1 xícara”\. Pese/);
+  assert.equal((await salvar(l, r.leituraId, receita, r.itens)).status, 422);
+  Object.assign(r.itens[0], c.itens[0].sugestao); Object.assign(r.itens[2], { quantidade: 96, unidade: 'g' });
+  assert.equal((await salvar(l, r.leituraId, receita, r.itens)).status, 201);
+  assert.deepEqual((await prisma.composicaoKit.findMany({ where: { empresaId: l.id }, orderBy: { ordem: 'asc' } })).map((x) => Number(x.quantidadePorKit)), [0.24, 0.1, 0.096]);
 });
 
 test('ficha que já existe só troca com o aceite; massa pronta entra no prato na hora, não em outra fornada', opcoes, async () => {
