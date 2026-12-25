@@ -206,6 +206,20 @@
 .nomeAviso { display: flex; flex-direction: column; flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .qtdAviso { margin-left: auto; white-space: nowrap; }
 
+/* Revisão do pedido automático: produto, quantidade, fornecedor e valor em uma linha; no celular, empilha. */
+.itemPedido { display: grid; grid-template-columns: minmax(220px, 1fr) 190px 200px 110px 128px; gap: var(--pf-2) var(--pf-4); align-items: start; padding: var(--pf-3) 0; border-top: var(--pf-borda); }
+.itemPedido:last-child { padding-bottom: 0; }
+.itemFora > :not(:last-child) { opacity: 0.45; }
+.motivoPedido { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--pf-3); margin-top: var(--pf-1); }
+.campoQtd { display: flex; align-items: center; gap: var(--pf-2); }
+.valorPedido { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; line-height: var(--pf-campo-altura); }
+.fimItem { display: flex; justify-content: flex-end; align-items: center; min-height: var(--pf-campo-altura); }
+@media (max-width: 1000px) {
+  .itemPedido { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .itemPedido > :first-child { grid-column: 1 / -1; }
+  .valorPedido { text-align: left; }
+}
+
 /* ---------------------------------------------------------------- tabelas */
 .tabelaCaixa { width: 100%; overflow-x: auto; border: var(--pf-borda); border-radius: var(--pf-raio); }
 .tabela { width: 100%; border-collapse: collapse; font-size: var(--pf-fonte-campo); }

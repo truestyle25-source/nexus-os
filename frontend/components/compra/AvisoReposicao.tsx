@@ -10,14 +10,17 @@ import { CHAVE_VISTOS, avisosNovos, lerVistos, marcarVistos, textoAcaba, textoEn
 
 const NA_FAIXA = 5;
 
-export default function AvisoReposicao() {
+/** `montar` (só para quem pode criar pedido) abre a revisão da filial. Sem aviso na tela, `aoFicarSemAviso` pede o botão no topo. */
+export default function AvisoReposicao({ aoFicarSemAviso, montar }: { aoFicarSemAviso: (sem: boolean) => void; montar?: (filialId: string) => void }) {
   const [itens, setItens] = useState<Item[]>([]);
+  const [ligado, setLigado] = useState(false);
   const [todos, setTodos] = useState(false);
+  useEffect(() => aoFicarSemAviso(ligado && !itens.length), [aoFicarSemAviso, ligado, itens.length]);
   useEffect(() => {
     let vivo = true;
     // O aviso é um extra: se falhar, a tela de Compras segue igual.
     compraApi.avisosReposicao()
-      .then((r) => { if (vivo) setItens(avisosNovos(r.itens, lerVistos(localStorage.getItem(CHAVE_VISTOS)))); })
+      .then((r) => { if (!vivo) return; setLigado(r.ligado); setItens(avisosNovos(r.itens, lerVistos(localStorage.getItem(CHAVE_VISTOS)))); })
       .catch(falhaIgnorada('compras: aviso de reposição'));
     return () => { vivo = false; };
   }, []);
@@ -35,6 +38,7 @@ export default function AvisoReposicao() {
       acoes={<>
         {itens.length > NA_FAIXA && <Botao pequeno onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : 'Ver todos'}</Botao>}
         <Botao pequeno onClick={jaVi} titulo="Esconde estes avisos por 7 dias neste aparelho. O produto volta antes se acabar.">Já vi</Botao>
+        {montar && <Botao pequeno primario onClick={() => montar(itens[0].filialId)}>Montar pedido</Botao>}
       </>}>
       <ul className={s.listaAvisos}>
         {(todos ? itens : itens.slice(0, NA_FAIXA)).map((i) => (

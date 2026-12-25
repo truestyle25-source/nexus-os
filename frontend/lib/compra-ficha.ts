@@ -1,6 +1,7 @@
 // Módulo Compras: tipos e chamadas à API (ficha da compra, painel, recebimentos, NF, envio).
 // Toda regra (fluxo de status, recebimento, financeiro, permissões) é validada no servidor.
 import type { AvisoReposicao } from './avisos-reposicao';
+import type { CorpoPedidos, PedidoCriado, Sugestao } from './pedido-automatico';
 import api from './api';
 
 export type Id = string;
@@ -60,6 +61,8 @@ export const compraApi = {
   configuracao: (exigeAprovacao: boolean) => api.put(`${b}/configuracao`, { exigeAprovacao }).then((r) => r.data),
   listar: (params: Record<string, unknown>) => api.get<any[]>(b, { params }).then((r) => r.data),
   avisosReposicao: () => api.get<{ ligado: boolean; itens: AvisoReposicao[] }>(`${b}/avisos-reposicao`).then((r) => r.data),
+  sugestaoPedidos: (filialId?: Id) => api.get<{ ligado: false } | ({ ligado: true } & Sugestao)>(`${b}/sugestao-pedidos`, { params: filialId ? { filialId } : {} }).then((r) => r.data),
+  criarPedidosAutomaticos: (dados: CorpoPedidos, chave: string) => api.post<{ repetido: boolean; compras: PedidoCriado[] }>(`${b}/pedidos-automaticos`, dados, { headers: { 'x-idempotency-key': chave } }).then((r) => r.data),
   recebimentos: (params: Record<string, unknown>) => api.get<any[]>(`${b}/recebimentos`, { params }).then((r) => r.data),
   notas: (params: Record<string, unknown>) => api.get<any[]>(`${b}/notas-fiscais`, { params }).then((r) => r.data),
   historico: (compraId?: Id) => api.get<any[]>(`${b}/historico`, { params: compraId ? { compraId } : {} }).then((r) => r.data),
@@ -86,5 +89,5 @@ export function calcularTotais(itens: Array<{ quantidade: number; valorUnit: num
   return { produtos, total: arred(produtos - (desconto || 0) + (frete || 0) + (outras || 0)) };
 }
 
-/** Chave de idempotência do recebimento (uma por confirmação na tela). */
+/** Chave de idempotência (uma por confirmação na tela: recebimento, pedidos automáticos). */
 export const novaChave = () => `rec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
