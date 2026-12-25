@@ -23,6 +23,6 @@
   :global(#nx-conteudo):has(.lado) { overflow: visible; }
   /* Bloco, não grade: dentro de uma linha de grade a foto não acompanharia a rolagem. */
   .lado { display: block; }
-  .foto { z-index: 3; top: 57px; background: var(--nx-surface); padding: var(--pf-2) 0; margin-bottom: var(--pf-3); }
+  .foto { z-index: 3; top: var(--foto-topo, 57px); background: var(--nx-surface); padding: var(--pf-2) 0; margin-bottom: var(--pf-3); }
   .quadro { max-height: 30vh; }
 }

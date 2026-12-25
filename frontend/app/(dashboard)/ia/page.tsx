@@ -28,6 +28,8 @@ import {
   AlertTriangle,
   Bell,
   ClipboardCheck,
+  Camera,
+  Paperclip,
 } from "lucide-react";
 import api, { getToken } from "@/lib/api";
 import { mensagemDeErroApi } from "@/lib/erros-api";
@@ -38,8 +40,11 @@ import { Aprovacoes, Automacoes, Inteligencia } from "@/components/nexus-ai/Auto
 import { AvaliarResposta } from "@/components/nexus-ai/AvaliarResposta";
 import EsferaVoz from "@/components/nexus-ai/EsferaVoz";
 import { falhaIgnorada } from '@/lib/falha-ignorada';
+import { ACEITA_NOTA, ehPdf } from "@/lib/arquivo-nota";
+import EntradaFoto from "@/components/compra/EntradaFoto";
+import { estilos as ficha } from "@/components/produto/ui";
 
-type Message = { id: string; role: "user" | "assistant"; text: string; erro?: boolean; detalhes?: ResultadoIA["detalhes"]; execucaoId?: string | null; status?: string };
+type Message = { id: string; role: "user" | "assistant"; text: string; erro?: boolean; detalhes?: ResultadoIA["detalhes"]; execucaoId?: string | null; status?: string; /** Nome do arquivo enviado, não é pergunta. */ anexo?: boolean };
 type Painel = null | "historico" | "memoria" | "documentos" | "inteligencia" | "aprovacoes" | "automacoes";
 
 /** Selo de verificação e fontes (NEXUS AI): números conferidos com os dados das ferramentas. */
@@ -165,7 +170,7 @@ export default function Page() {
   const recentes = useMemo(
     () =>
       messages
-        .filter((m) => m.role === "user")
+        .filter((m) => m.role === "user" && !m.anexo)
         .filter((m) => !buscaConversa.trim() || m.text.toLowerCase().includes(buscaConversa.trim().toLowerCase()))
         .slice(-5)
         .reverse(),
@@ -496,6 +501,7 @@ export default function Page() {
       window.speechSynthesis.cancel();
     }
     setMessages([]);
+    setNota(null);
     setConversaId(null);
     setPainel(null);
     setInput("");
@@ -518,6 +524,7 @@ export default function Page() {
   };
 
   const abrirPainel = (p: Painel) => {
+    setNota(null);
     if (isVoiceMode) exitVoiceMode();
     // No celular a barra lateral cobre a tela: fecha para mostrar o painel escolhido.
     if (typeof window !== "undefined" && window.innerWidth <= 768) setSidebarOpen(false);
@@ -562,38 +569,44 @@ export default function Page() {
     }
   };
 
+  // Anexo da conversa (plano da IA, Fase 5): foto, imagem ou PDF da nota do fornecedor. Abre a MESMA
+  // conferência de Compras › Entrada por foto; nada é lançado sem a pessoa conferir.
+  const [nota, setNota] = useState<{ arquivos: File[]; fotosMaximas: number } | null>(null);
+  const [menuAnexo, setMenuAnexo] = useState(false);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const responder = (text: string, erro = false) => setMessages((p) => [...p, { id: `${Date.now()}-anexo-${p.length}`, role: "assistant", text, erro }]);
+
   const handlePlus = () => {
-    fileInputRef.current?.click();
+    // No celular a pessoa escolhe entre a câmera e um arquivo; no computador abre direto a escolha do arquivo.
+    if (window.matchMedia("(pointer: coarse)").matches) setMenuAnexo((v) => !v);
+    else fileInputRef.current?.click();
   };
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    // O NEXUS OS não tem endpoint de anexo no chat da IA: `POST /rh/documentos`
-    // (o único upload real) pertence ao RH e exige entidadeId de Funcionario,
-    // Advertencia, Suspensao ou Desligamento. Enviar o arquivo para a IA seria
-    // fingir uma análise que não acontece. A tela informa o limite real.
-    setMessages((p) => [
-      ...p,
-      {
-        id: `${Date.now()}-anexo`,
-        role: "assistant",
-        text:
-          `O arquivo "${file.name}" (${(file.size / 1024).toFixed(1)} KB) foi selecionado, ` +
-          `mas o NEXUS OS ainda não aceita anexo na conversa com a IA — o único upload ` +
-          `disponível é o de documentos do RH (Configurações > RH > Documentos). ` +
-          `Nenhum conteúdo do arquivo foi enviado ao modelo.`,
-        erro: true,
-      },
-    ]);
-    // Limpa o input para permitir reescolher o mesmo arquivo depois.
-    e.target.value = "";
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arquivos = Array.from(e.target.files ?? []);
+    e.target.value = ""; // permite reescolher o mesmo arquivo depois
+    setMenuAnexo(false);
+    if (!arquivos.length) return;
+    setMessages((p) => [...p, { id: `${Date.now()}-envio`, role: "user", text: arquivos.map((a) => a.name).join(", "), anexo: true }]);
+    if (!arquivos.every((a) => ehPdf(a) || a.type.startsWith("image/"))) {
+      responder("Aqui eu recebo a foto, a imagem ou o PDF da nota do fornecedor. O arquivo XML entra em Compras › Entrada por XML.", true);
+      return;
+    }
+    try {
+      const { data } = await api.get<{ ligada: boolean; configurada: boolean; fotosMaximas: number }>("/api/v1/compras/foto-situacao");
+      if (!data.ligada) responder("A leitura de nota por foto está desligada. Ligue em Configurações › Estoque › Entrada de nota por foto.", true);
+      else if (!data.configurada) responder("A leitura por foto está indisponível agora. Tente de novo em alguns minutos ou use o XML da nota.", true);
+      else setNota({ arquivos, fotosMaximas: data.fotosMaximas });
+    } catch (err) { responder(mensagemDeErroApi(err, "Não foi possível abrir o arquivo agora. Tente de novo."), true); }
   };
 
   return (
-    <div className="nexus-root">
+    <div className={nota ? "nexus-root com-nota" : "nexus-root"}>
       <style>{`
 .nexus-root{height:100dvh;width:100%;background:var(--nx-canvas);color:var(--nx-ink);display:flex;font-family:Inter,system-ui;overflow:hidden;position:relative}
+        /* Na conferência da nota, desconta o topo do sistema: o rodapé com "Continuar" fica sempre à vista. */
+        .nexus-root.com-nota{height:calc(100dvh - 57px)}
+        @media(min-width:1024px){.nexus-root.com-nota{height:calc(100dvh - 72px)}}
         .nexus-bg{position:fixed;inset:0;pointer-events:none;overflow:hidden}
         .nexus-bg-a{position:absolute;top:-128px;left:50%;transform:translateX(-50%);width:900px;height:600px;background:color-mix(in srgb,var(--nx-accent) 12%,transparent);filter:blur(140px);border-radius:999px}
         .nexus-bg-b{position:absolute;bottom:-128px;left:-128px;width:600px;height:600px;background:color-mix(in srgb,var(--nx-accent-2) 10%,transparent);filter:blur(140px);border-radius:999px}
@@ -770,7 +783,7 @@ export default function Page() {
             )}
           </div>
           <div style={{ fontSize: 11, letterSpacing: 1, color: "var(--nx-ink-3)", margin: "16px 0 8px", fontWeight: 600 }}>Recentes</div>
-          {messages.length === 0 ? (
+          {!messages.some((m) => m.role === "user" && !m.anexo) ? (
             <div
               style={{
                 padding: "12px",
@@ -875,6 +888,7 @@ export default function Page() {
                 color: isVoiceMode ? "var(--nx-red)" : "var(--nx-accent-ink)",
               }}
               onClick={() => (isVoiceMode ? exitVoiceMode() : enterVoiceMode())}
+              disabled={!!nota}
             >
               <Waves size={14} />
               {isVoiceMode ? "Modo Texto" : "Modo Voz"}
@@ -972,7 +986,14 @@ export default function Page() {
           </div>
         ) : (
           /* MODO TEXTO (Padrão) */
-          painel ? (
+          nota ? (
+            <div className="chat-area" style={{ padding: 0 }}>
+              <div className={ficha.ficha} style={{ "--foto-topo": "0px" } as React.CSSProperties}>
+                <EntradaFoto iniciais={nota.arquivos} fotosMaximas={nota.fotosMaximas} aoFechar={() => { setNota(null); responder("A nota não foi lançada."); }}
+                  aoConcluir={(_id, texto) => { setNota(null); responder(texto); }} />
+              </div>
+            </div>
+          ) : painel ? (
             <div className="chat-area"><div className="chat-inner">
               <button className="pill" onClick={() => setPainel(null)} style={{ marginBottom: 8 }}><X size={14} />Voltar à conversa</button>
               {painel === "memoria" ? <MemoriaEmpresa /> : painel === "documentos" ? <DocumentosEmpresa /> : painel === "inteligencia" ? <Inteligencia onInvestigar={(p) => { setPainel(null); void handleSendMessage(p, "texto"); }} /> : painel === "aprovacoes" ? <Aprovacoes /> : painel === "automacoes" ? <Automacoes /> : (
@@ -1029,11 +1050,18 @@ export default function Page() {
 
             {/* Input inferior no Modo Texto */}
             <div className="input-wrap">
+              {menuAnexo && (
+                <div style={{ maxWidth: 760, margin: "0 auto 10px", display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button className="pill" onClick={() => cameraRef.current?.click()}><Camera size={16} />Tirar foto da nota</button>
+                  <button className="pill" onClick={() => fileInputRef.current?.click()}><Paperclip size={16} />Enviar imagem ou PDF</button>
+                </div>
+              )}
               <div className="input-pill">
-                <button className="circle-btn circle-plus" onClick={handlePlus} title="Anexar arquivo">
+                <button className="circle-btn circle-plus" onClick={handlePlus} title="Enviar nota do fornecedor (foto, imagem ou PDF)">
                   <Plus size={18} />
                 </button>
-                <input ref={fileInputRef} type="file" style={{ display: "none" }} onChange={handleFile} />
+                <input ref={fileInputRef} type="file" accept={`${ACEITA_NOTA},.xml`} multiple style={{ display: "none" }} onChange={(e) => void handleFile(e)} aria-label="Foto ou PDF da nota" />
+                <input ref={cameraRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={(e) => void handleFile(e)} aria-label="Foto da câmera" />
 
                 {/* Input "Fale ou digite..." -> chama com origem 'texto' */}
                 <input

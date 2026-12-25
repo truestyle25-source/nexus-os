@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { criarTradutor } from '../lib/traducao/motor';
+import { ehPdf } from '../lib/arquivo-nota';
 import { confirmacoes, duvidasAbertas, itemVazio, medidasDeEnvio, mostrarChave, mostrarDocumento, mostrarNumero, numeroDigitado, porCampo, soDigitos, textoFalta, type Duvida } from '../lib/nota-foto';
 
 const d = (id: string, campo: string, impeditiva = false): Duvida => ({ id, campo, motivo: 'x', impeditiva });
@@ -31,9 +32,13 @@ test('traduções da entrada por foto em inglês e espanhol', () => {
   const rs = (v: string) => `R$ ${v}`;
   for (const l of ['en', 'es']) {
     const t = criarTradutor(JSON.parse(readFileSync(new URL(`../lib/traducao/${l}.json`, import.meta.url), 'utf8')));
-    for (const f of ['Entrada pela foto da nota', 'Ler a nota', 'Confira a nota com a foto', 'Conferi', textoFalta(0), textoFalta(1), textoFalta(3), `Quantidade × preço dá ${rs('400,00')}, e a linha diz ${rs('250,00')}.`,
+    for (const f of ['Entrada pela foto da nota', 'Ler a nota', 'Escolher foto ou PDF', 'Este PDF tem 5 páginas e só cabem mais 4. Para notas longas, use o XML.', 'A nota não foi lançada.', 'Confira a nota com a foto', 'Conferi', textoFalta(0), textoFalta(1), textoFalta(3), `Quantidade × preço dá ${rs('400,00')}, e a linha diz ${rs('250,00')}.`,
       `Os boletos somam ${rs('1,00')}, e a nota é de ${rs('2,00')}. Corrija os boletos ou retire todos para lançar à vista.`, 'A chave de acesso tem 44 números; aqui há 40.', 'Informe o vencimento do boleto.', 'Confira o vencimento e o valor deste boleto.']) {
       const r = t(f); assert.ok(r && r !== f, `${l}: ${f} → ${r}`); assert.doesNotMatch(r!, /\b(nota|conferir|linha|Informe|foto da)\b/i, `${l}: ${r}`);
     }
   }
+});
+
+test('PDF é reconhecido pelo tipo ou pelo nome', () => {
+  assert.ok(ehPdf({ name: 'nota.PDF', type: '' })); assert.ok(ehPdf({ name: 'x', type: 'application/pdf' })); assert.equal(ehPdf({ name: 'pdf.jpg', type: 'image/jpeg' }), false);
 });

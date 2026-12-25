@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
+    "prebuild": "node scripts/copiar-pdfjs.mjs",
     "build": "next build",
     "start": "next start",
     "test": "tsx --test tests/*.test.ts",
@@ -15,6 +16,7 @@
     "dexie": "^4.4.6",
     "lucide-react": "^1.46.0",
     "next": "16.5.1",
+    "pdfjs-dist": "6.5.438",
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "recharts": "^2.15.4"
