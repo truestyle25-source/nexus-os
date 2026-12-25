@@ -1,7 +1,7 @@
 'use client';
 /**
- * Leitura por foto (plano da IA, Fases 5 e 6): escolher as páginas (câmera, imagem ou PDF) e mostrar a
- * foto ao lado da conferência. Cada tela (nota, cardápio) cuida só dos campos dela.
+ * Leitura por foto (plano da IA, Fases 5 a 7): escolher as páginas (câmera, imagem ou PDF) e mostrar a
+ * foto ao lado da conferência. Cada tela (nota, cardápio, receita) cuida só dos campos dela.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Aviso, Botao, Secao } from '@/components/produto/ui';

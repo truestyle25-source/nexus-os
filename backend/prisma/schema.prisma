@@ -530,6 +530,9 @@ model Produto {
   descricao                    String?
   status                       StatusGeral                @default(ATIVO)
   ehKit                        Boolean                    @default(false)
+  /// Quantas unidades a ficha técnica rende (30 pães). Nulo = a ficha descreve 1 unidade.
+  /// `ComposicaoKit.quantidade` é da receita inteira; `quantidadePorKit` já vem dividido.
+  rendimentoReceita            Decimal?                   @db.Decimal(14, 3)
   // ---- Cadastro ERP (2026-11-21). Todos opcionais ou com padrão: nenhum dado existente muda. ----
   referencia                   String?
   descricaoResumida            String?
@@ -629,7 +632,7 @@ model ComposicaoKit {
   empresa              Empresa  @relation(fields: [empresaId], references: [id], onDelete: Restrict)
   kitProdutoId         String
   ingredienteProdutoId String
-  quantidadePorKit     Decimal  @db.Decimal(12, 3) // quantidade por kit na UNIDADE BASE do componente (é o que baixa do estoque)
+  quantidadePorKit     Decimal  @db.Decimal(18, 9) // quantidade por kit na UNIDADE BASE do componente (é o que baixa do estoque)
   // Composição informada pelo usuário (2026-11-21): quantidade na unidade escolhida (ex.: 500 g de um insumo em kg).
   // Nulos nas linhas antigas = a quantidade foi informada direto na unidade base.
   unidadeId            String?
@@ -5973,7 +5976,7 @@ model LeituraFoto {
   empresaId     String
   empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
   usuarioId     String
-  /// NOTA | CARDAPIO
+  /// NOTA | CARDAPIO | RECEITA
   tipo          String
   /// LIDA | FALHOU | USADA
   situacao      String

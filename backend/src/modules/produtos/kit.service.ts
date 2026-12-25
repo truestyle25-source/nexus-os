@@ -1,7 +1,7 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type TipoProdutoEnum } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../lib/prisma.js';
-import { Conflito, ErroDeNegocio } from '../../lib/erros.js';
+import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { converterUnidade } from '../estoque/conversao.service.js';
 import { registrarHistoricoPrecos } from './produto-campos.js';
 
@@ -17,14 +17,22 @@ import { registrarHistoricoPrecos } from './produto-campos.js';
  * estocada em kg); `quantidadePorKit` guarda a conversão para a UNIDADE BASE do componente, que é
  * o que sai do estoque. Conversões só pelas regras cadastradas (mesma dimensão, ou fator de
  * conversão do produto) — nunca por suposição.
+ *
+ * Rendimento (2026-12-25): `Produto.rendimentoReceita` diz quantas unidades a ficha rende. As quantidades
+ * informadas são da receita inteira e `quantidadePorKit` guarda a divisão com 9 casas, para que produzir
+ * a receita inteira baixe exatamente a receita inteira. Nulo = a ficha descreve 1 unidade.
  */
 
 type Tx = Prisma.TransactionClient | typeof prisma;
 
 export const CODIGO_TIPO_KIT = 'KIT' as const;
-const CASAS_ESTOQUE = 3;
+export const CASAS_ESTOQUE = 3;
+const CASAS_POR_UNIDADE = 9;
 
 const arred = (n: number, casas = 2) => Math.round((n + Number.EPSILON) * 10 ** casas) / 10 ** casas;
+
+/** Tipos feitos em fornada: "Produzir" baixa os ingredientes, e a venda baixa o produto pronto. */
+export const TIPOS_FORNADA: TipoProdutoEnum[] = ['FABRICADO', 'PRODUTO_ACABADO', 'FABRICA'];
 
 /** Este produto é do tipo KIT? */
 export async function produtoEhTipoKit(tx: Tx, empresaId: string, tipoProdutoId: string | null | undefined): Promise<boolean> {
@@ -40,7 +48,9 @@ async function unidadeBase(tx: Tx, empresaId: string, produto: { unidadeBaseId: 
     const u = await tx.unidade.findFirst({ where: { id: produto.unidadeBaseId, empresaId }, select: sel });
     if (u) return { ...u, fatorCanonico: Number(u.fatorCanonico) };
   }
-  const porSimbolo = await tx.unidade.findFirst({ where: { empresaId, simbolo: produto.unidade, ativo: true }, select: sel });
+  // "KG" do cadastro antigo é o "kg" do catálogo (mesma regra de conversao.service): sem isso, g não era oferecido.
+  const porSimbolo = await tx.unidade.findFirst({ where: { empresaId, simbolo: produto.unidade, ativo: true }, select: sel })
+    ?? await tx.unidade.findFirst({ where: { empresaId, simbolo: { equals: produto.unidade.trim(), mode: 'insensitive' }, ativo: true }, select: sel, orderBy: { createdAt: 'asc' } });
   return porSimbolo
     ? { ...porSimbolo, fatorCanonico: Number(porSimbolo.fatorCanonico) }
     : { id: null, simbolo: produto.unidade, nome: produto.unidade, dimensaoId: null, fatorCanonico: 1 };
@@ -235,6 +245,84 @@ export async function atualizarCustoDoKit(
   return novoCusto;
 }
 
+export interface ComponenteInformado { produtoId: string; quantidade?: number; unidadeId?: string | null; quantidadePorKit?: number }
+const porUnidade = (base: number, rendimento: number) => new Decimal(base).dividedBy(rendimento).toDecimalPlaces(CASAS_POR_UNIDADE);
+
+/**
+ * Grava a composição (kit ou ficha técnica) no lugar da anterior, com todas as regras. `rendimento`
+ * diz para quantas unidades são as quantidades; `undefined` mantém o que a ficha já tem.
+ */
+export async function gravarComposicao(tx: Prisma.TransactionClient, p: { empresaId: string; produtoId: string; componentes: ComponenteInformado[]; rendimento?: number | null; usuarioId: string }) {
+  const { empresaId, produtoId } = p;
+  const ids = p.componentes.map((c) => c.produtoId);
+  const lock = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "Produto"
+    WHERE "id" = ${produtoId} AND "empresaId" = ${empresaId}
+    FOR UPDATE
+  `;
+  if (!lock.length) throw NaoEncontrado('Produto não encontrado nesta empresa.');
+  const kit = await tx.produto.findFirst({ where: { id: produtoId, empresaId } });
+  if (!kit) throw NaoEncontrado('Produto não encontrado nesta empresa.');
+  const tipoKit = await produtoEhTipoKit(tx, empresaId, kit.tipoProdutoId);
+  // Sem o campo (telas antigas), vale o rendimento que a ficha já tem.
+  const rendimento = p.rendimento === undefined ? (kit.rendimentoReceita ? Number(kit.rendimentoReceita) : null) : p.rendimento;
+  const divisor = rendimento ?? 1;
+  if (tipoKit && divisor !== 1) throw new ErroDeNegocio('A composição do kit descreve 1 unidade: o rendimento só vale para produto fabricado.', 400);
+  if (divisor !== 1 && p.componentes.some((c) => c.quantidade === undefined)) throw Conflito(`Esta ficha técnica rende ${divisor}. Altere os ingredientes na aba Ficha técnica do produto.`);
+  if (!tipoKit && !ids.length) throw new ErroDeNegocio('A ficha técnica precisa de ao menos um ingrediente.', 400);
+
+  const ingredientes = ids.length
+    ? await (async () => {
+        const locks = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Produto"
+          WHERE "empresaId" = ${empresaId} AND "id" IN (${Prisma.join(ids)})
+          ORDER BY "id" FOR UPDATE
+        `;
+        if (locks.length !== ids.length) throw NaoEncontrado('Componente não encontrado nesta empresa.');
+        return tx.produto.findMany({
+          where: { id: { in: ids }, empresaId },
+          select: { id: true, nome: true, status: true, ehKit: true, unidade: true, unidadeBaseId: true, tipoProduto: { select: { codigo: true } } },
+        });
+      })()
+    : [];
+  const porId = new Map(ingredientes.map((p) => [p.id, p]));
+  for (const c of p.componentes) {
+    const ing = porId.get(c.produtoId);
+    if (!ing) throw NaoEncontrado('Componente não encontrado nesta empresa.');
+    if (ing.status !== 'ATIVO') throw new ErroDeNegocio(`${ing.nome} está inativo e não pode entrar na composição.`, 409);
+    if (ing.tipoProduto?.codigo === CODIGO_TIPO_KIT) throw new ErroDeNegocio(`${ing.nome} é um kit: kits não podem compor outros kits.`, 409);
+    if (!tipoKit && ing.ehKit) throw NaoEncontrado('Ingrediente invalido, inativo ou kit acabado.');
+  }
+  await verificarCiclo(tx, empresaId, produtoId, ids);
+
+  // Converte cada quantidade para a base do componente (só com regra cadastrada).
+  const linhas = [];
+  for (let i = 0; i < p.componentes.length; i += 1) {
+    const c = p.componentes[i];
+    const ing = porId.get(c.produtoId)!;
+    const conv = c.quantidade !== undefined
+      ? await quantidadeNaBase(tx, empresaId, ing, c.quantidade, c.unidadeId)
+      : await quantidadeNaBase(tx, empresaId, ing, c.quantidadePorKit!, null);
+    linhas.push({
+      empresaId, kitProdutoId: produtoId, ingredienteProdutoId: c.produtoId, ordem: i,
+      quantidadePorKit: porUnidade(conv.quantidadeBase, divisor),
+      quantidade: c.quantidade ?? c.quantidadePorKit!,
+      unidadeId: conv.unidadeId,
+      _rotulo: `${c.quantidade ?? c.quantidadePorKit} ${conv.unidadeSimbolo} = ${conv.quantidadeBase} ${conv.baseSimbolo}`,
+    });
+  }
+
+  const antes = await lerComposicao(tx, empresaId, produtoId, true);
+  await tx.composicaoKit.deleteMany({ where: { empresaId, kitProdutoId: produtoId } });
+  if (linhas.length) await tx.composicaoKit.createMany({ data: linhas.map(({ _rotulo: _r, ...l }) => l) });
+  await tx.produto.update({ where: { id: produtoId }, data: { ehKit: linhas.length > 0, rendimentoReceita: linhas.length ? rendimento : null } });
+  const custoNovo = tipoKit
+    ? await atualizarCustoDoKit(tx, empresaId, produtoId, { usuarioId: p.usuarioId, justificativa: 'Custo recalculado pela composição do kit' })
+    : null;
+  const depois = await lerComposicao(tx, empresaId, produtoId, true);
+  return { antes, depois, custoNovo, tipoKit };
+}
+
 export interface ComponenteBaixa {
   produtoId: string;
   nome: string;
@@ -295,6 +383,8 @@ export async function validarMudancaDeTipo(
     }
   }
   if (!eraKit && seraKit) {
+    const ficha = await tx.produto.findFirst({ where: { id: produto.id, empresaId }, select: { rendimentoReceita: true } });
+    if (ficha?.rendimentoReceita && Number(ficha.rendimentoReceita) !== 1) throw Conflito(`A ficha técnica deste produto rende ${Number(ficha.rendimentoReceita)}, e o kit é montado de 1 em 1. Refaça a ficha para 1 unidade antes de mudar o tipo para Kit.`);
     const usos = await tx.composicaoKit.count({ where: { empresaId, ingredienteProdutoId: produto.id } });
     if (usos > 0) throw Conflito(`Este produto é componente de ${usos} kit(s) ou ficha(s) técnica(s). Um kit não pode compor outro kit: retire-o dessas composições antes de mudar o tipo para Kit.`);
     const saldo = await tx.estoque.aggregate({ where: { empresaId, produtoId: produto.id }, _sum: { quantidade: true } });

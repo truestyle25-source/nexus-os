@@ -104,11 +104,12 @@ export async function precificar(tx: Tx, p: { empresaId: string; filialId: strin
 async function composicaoDosKits(tx: Tx, empresaId: string, produtoIds: string[]): Promise<Map<string, Array<{ produtoId: string; porKit: number }>>> {
   const kits = new Map<string, Array<{ produtoId: string; porKit: number }>>();
   if (!produtoIds.length) return kits;
-  const produtos = await tx.produto.findMany({ where: { id: { in: produtoIds }, empresaId }, select: { id: true, ehKit: true, tipoProdutoId: true } });
+  const produtos = await tx.produto.findMany({ where: { id: { in: produtoIds }, empresaId }, select: { id: true, tipoProdutoId: true } });
   const kitPorTipo = new Map<string | null, boolean>();
   for (const p of produtos) {
     if (!kitPorTipo.has(p.tipoProdutoId)) kitPorTipo.set(p.tipoProdutoId, await produtoEhTipoKit(tx, empresaId, p.tipoProdutoId));
-    if (p.ehKit || kitPorTipo.get(p.tipoProdutoId)) kits.set(p.id, []);
+    // Mesma regra da venda: só o tipo Kit usa os componentes. O que é fabricado (pão, bolo) sai do próprio saldo.
+    if (kitPorTipo.get(p.tipoProdutoId)) kits.set(p.id, []);
   }
   if (!kits.size) return kits;
   const linhas = await tx.composicaoKit.findMany({ where: { empresaId, kitProdutoId: { in: [...kits.keys()] } }, select: { kitProdutoId: true, ingredienteProdutoId: true, quantidadePorKit: true } });
