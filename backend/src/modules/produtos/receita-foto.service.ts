@@ -18,7 +18,7 @@ import { numerosPossiveis } from '../compras/nota-foto.service.js';
 import { garantirCatalogoPadrao } from './catalogo-produtos.service.js';
 import { normalizarTexto } from './importacao-planilha.service.js';
 import { CASAS_ESTOQUE, CODIGO_TIPO_KIT, TIPOS_FORNADA, gravarComposicao, unidadesCompativeis, validarMudancaDeTipo, verificarCiclo } from './kit.service.js';
-import { medidaPadrao, type Medida } from './medida-caseira.js';
+import { medidaPadrao, pesoEmGramas, type Medida } from './medida-caseira.js';
 import { registrarHistoricoPrecos } from './produto-campos.js';
 
 export const INGREDIENTES_MAXIMOS = 100;
@@ -39,7 +39,7 @@ export interface ConferenciaItem {
   unidades: UnidadeOpcao[]; /** Quanto sai do estoque por unidade feita. */ porUnidade: string | null; custo?: number | null;
 }
 export interface ConferenciaReceita {
-  receita: { id: string; travas: string[]; avisos: string[]; produto: { id: string; nome: string; unidade: string; ingredientesAtuais: number } | null; custoTotal?: number; custoPorUnidade?: number; preco?: number; semCusto?: number };
+  receita: { id: string; travas: string[]; avisos: string[]; produto: { id: string; nome: string; unidade: string; ingredientesAtuais: number } | null; custoTotal?: number; custoPorUnidade?: number; preco?: number; semCusto?: number; /** Antes de assar ou fritar. `semPeso`: ingredientes que ficaram de fora da soma. */ pesoPorUnidade?: { gramas: number; semPeso: string[] } | null };
   itens: ConferenciaItem[];
 }
 
@@ -252,13 +252,20 @@ export async function conferirReceita(db: Banco, empresaId: string, receita: Rec
     }
     try { await verificarCiclo(db, empresaId, produto.id, idsLigados.filter((x) => x !== produto.id)); } catch (e) { if (!(e instanceof ErroDeNegocio)) throw e; travas.push(e.message); }
   }
+  // Vendido por quilo ou litro já é peso: só faz sentido para o que é contado.
+  let pesoPorUnidade: { gramas: number; semPeso: string[] } | null = null;
+  if (rende && !['KG', 'G', 'L', 'ML'].includes((produto?.unidade ?? 'UN').toUpperCase())) {
+    const pesos = itens.map((i) => ({ nome: i.nome.trim(), g: i.quantidade && i.unidade ? pesoEmGramas(i.quantidade, i.unidade, i.nome) : null }));
+    const total = pesos.reduce((s, p) => s + (p.g ?? 0), 0);
+    if (total > 0) pesoPorUnidade = { gramas: Math.round((total / rende) * 10) / 10, semPeso: pesos.filter((p) => p.g == null).map((p) => p.nome) };
+  }
   const id = JSON.stringify([receita.produtoId, receita.modo, rende, receita.trocar, produto?._count.composicaoComoKit ?? 0, avisos]);
   return {
     linhas,
     conferencia: {
       receita: {
         id, travas, avisos, produto: produto && { id: produto.id, nome: produto.nome, unidade: produto.unidade, ingredientesAtuais: produto._count.composicaoComoKit },
-        ...(podeVerCusto && rende ? { custoTotal: Math.round(custoReceita * 100) / 100, custoPorUnidade: Math.round((custoReceita / rende) * 1e4) / 1e4, semCusto } : {}), ...(produto ? { preco: Number(produto.precoVenda) } : {}),
+        ...(podeVerCusto && rende ? { custoTotal: Math.round(custoReceita * 100) / 100, custoPorUnidade: Math.round((custoReceita / rende) * 1e4) / 1e4, semCusto } : {}), ...(produto ? { preco: Number(produto.precoVenda) } : {}), pesoPorUnidade,
       },
       itens: linhas.map((l) => l.conferencia),
     },

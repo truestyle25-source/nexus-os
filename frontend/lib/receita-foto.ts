@@ -10,7 +10,7 @@ export type ConferenciaItem = {
   unidades: Array<{ simbolo: string; nome: string }>; porUnidade: string | null; custo?: number | null;
 };
 export type ConferenciaReceita = {
-  receita: { id: string; travas: string[]; avisos: string[]; produto: { id: string; nome: string; unidade: string; ingredientesAtuais: number } | null; custoTotal?: number; custoPorUnidade?: number; preco?: number; semCusto?: number };
+  receita: { id: string; travas: string[]; avisos: string[]; produto: { id: string; nome: string; unidade: string; ingredientesAtuais: number } | null; custoTotal?: number; custoPorUnidade?: number; preco?: number; semCusto?: number; pesoPorUnidade?: { gramas: number; semPeso: string[] } | null };
   itens: ConferenciaItem[];
 };
 export type LeituraReceita = { leituraId: string; titulo: string; rendimentoLido: string; geral: string[]; itens: Ingrediente[]; conferencia: ConferenciaReceita };

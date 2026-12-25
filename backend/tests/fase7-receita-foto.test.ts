@@ -22,7 +22,7 @@ import { expandirKitParaVenda, validarMudancaDeTipo } from '../src/modules/produ
 import { quantidadeLivre } from '../src/modules/clube/loja-clube.service.js';
 import { faltasDeIngredientes, fichasSemBaixa } from '../src/modules/comandas/operacao-restaurante.service.js';
 import { CHAVE_RECEITA, receitaFotoRoutes } from '../src/modules/produtos/receita-foto.routes.js';
-import { medidaPadrao } from '../src/modules/produtos/medida-caseira.js';
+import { medidaPadrao, pesoEmGramas } from '../src/modules/produtos/medida-caseira.js';
 import { gravarReceita, interpretarReceita, parecidos, quantidadeEscrita } from '../src/modules/produtos/receita-foto.service.js';
 
 const BANCO_DE_TESTE = /@(localhost|127\.0\.0\.1):5432\/nexus_os_test/.test(process.env.DATABASE_URL ?? '');
@@ -149,6 +149,7 @@ test('fornada: 10 g de fermento em 30 pães; produzir 30 baixa exatamente a rece
 
   const c = await conferir(l, r.leituraId, receita, r.itens);
   assert.deepEqual(c.itens.map((i: any) => i.travas), [[], [], [], []], JSON.stringify(c));
+  assert.deepEqual(c.receita.pesoPorUnidade, { gramas: 54.3, semPeso: [] }, '1000 + 10 + 20 + 600 de água, em 30 pães'); assert.equal((await conferir(l, r.leituraId, { ...receita, rendimento: null }, r.itens)).receita.pesoPorUnidade, null);
   assert.equal(c.receita.custoTotal, 5.45); assert.equal(c.receita.custoPorUnidade, 0.1815); // 5 + 0,40 + 0,04 + 0,006
   assert.equal((await pede(l, 'gravar', { leituraId: r.leituraId, receita, itens: r.itens, confirmados: ids(c).slice(0, 4) })).status, 422, 'falta conferir um');
   const ok = await pede(l, 'gravar', { leituraId: r.leituraId, receita, itens: r.itens, confirmados: ids(c) });
@@ -213,6 +214,11 @@ test('xícara, unidade sem conversão, repetido e ingrediente novo', opcoes, asy
   assert.equal(comp[1].ingredienteProdutoId, oleo.id);
 });
 
+test('peso: líquido pela densidade, ovo pela média; o que não dá para saber não é chutado', () => {
+  assert.deepEqual([[2, 'kg', 'x'], [500, 'mg', 'x'], [1, 'L', 'Leite'], [240, 'mL', 'Óleo'], [3, 'UN', 'Ovos'], [1, 'DZ', 'ovo caipira']].map(([q, u, n]) => pesoEmGramas(q as number, u as string, n as string)), [2000, 0.5, 1000, 220, 150, 600]);
+  for (const [u, n] of [['UN', 'Cebola'], ['mL', 'Calda especial'], ['CX', 'Ovos']]) assert.equal(pesoEmGramas(2, u, n), null);
+});
+
 test('xícara: a tela abre com a medida padrão, pede conferência e troca mL por gramas com o produto do estoque', opcoes, async () => {
   const l = await novaLoja(); const bolo = await produto(l, 'Bolo de fubá', { precoVenda: 30 });
   const leite = await produto(l, 'Leite de caixinha', { unidade: 'KG', custo: 5 }, 10); await produto(l, 'Açúcar', { unidade: 'KG', custo: 4 }, 10); await produto(l, 'Farinha de amêndoas', { unidade: 'KG', custo: 60 }, 5);
@@ -227,6 +233,7 @@ test('xícara: a tela abre com a medida padrão, pede conferência e troca mL po
   Object.assign(r.itens[0], c.itens[0].sugestao); Object.assign(r.itens[2], { quantidade: 96, unidade: 'g' });
   assert.equal((await salvar(l, r.leituraId, receita, r.itens)).status, 201);
   assert.deepEqual((await prisma.composicaoKit.findMany({ where: { empresaId: l.id }, orderBy: { ordem: 'asc' } })).map((x) => Number(x.quantidadePorKit)), [0.24, 0.1, 0.096]);
+  assert.deepEqual(c.receita.pesoPorUnidade, { gramas: 340, semPeso: ['Farinha de amêndoas'] });
 });
 
 test('ficha que já existe só troca com o aceite; massa pronta entra no prato na hora, não em outra fornada', opcoes, async () => {

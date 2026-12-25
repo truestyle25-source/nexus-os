@@ -35,6 +35,19 @@ function naTabela(nome: string) {
   return PESOS.get(chave(essenciais)) ?? null;
 }
 
+/** Peso médio de 1 unidade, sem casca. */
+const POR_UNIDADE: Record<string, number> = { ovo: 50, gema: 18, clara: 32 };
+
+/** Quanto a quantidade pesa, em gramas. Null quando não há como saber ("2 cebolas", "100 mL" de algo fora da tabela). */
+export function pesoEmGramas(quantidade: number, unidade: string, nome: string): number | null {
+  if (unidade === 'g') return quantidade;
+  if (unidade === 'kg') return quantidade * 1000;
+  if (unidade === 'mg') return quantidade / 1000;
+  if (unidade === 'mL' || unidade === 'L') { const p = naTabela(nome); return p ? quantidade * (unidade === 'L' ? 1000 : 1) * p.gramas / 240 : null; }
+  const cada = POR_UNIDADE[semAcento(nome).split(/[^a-z]+/)[0].replace(/s$/, '')];
+  return cada && (unidade === 'UN' || unidade === 'DZ') ? quantidade * cada * (unidade === 'DZ' ? 12 : 1) : null;
+}
+
 /** "xícaras (chá)" → 240. Sem resposta para "colher" sozinha e para medida "cheia". */
 function mililitros(unidade: string): number | null {
   const p = semAcento(unidade).split(/[^a-z]+/).filter((x) => x && !['de', 'da', 'rasa', 'rasas', 'raso', 'rasos'].includes(x)).map((x) => x.replace(/^(xicara|copo|sopa|cha|cafe|sobremesa)s$/, '$1').replace(/^colheres$/, 'colher'));

@@ -74,6 +74,8 @@ test('receita por foto: sem o rendimento não salva; com ele, 30 pães baixam a 
   await expect(page.getByText('Falta conferir o rendimento e o custo.')).toBeVisible(); await expect(salvar).toBeDisabled();
   // 5 + 0,40 + 0,04 + 0,36, dividido por 30.
   await expect(receita.getByText('R$ 0,1933')).toBeVisible(); await expect(receita.getByText('Há ingrediente sem custo')).toBeVisible();
+  // 1000 + 10 + 20 + 90 + 8, dividido por 30.
+  await expect(receita.getByText('37,6 g')).toBeVisible(); await expect(receita.getByText('Antes de assar ou fritar')).toBeVisible();
   await marcarReceita.click();
   await expect(page.getByText('Tudo conferido.')).toBeVisible();
   // Mudou o rendimento depois de conferido: tudo volta a pedir.

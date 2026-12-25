@@ -176,12 +176,15 @@ export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar
                 opcoes={[{ valor: 'FORNADA', texto: 'Em fornada: faz antes e deixa pronto (pão, bolo, salgado)' }, { valor: 'NA_HORA', texto: 'Na hora: monta a cada venda (lanche, prato, suco)' }]}
                 ajuda={receita.modo === 'FORNADA' ? 'O botão Produzir baixa os ingredientes, e a venda baixa o produto pronto.' : receita.modo === 'NA_HORA' ? 'Cada venda baixa os ingredientes de 1 unidade.' : undefined} />
               {!!cr.produto?.ingredientesAtuais && <Alternador l={12} rotulo="Trocar a ficha técnica atual por esta" ligado={receita.trocar} onChange={(v) => mudaReceita({ trocar: v })} />}
-              {cr.custoPorUnidade != null && (
+              {(cr.custoPorUnidade != null || cr.pesoPorUnidade) && (
                 <div className={estilos.metricas}>
+                  {cr.pesoPorUnidade && <Metrica rotulo="Peso de cada unidade" valor={`${mostrarNumero(cr.pesoPorUnidade.gramas, 0)} g`} ajuda={cr.pesoPorUnidade.semPeso.length ? `Sem contar: ${cr.pesoPorUnidade.semPeso.join(', ')}` : 'Antes de assar ou fritar'} />}
+                  {cr.custoPorUnidade != null && <>
                   <Metrica rotulo="Custo da receita" valor={`R$ ${fmtNum(cr.custoTotal ?? 0)}`} ajuda={parcial ? 'Parcial: falta acertar ingredientes' : cr.semCusto ? 'Há ingrediente sem custo' : undefined} />
                   <Metrica rotulo="Custo por unidade" valor={`R$ ${fmtNum(cr.custoPorUnidade, cr.custoPorUnidade < 1 ? 4 : 2)}`} />
                   {!!cr.preco && <Metrica rotulo="Preço de venda" valor={`R$ ${fmtNum(cr.preco)}`} ajuda="Não muda com o custo" />}
                   {margem != null && <Metrica rotulo="Margem bruta" valor={fmtPct(margem)} ajuda="(preço − custo) ÷ preço" />}
+                  </>}
                 </div>
               )}
               {recados(cr, receitaOk)}
