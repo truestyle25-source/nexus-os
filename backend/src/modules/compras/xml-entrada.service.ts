@@ -20,6 +20,7 @@ import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js'
 import { STATUS_QUE_RECEBEM_PEDIDO, proximoCodigo } from '../fornecedores/fornecedor-ficha.service.js';
 import { calcularTotais, confirmarRecebimento, numeroExibido, proximoNumeroCompra } from './compra.service.js';
 import { registrarLote } from '../mercado/mercado.service.js';
+import { conciliarComPedido, notaLigadaAoPedido, resumoDasDiferencas } from './nota-pedido.service.js';
 import { ehDiaValido } from '../../lib/data-calendario.js';
 
 type Tx = Prisma.TransactionClient;
@@ -121,7 +122,7 @@ export function lerNotaEntrada(xml: string): NotaEntrada {
   };
 }
 
-async function acharFornecedor(db: Tx | typeof prisma, empresaId: string, documento: string) {
+export async function acharFornecedor(db: Tx | typeof prisma, empresaId: string, documento: string) {
   if (!documento) return null;
   const candidatos = await db.fornecedor.findMany({ where: { empresaId, cnpj: { not: null } }, select: { id: true, nome: true, nomeFantasia: true, status: true, cnpj: true, codigo: true } });
   return candidatos.find((f) => digitos(f.cnpj) === documento) ?? null;
@@ -139,11 +140,12 @@ async function fatorSugerido(empresaId: string, produtoId: string, unidadeNota: 
 /** Passo 1: lê a nota e devolve o que o NEXUS entendeu, com a sugestão de produto de cada linha. */
 export async function analisarXml(empresaId: string, xml: string) {
   const nota = lerNotaEntrada(xml);
-  const [empresa, filiais, fornecedor, jaImportada] = await Promise.all([
+  const [empresa, filiais, fornecedor, jaImportada, ligaAoPedido] = await Promise.all([
     prisma.empresa.findUnique({ where: { id: empresaId }, select: { cnpj: true } }),
     prisma.filial.findMany({ where: { empresaId }, select: { id: true, nome: true, cnpj: true } }),
     acharFornecedor(prisma, empresaId, nota.emitente.documento),
     prisma.compraNotaFiscal.findFirst({ where: { empresaId, chaveAcesso: nota.chave }, select: { compraId: true, compra: { select: { numero: true } } } }),
+    notaLigadaAoPedido(empresaId),
   ]);
   const vinculos = fornecedor
     ? await prisma.fornecedorProduto.findMany({ where: { empresaId, fornecedorId: fornecedor.id, codigoFornecedor: { in: nota.itens.map((i) => i.codigo) } }, select: { produtoId: true, codigoFornecedor: true, unidadeNota: true, fatorNota: true } })
@@ -192,6 +194,8 @@ export async function analisarXml(empresaId: string, xml: string) {
     jaImportada: jaImportada ? { compraId: jaImportada.compraId, numero: numeroExibido(jaImportada.compra.numero) } : null,
     avisos,
     filiais: filiais.map((f) => ({ id: f.id, nome: f.nome })),
+    // Só aparece com o parâmetro ligado; desligado, a resposta é a de sempre.
+    ...(ligaAoPedido ? { ligaAoPedido: true } : {}),
   };
 }
 
@@ -201,8 +205,12 @@ export interface VinculoLinha { nItem: number; produtoId: string; fator?: number
 export async function importarXml(p: {
   empresaId: string; usuarioId: string; xml: string; filialId: string; vinculos: VinculoLinha[];
   receber: boolean; podeAprovar: boolean; observacoes?: string | null;
+  /** Pedido já enviado que esta nota atende. Sem ele, a nota cria a própria compra, como sempre. */
+  compraId?: string | null;
 }) {
   const nota = lerNotaEntrada(p.xml);
+  if (p.compraId && !(await notaLigadaAoPedido(p.empresaId))) throw new ErroDeNegocio('A ligação da nota com o pedido está desligada em Configurações › Estoque.', 409);
+  if (p.compraId && !p.receber) throw new ErroDeNegocio('Ligar a nota ao pedido já dá entrada no estoque.', 422);
   const filial = await prisma.filial.findFirst({ where: { id: p.filialId, empresaId: p.empresaId }, select: { id: true } });
   if (!filial) throw NaoEncontrado('Filial inválida para esta empresa.');
   if (!nota.emitente.documento) throw new ErroDeNegocio('A nota não traz o CNPJ/CPF do fornecedor.', 400);
@@ -269,7 +277,13 @@ export async function importarXml(p: {
         });
       }
       const agora = new Date();
-      const compra = await tx.compra.create({
+      const ligado = p.compraId
+        ? await conciliarComPedido(tx, {
+          empresaId: p.empresaId, compraId: p.compraId, filialId: p.filialId, fornecedorId: fornecedor.id, usuarioId: p.usuarioId,
+          itens: itensCompra, totalDaNota: valorTotal, frete: nota.totais.frete, podeAprovar: p.podeAprovar,
+        })
+        : null;
+      const compra = ligado?.compra ?? await tx.compra.create({
         data: {
           empresaId: p.empresaId, filialId: p.filialId, fornecedorId: fornecedor.id, numero: await proximoNumeroCompra(tx, p.empresaId),
           status: aprovada ? 'APROVADA' : 'AGUARDANDO_APROVACAO', ...(aprovada ? { aprovadoPorId: p.usuarioId, aprovadoEm: agora } : {}),
@@ -281,7 +295,13 @@ export async function importarXml(p: {
           itens: { create: itensCompra },
         },
       });
-      const divergencia = Math.abs(nota.totais.total - valorTotal) > 0.05 ? `Total da nota (${nota.totais.total.toFixed(2)}) diferente do calculado (${valorTotal.toFixed(2)}).` : null;
+      const divergencia = [
+        Math.abs(nota.totais.total - valorTotal) > 0.05 ? `Total da nota (${nota.totais.total.toFixed(2)}) diferente do calculado (${valorTotal.toFixed(2)}).` : null,
+        ligado ? resumoDasDiferencas(ligado.diferencas) : null,
+      ].filter(Boolean).join(' ') || null;
+      const receberAgora = p.receber && (aprovada || !!ligado);
+      const lotes = linhas.flatMap((l) => l.item.rastros.map((r) => ({ ...r, produtoId: l.produtoId, quantidade: Math.round(r.quantidade * l.fator * 1000) / 1000 })));
+      const duplicatas = usarDuplicatas ? nota.duplicatas.map((d) => ({ numero: d.numero, vencimento: d.vencimento.toISOString(), valor: d.valor })) : null;
       const nf = await tx.compraNotaFiscal.create({
         data: {
           empresaId: p.empresaId, compraId: compra.id, numero: nota.numero.slice(0, 20), serie: nota.serie?.slice(0, 5) ?? null, chaveAcesso: nota.chave,
@@ -292,31 +312,35 @@ export async function importarXml(p: {
             emitente: { documento: nota.emitente.documento, nome: nota.emitente.nome, ie: nota.emitente.ie, uf: nota.emitente.endereco.uf, codigoIbge: nota.emitente.endereco.codigoIbge, logradouro: nota.emitente.endereco.logradouro, numero: nota.emitente.endereco.numero, bairro: nota.emitente.endereco.bairro },
             totais: nota.totais,
             // Boletos da nota: o recebimento (agora ou depois da aprovação) lança as contas nestas datas e valores.
-            ...(usarDuplicatas ? { duplicatas: nota.duplicatas.map((d) => ({ numero: d.numero, vencimento: d.vencimento.toISOString(), valor: d.valor })) } : {}),
+            ...(duplicatas ? { duplicatas } : {}),
+            // A entrada ficou para depois: os lotes esperam aqui e entram no estoque junto com o recebimento.
+            ...(!receberAgora && lotes.length ? { lotesPendentes: lotes } : {}),
+            // Como o pedido era antes desta nota, para conferência.
+            ...(ligado ? { pedido: { ...ligado.original, diferencas: ligado.diferencas } } : {}),
             itens: linhas.map((l) => ({ nItem: l.item.nItem, produtoId: l.produtoId, descricao: l.item.descricao, ncm: l.item.ncm, cfop: l.item.cfop, unidade: l.item.unidade, quantidade: l.item.quantidade, valor: l.item.valorProdutos, desconto: l.item.desconto, ...(l.item.impostos ?? {}) })),
-          } as Prisma.InputJsonValue,
+          } as unknown as Prisma.InputJsonValue,
         },
       });
 
       let recebida = false;
-      if (p.receber && aprovada) {
-        await confirmarRecebimento(tx, {
-          empresaId: p.empresaId, usuarioId: p.usuarioId, compraId: compra.id, itens: 'TOTAL', idempotencyKey: `xml-nfe:${nota.chave}`,
+      let recebimento: Awaited<ReturnType<typeof confirmarRecebimento>> | null = null;
+      if (receberAgora) {
+        recebimento = await confirmarRecebimento(tx, {
+          empresaId: p.empresaId, usuarioId: p.usuarioId, compraId: compra.id, itens: ligado?.criados ?? 'TOTAL', idempotencyKey: `xml-nfe:${nota.chave}`,
           notaFiscalId: nf.id, observacoes: `Entrada pela NF-e ${nota.numero}.`,
+          ...(ligado ? { contaDaNota: { numero: nota.numero.slice(0, 20), valorTotal, duplicatas } } : {}),
         });
         recebida = true;
         // Etapa C: lote e validade que o fornecedor informou na nota viram lotes no estoque.
-        for (const l of linhas) {
-          for (const r of l.item.rastros) {
-            await registrarLote({
-              empresaId: p.empresaId, usuarioId: p.usuarioId, filialId: p.filialId, produtoId: l.produtoId, numero: r.numero,
-              fabricacao: r.fabricacao, validade: r.validade, quantidade: Math.round(r.quantidade * l.fator * 1000) / 1000,
-              origem: 'XML', compraId: compra.id, notaChave: nota.chave,
-            }, tx);
-          }
+        for (const l of lotes) {
+          await registrarLote({
+            empresaId: p.empresaId, usuarioId: p.usuarioId, filialId: p.filialId, produtoId: l.produtoId, numero: l.numero,
+            fabricacao: l.fabricacao, validade: l.validade, quantidade: l.quantidade, origem: 'XML', compraId: compra.id, notaChave: nota.chave,
+          }, tx);
         }
       }
-      return { compraId: compra.id, numero: numeroExibido(compra.numero), fornecedorId: fornecedor.id, fornecedorNovo, notaFiscalId: nf.id, recebida, aprovada, itens: linhas.length, valorTotal };
+      return { compraId: compra.id, numero: numeroExibido(compra.numero), fornecedorId: fornecedor.id, fornecedorNovo, notaFiscalId: nf.id, recebida, aprovada, itens: linhas.length, valorTotal,
+        ...(ligado ? { pedido: { completo: recebimento?.duplicado === false && recebimento.completo, diferencas: ligado.diferencas.filter((d) => d.situacao !== 'IGUAL' || d.precoMudou).length } } : {}) };
     }, { timeout: 60_000 });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw Conflito('Esta nota já foi lançada no NEXUS.');

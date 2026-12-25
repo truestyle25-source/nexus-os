@@ -220,6 +220,11 @@
   .valorPedido { text-align: left; }
 }
 
+/* Preços para rever depois da entrada: produto, situação de hoje e preço novo; no celular, empilha. */
+.linhaPreco { display: grid; grid-template-columns: minmax(240px, 1fr) 220px 190px; gap: var(--pf-2) var(--pf-4); align-items: center; padding: var(--pf-3) 0; border-top: var(--pf-borda); }
+.marcaPreco { display: flex; align-items: center; gap: var(--pf-3); min-width: 0; cursor: pointer; }
+@media (max-width: 800px) { .linhaPreco { grid-template-columns: minmax(0, 1fr); } }
+
 /* ---------------------------------------------------------------- tabelas */
 .tabelaCaixa { width: 100%; overflow-x: auto; border: var(--pf-borda); border-radius: var(--pf-raio); }
 .tabela { width: 100%; border-collapse: collapse; font-size: var(--pf-fonte-campo); }

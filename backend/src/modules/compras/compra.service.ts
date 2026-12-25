@@ -5,6 +5,7 @@ import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.serv
 import { registrarHistoricoPrecos } from '../produtos/produto-campos.js';
 import { recalcularCustoDosKits } from '../produtos/kit.service.js';
 import { gerarPdf } from '../../lib/pdf.js';
+import { registrarLotesPendentes } from './lotes-da-nota.js';
 
 /**
  * Regras do módulo Compras (2026-11-21).
@@ -83,7 +84,10 @@ export function duplicatasDaNota(
   compra: { condPagamento: string | null; parcelas: number; primeiroVencimento: Date | null; valorTotal: unknown },
 ): { nota: string; duplicatas: DuplicataNota[] } | null {
   for (const n of notas) {
-    const d = (n.dadosFiscais as { duplicatas?: DuplicataNota[] } | null)?.duplicatas;
+    const dados = n.dadosFiscais as { duplicatas?: DuplicataNota[]; pedido?: unknown } | null;
+    // Nota recebida dentro de um pedido: os boletos dela já foram lançados na própria entrada.
+    if (dados?.pedido) continue;
+    const d = dados?.duplicatas;
     if (!Array.isArray(d) || !d.length) continue;
     const soma = arred2(d.reduce((s, x) => s + x.valor, 0));
     if (compra.condPagamento || compra.parcelas !== d.length || Math.abs(soma - Number(compra.valorTotal)) > 0.05) continue;
@@ -118,6 +122,8 @@ export interface ItemRecebido { compraItemId: string; quantidadeRecebida: number
 export async function confirmarRecebimento(tx: Tx, p: {
   empresaId: string; usuarioId: string; compraId: string; itens: ItemRecebido[] | 'TOTAL';
   idempotencyKey: string; notaFiscalId?: string | null; observacoes?: string | null; dataRecebimento?: Date;
+  /** Nota do fornecedor recebida dentro do pedido: a conta a pagar é o total dela, nos boletos dela. */
+  contaDaNota?: { numero: string; valorTotal: number; duplicatas: DuplicataNota[] | null };
 }) {
   const repetido = await tx.compraRecebimento.findFirst({ where: { empresaId: p.empresaId, idempotencyKey: p.idempotencyKey } });
   if (repetido) {
@@ -237,6 +243,12 @@ export async function confirmarRecebimento(tx: Tx, p: {
       });
     }
   }
+  await registrarLotesPendentes(tx, {
+    empresaId: p.empresaId, usuarioId: p.usuarioId, compraId: compra.id, filialId: compra.filialId,
+    aceitos: linhas.filter((l) => l.aceita.greaterThan(0)).map((l) => ({
+      produtoId: l.item.produtoId, quantidadeBase: l.aceita.times(l.item.fatorAplicado && Number(l.item.fatorAplicado) > 0 ? Number(l.item.fatorAplicado) : 1).toDecimalPlaces(3).toNumber(),
+    })),
+  });
   // Kits que usam algum produto recebido: o custo do kit acompanha (preço de venda não muda).
   await recalcularCustoDosKits(tx, p.empresaId, [...new Set(linhas.filter((l) => l.aceita.greaterThan(0)).map((l) => l.item.produtoId))], {
     usuarioId: p.usuarioId, justificativa: `Componente atualizado no recebimento da compra ${compra.id}`, origem: 'COMPRA',
@@ -255,12 +267,14 @@ export async function confirmarRecebimento(tx: Tx, p: {
   const valorProdutos = Number(compra.valorProdutos ?? 0) || compra.itens.reduce((s, i) => s + Number(i.quantidade) * Number(i.valorUnit) - Number(i.desconto), 0);
   const total = Number(compra.valorTotal);
   const jaLancado = Number((await tx.financeiro.aggregate({ where: { empresaId: p.empresaId, compraId: compra.id, tipo: 'DESPESA' }, _sum: { valor: true } }))._sum.valor ?? 0);
-  const valorFinanceiro = completo ? arred2(total - jaLancado) : arred2(valorProdutos > 0 ? (valorItens / valorProdutos) * total : valorItens);
+  const valorFinanceiro = p.contaDaNota ? p.contaDaNota.valorTotal : completo ? arred2(total - jaLancado) : arred2(valorProdutos > 0 ? (valorItens / valorProdutos) * total : valorItens);
   if (valorFinanceiro > 0) {
     const notas = await tx.compraNotaFiscal.findMany({ where: { empresaId: p.empresaId, compraId: compra.id }, orderBy: { dataEntrada: 'asc' }, select: { numero: true, dadosFiscais: true } });
-    const boletos = duplicatasDaNota(notas, compra);
+    const boletos = p.contaDaNota
+      ? (p.contaDaNota.duplicatas ? { nota: p.contaDaNota.numero, duplicatas: p.contaDaNota.duplicatas } : null)
+      : duplicatasDaNota(notas, compra);
     const partes: Array<{ parcela: number; de: number; vencimento: Date; valor: number; numero?: string | null }> = boletos
-      ? cronogramaDaNota(boletos.duplicatas, total, jaLancado, valorFinanceiro)
+      ? (p.contaDaNota ? cronogramaDaNota(boletos.duplicatas, valorFinanceiro, 0, valorFinanceiro) : cronogramaDaNota(boletos.duplicatas, total, jaLancado, valorFinanceiro))
       : cronograma(valorFinanceiro, recebimento.dataRecebimento, compra.condPagamento, compra.parcelas, numero === 1 ? compra.primeiroVencimento : null);
     for (const parte of partes) {
       if (boletos && !(parte.valor > 0)) continue;
