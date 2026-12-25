@@ -9,7 +9,7 @@ import { planoDaEmpresa } from '../assinatura/acesso.service.js';
 import { parametroBooleano } from '../parametros/parametros.service.js';
 import { FOTOS_MAXIMAS, leituraConfigurada, lerFotos } from '../leitura-foto/leitura-foto.service.js';
 import { garantirCatalogoPadrao } from './catalogo-produtos.service.js';
-import { FORMATO_RECEITA, INGREDIENTES_MAXIMOS, INSTRUCAO_RECEITA, conferirReceita, gravarReceita, interpretarReceita, parecidos, type LeituraReceita } from './receita-foto.service.js';
+import { FORMATO_RECEITA, INGREDIENTES_MAXIMOS, INSTRUCAO_RECEITA, comMedidaPadrao, conferirReceita, gravarReceita, interpretarReceita, parecidos, type LeituraReceita } from './receita-foto.service.js';
 
 /** Foto da receita → ingredientes para conferir → ficha técnica (plano da IA, Fase 7). Nada é gravado sem conferência. */
 export const CHAVE_RECEITA = 'ia.receitaPorFoto';
@@ -65,9 +65,11 @@ export async function receitaFotoRoutes(app: FastifyInstance): Promise<void> {
     await garantirCatalogoPadrao(empresaId);
     // Nome idêntico ao do cadastro já vem ligado; a pessoa ainda confere. O resto ela escolhe.
     const produtos = await prisma.produto.findMany({ where: { empresaId, status: 'ATIVO', id: { not: d.produtoId ?? '' }, OR: [{ tipoProdutoId: null }, { tipoProduto: { codigo: { not: 'KIT' } } }] }, select: { id: true, nome: true } });
-    const itens = lido.itens.map((i) => { const iguais = parecidos(i.nome, produtos).filter((p) => p.igual); return iguais.length === 1 ? { ...i, destino: 'EXISTENTE' as const, produtoId: iguais[0].id } : i; });
+    const ligados = lido.itens.map((i) => { const iguais = parecidos(i.nome, produtos).filter((p) => p.igual); return iguais.length === 1 ? { ...i, destino: 'EXISTENTE' as const, produtoId: iguais[0].id } : i; });
     const receita = { produtoId: d.produtoId, modo: null, rendimento: null, trocar: false };
-    const { conferencia } = await conferirReceita(prisma, empresaId, receita, itens, lido, await verCusto(req));
+    const custo = await verCusto(req);
+    const itens = comMedidaPadrao(ligados, (await conferirReceita(prisma, empresaId, receita, ligados, lido, custo)).conferencia);
+    const { conferencia } = await conferirReceita(prisma, empresaId, receita, itens, lido, custo);
     return { leituraId, titulo: lido.titulo, rendimentoLido: lido.rendimentoLido, geral: lido.geral, itens, conferencia };
   });
 

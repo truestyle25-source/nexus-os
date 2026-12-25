@@ -4,7 +4,8 @@
  * A IA copia a lista de ingredientes; quem decide é a pessoa:
  *  - "quanto rende?" é sempre respondido por ela. O que estiver impresso só aparece como lembrete;
  *  - cada ingrediente é ligado a um produto do estoque (ou cadastrado como insumo) e conferido;
- *  - xícara, colher, pitada e "a gosto" ficam travados até alguém digitar o peso ou volume.
+ *  - xícara, copo e colher viram mL ou gramas pela medida padrão (medida-caseira.ts), e a pessoa confere;
+ *    pitada, "a gosto" e ingrediente sem peso conhecido ficam travados até alguém digitar.
  * Dois jeitos de fazer, porque o estoque baixa diferente:
  *  - NA_HORA (tipo Kit): cada venda baixa os ingredientes de 1 unidade;
  *  - FORNADA (Fabricação própria): "Produzir" baixa os ingredientes e a venda baixa o produto pronto.
@@ -17,6 +18,7 @@ import { numerosPossiveis } from '../compras/nota-foto.service.js';
 import { garantirCatalogoPadrao } from './catalogo-produtos.service.js';
 import { normalizarTexto } from './importacao-planilha.service.js';
 import { CASAS_ESTOQUE, CODIGO_TIPO_KIT, TIPOS_FORNADA, gravarComposicao, unidadesCompativeis, validarMudancaDeTipo, verificarCiclo } from './kit.service.js';
+import { medidaPadrao, pesoEmGramas, type Medida } from './medida-caseira.js';
 import { registrarHistoricoPrecos } from './produto-campos.js';
 
 export const INGREDIENTES_MAXIMOS = 100;
@@ -33,10 +35,11 @@ export interface UnidadeOpcao { simbolo: string; nome: string }
 export interface ConferenciaItem {
   nItem: number; /** Muda quando um valor do item muda. */ id: string; travas: string[]; avisos: string[];
   parecidos: Array<{ id: string; nome: string; igual: boolean }>; /** Produto ligado, mesmo que tenha vindo da busca. */ ligado: { id: string; nome: string } | null;
+  /** A medida do papel na unidade do estoque: "1 xícara" → 240 mL. Vale até a pessoa digitar outra. */ sugestao: Medida | null;
   unidades: UnidadeOpcao[]; /** Quanto sai do estoque por unidade feita. */ porUnidade: string | null; custo?: number | null;
 }
 export interface ConferenciaReceita {
-  receita: { id: string; travas: string[]; avisos: string[]; produto: { id: string; nome: string; unidade: string; ingredientesAtuais: number } | null; custoTotal?: number; custoPorUnidade?: number; preco?: number; semCusto?: number };
+  receita: { id: string; travas: string[]; avisos: string[]; produto: { id: string; nome: string; unidade: string; ingredientesAtuais: number } | null; custoTotal?: number; custoPorUnidade?: number; preco?: number; semCusto?: number; /** Antes de assar ou fritar. `semPeso`: ingredientes que ficaram de fora da soma. */ pesoPorUnidade?: { gramas: number; semPeso: string[] } | null };
   itens: ConferenciaItem[];
 }
 
@@ -173,6 +176,10 @@ export async function conferirReceita(db: Banco, empresaId: string, receita: Rec
     const base = ligado ? unidades!.base.simbolo : i.destino === 'NOVO' && i.unidade ? BASE_DO_NOVO[i.unidade] ?? null : null;
     const u = ligado ? unidades!.unidades.find((x) => x.simbolo === i.unidade) ?? null : i.unidade && FATOR_DO_NOVO[i.unidade] ? { id: null, simbolo: i.unidade, fatorParaBase: FATOR_DO_NOVO[i.unidade] } : null;
 
+    const [, escrito = '', un = ''] = i.medida.match(/^([\d.,/ ½¼¾⅓⅔⅛]+)\s*(.*)$/) ?? [];
+    const sugestao = medidaPadrao(quantidadeEscrita(escrito), un, nome, unidades ? unidades.unidades.map((x) => x.simbolo) : null);
+    const daMedida = !!sugestao && sugestao.quantidade === i.quantidade && sugestao.unidade === i.unidade;
+
     if (nome.length < 2) travas.push('Informe o nome do ingrediente.');
     if (!i.destino) travas.push(lista.length ? 'Escolha qual produto do estoque é este ingrediente.' : 'Não achei este ingrediente no estoque. Busque pelo nome ou cadastre.');
     else if (i.destino === 'NOVO') {
@@ -213,13 +220,14 @@ export async function conferirReceita(db: Banco, empresaId: string, receita: Rec
       }
     }
     if (naHora && ligado?.controlaEstoque && !ligado.permiteEstoqueNegativo && (saldos.get(ligado.id) ?? 0) <= 0) avisos.push('Sem saldo no estoque: a venda deste prato só passa depois da entrada.');
+    if (daMedida) avisos.push(`Medida padrão: ${i.medida} = ${numero(sugestao.quantidade)} ${sugestao.unidade}. Confira.`);
     // O que a leitura marcou some quando a pessoa muda o valor.
-    for (const a of leitura.avisos) if (a.nItem === i.nItem && a.valor === String(i[a.campo] ?? '')) avisos.push(a.motivo);
+    for (const a of leitura.avisos) if (a.nItem === i.nItem && (a.valor === String(i[a.campo] ?? '') || (daMedida && a.campo === 'quantidade'))) avisos.push(a.motivo);
     const id = JSON.stringify([i.nItem, nome, i.quantidade, i.unidade, i.destino, ligado?.id ?? null, base, rende, receita.modo, avisos]);
     return {
       quantidade, unidadeId: ligado ? u?.id ?? null : null, unidadeSimbolo: i.unidade ?? '',
       conferencia: {
-        nItem: i.nItem, id, travas, avisos, parecidos: lista, ligado: ligado && { id: ligado.id, nome: ligado.nome },
+        nItem: i.nItem, id, travas, avisos, sugestao, parecidos: lista, ligado: ligado && { id: ligado.id, nome: ligado.nome },
         unidades: ligado ? unidades!.unidades.map(({ simbolo, nome: n }) => ({ simbolo, nome: n })) : OPCOES_DO_NOVO, porUnidade, ...(podeVerCusto ? { custo } : {}),
       },
     };
@@ -244,18 +252,28 @@ export async function conferirReceita(db: Banco, empresaId: string, receita: Rec
     }
     try { await verificarCiclo(db, empresaId, produto.id, idsLigados.filter((x) => x !== produto.id)); } catch (e) { if (!(e instanceof ErroDeNegocio)) throw e; travas.push(e.message); }
   }
+  // Vendido por quilo ou litro já é peso: só faz sentido para o que é contado.
+  let pesoPorUnidade: { gramas: number; semPeso: string[] } | null = null;
+  if (rende && !['KG', 'G', 'L', 'ML'].includes((produto?.unidade ?? 'UN').toUpperCase())) {
+    const pesos = itens.map((i) => ({ nome: i.nome.trim(), g: i.quantidade && i.unidade ? pesoEmGramas(i.quantidade, i.unidade, i.nome) : null }));
+    const total = pesos.reduce((s, p) => s + (p.g ?? 0), 0);
+    if (total > 0) pesoPorUnidade = { gramas: Math.round((total / rende) * 10) / 10, semPeso: pesos.filter((p) => p.g == null).map((p) => p.nome) };
+  }
   const id = JSON.stringify([receita.produtoId, receita.modo, rende, receita.trocar, produto?._count.composicaoComoKit ?? 0, avisos]);
   return {
     linhas,
     conferencia: {
       receita: {
         id, travas, avisos, produto: produto && { id: produto.id, nome: produto.nome, unidade: produto.unidade, ingredientesAtuais: produto._count.composicaoComoKit },
-        ...(podeVerCusto && rende ? { custoTotal: Math.round(custoReceita * 100) / 100, custoPorUnidade: Math.round((custoReceita / rende) * 1e4) / 1e4, semCusto } : {}), ...(produto ? { preco: Number(produto.precoVenda) } : {}),
+        ...(podeVerCusto && rende ? { custoTotal: Math.round(custoReceita * 100) / 100, custoPorUnidade: Math.round((custoReceita / rende) * 1e4) / 1e4, semCusto } : {}), ...(produto ? { preco: Number(produto.precoVenda) } : {}), pesoPorUnidade,
       },
       itens: linhas.map((l) => l.conferencia),
     },
   };
 }
+
+/** Põe a medida padrão nos itens recém-lidos. */
+export const comMedidaPadrao = (itens: Ingrediente[], c: ConferenciaReceita): Ingrediente[] => itens.map((i, n) => (c.itens[n].sugestao ? { ...i, ...c.itens[n].sugestao } : i));
 
 type ProdutoDaReceita = { id: string; tipoProdutoId: string | null; tipoProduto: { codigo: string } | null };
 async function tipoDaReceita(db: Banco, empresaId: string, produto: ProdutoDaReceita, modo: Modo) {

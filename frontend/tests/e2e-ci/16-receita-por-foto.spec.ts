@@ -56,14 +56,15 @@ test('receita por foto: sem o rendimento não salva; com ele, 30 pães baixam a 
   await receita.getByLabel('Quanto rende essa receita?').fill('30');
   await expect(receita.getByText('Quanto rende essa receita? Digite antes de salvar.')).toHaveCount(0);
 
-  // Xícara trava até digitar o peso; ingrediente que não existe pede decisão; nome parecido precisa ser ligado.
+  // Xícara já vem na medida padrão, e o que a pessoa digita vale mais; ingrediente que não existe pede decisão; nome parecido precisa ser ligado.
   const acucar = item(page, 'Açúcar');
-  await expect(acucar.getByText(/Na receita está “1\/2 xícara”\. Pese ou meça/)).toBeVisible();
+  await expect(acucar.getByLabel('Quantidade')).toHaveValue('100'); await expect(acucar.getByLabel('Unidade')).toHaveValue('g');
+  await expect(acucar.getByText('Medida padrão: 1/2 xícara = 100 g. Confira.')).toBeVisible();
   await acucar.getByLabel('No estoque é').selectOption({ label: 'Açúcar cristal' });
-  await expect(acucar.getByRole('button', { name: 'Conferi', exact: true })).toBeDisabled();
+  await expect(acucar.getByRole('button', { name: 'Conferi', exact: true })).toBeEnabled();
   await acucar.scrollIntoViewIfNeeded(); await page.waitForTimeout(600); await evidencia(page, 'fase7-2-xicara');
   await acucar.getByLabel('Quantidade').fill('90'); await acucar.getByLabel('Unidade').selectOption('g');
-  await expect(acucar.getByText('Por unidade: 3 g')).toBeVisible();
+  await expect(acucar.getByText('Por unidade: 3 g')).toBeVisible(); await expect(acucar.getByRole('button', { name: 'Usar a medida padrão: 100 g' })).toBeVisible(); await expect(acucar.getByLabel('Quantidade')).toHaveValue('90');
   await item(page, 'Fermento biológico').getByLabel('No estoque é').selectOption({ label: 'Fermento seco' });
   await expect(item(page, 'Fermento biológico').getByText('Por unidade: 0,333 g')).toBeVisible();
   await item(page, 'Melhorador').getByLabel('No estoque é').selectOption({ label: 'Cadastrar como ingrediente novo' });
@@ -73,6 +74,8 @@ test('receita por foto: sem o rendimento não salva; com ele, 30 pães baixam a 
   await expect(page.getByText('Falta conferir o rendimento e o custo.')).toBeVisible(); await expect(salvar).toBeDisabled();
   // 5 + 0,40 + 0,04 + 0,36, dividido por 30.
   await expect(receita.getByText('R$ 0,1933')).toBeVisible(); await expect(receita.getByText('Há ingrediente sem custo')).toBeVisible();
+  // 1000 + 10 + 20 + 90 + 8, dividido por 30.
+  await expect(receita.getByText('37,6 g')).toBeVisible(); await expect(receita.getByText('Antes de assar ou fritar')).toBeVisible();
   await marcarReceita.click();
   await expect(page.getByText('Tudo conferido.')).toBeVisible();
   // Mudou o rendimento depois de conferido: tudo volta a pedir.
