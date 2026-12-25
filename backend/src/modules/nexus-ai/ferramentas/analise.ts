@@ -57,14 +57,24 @@ export const previsaoDemanda: Ferramenta<{ produtoId?: string; historicoDias: nu
   async executar(ctx, { produtoId, historicoDias, horizonteDias, filialId, limite }) {
     const agora = Date.now(); const de = new Date(agora - historicoDias * DIA);
     const movs = await prisma.estoqueMovimentacao.findMany({
-      where: { empresaId: ctx.empresaId, tipo: { in: [...DEMANDA] }, createdAt: { gte: de }, ...(produtoId ? { produtoId } : {}), ...(filialId ? { filialId } : {}) },
-      select: { produtoId: true, quantidade: true, createdAt: true }, take: 100_000,
+      where: { empresaId: ctx.empresaId, tipo: { in: [...DEMANDA, 'DEVOLUCAO'] }, createdAt: { gte: de }, ...(produtoId ? { produtoId } : {}), ...(filialId ? { filialId } : {}) },
+      select: { produtoId: true, tipo: true, quantidade: true, createdAt: true }, take: 100_000,
     });
+    const devolucoes: Array<{ produtoId: string; t: number; q: number }> = [];
     const series = new Map<string, number[]>();
     for (const m of movs) {
-      const s = series.get(m.produtoId) ?? Array(historicoDias).fill(0);
       const t = historicoDias - 1 - Math.min(historicoDias - 1, Math.floor((agora - m.createdAt.getTime()) / DIA));
+      if (m.tipo === 'DEVOLUCAO') { devolucoes.push({ produtoId: m.produtoId, t, q: Math.abs(N(m.quantidade)) }); continue; }
+      const s = series.get(m.produtoId) ?? Array(historicoDias).fill(0);
       s[t] += Math.abs(N(m.quantidade)); series.set(m.produtoId, s);
+    }
+    // Venda cancelada ou devolvida não é demanda: desconta do próprio dia e, se sobrar, dos dias anteriores.
+    for (const d of devolucoes) {
+      const s = series.get(d.produtoId);
+      if (!s) continue;
+      for (let t = d.t, resta = d.q; t >= 0 && resta > 0; t--) {
+        const usa = Math.min(s[t], resta); s[t] = arred(s[t] - usa, 3); resta -= usa;
+      }
     }
     if (produtoId && !series.size) series.set(produtoId, Array(historicoDias).fill(0));
     const ids = [...series.keys()];
@@ -91,7 +101,7 @@ export const previsaoDemanda: Ferramenta<{ produtoId?: string; historicoDias: nu
         faltaParaOHorizonte: arred(Math.max(0, prevista - Math.max(0, sal)), 1),
       };
     }).sort((x, y) => y.demandaPrevista - x.demandaPrevista).slice(0, limite);
-    return { metodo: 'regressão linear das saídas diárias (vendas, saídas e consumo) desde a primeira saída do produto no histórico; com menos de 7 dias, média simples; sem valores negativos', historico: `${historicoDias} dias`, horizonte: `${horizonteDias} dias`, itens };
+    return { metodo: 'regressão linear das saídas diárias (vendas, saídas e consumo) desde a primeira saída do produto no histórico; com menos de 7 dias, média simples; vendas canceladas e devoluções descontadas; sem valores negativos', historico: `${historicoDias} dias`, horizonte: `${horizonteDias} dias`, itens };
   },
 };
 

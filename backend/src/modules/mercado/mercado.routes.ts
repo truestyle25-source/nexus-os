@@ -7,6 +7,8 @@ import {
   arquivoCargaBalanca, curvaAbcESugestao, descartarLote, etiquetasAlteradas, normalizarConfigBalanca, painelValidade, registrarLote,
 } from './mercado.service.js';
 import { zDia } from '../../lib/data-calendario.js';
+import { temPermissao } from '../../lib/permissoes.js';
+import { filialDaListaDeCompras } from '../compras/escopo-compras.js';
 
 const data = zDia('Data no formato AAAA-MM-DD.');
 
@@ -50,7 +52,8 @@ export async function mercadoRoutes(app: FastifyInstance) {
   // ---- Curva ABC e sugestão de compra ----
   app.get('/compras/sugestao', { preHandler: [(app as any).authenticate, await permissaoMiddleware('compras', 'visualizar')] }, async (req: any) => {
     const q = z.object({ dias: z.coerce.number().int().min(7).max(365).default(30), cobertura: z.coerce.number().int().min(1).max(120).default(15), filialId: z.string().optional() }).parse(req.query);
-    return curvaAbcESugestao(req.user.empresaId, { dias: q.dias, coberturaDias: q.cobertura, filialId: q.filialId });
+    const [filialId, podeVerCustos] = await Promise.all([filialDaListaDeCompras(req, q.filialId), temPermissao(req.user.id, 'custos', 'visualizar')]);
+    return curvaAbcESugestao(req.user.empresaId, { dias: q.dias, coberturaDias: q.cobertura, filialId, podeVerCustos });
   });
 
   // ---- Balança ----

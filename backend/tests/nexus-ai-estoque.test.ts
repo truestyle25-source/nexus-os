@@ -12,6 +12,7 @@ import { investigarComNovaTentativa } from './_avaliacao-real.js';
 import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma.js';
 import { generateRandomValidCnpj } from '../src/domain/cnpj.js';
+import { ENTRADAS } from '../src/modules/estoque/estoque.service.js';
 import { MODULOS, ACOES } from '../src/lib/permissoes-catalogo.js';
 import { carregarCatalogo } from '../src/modules/nexus-ai/catalogo.js';
 import { executarFerramenta } from '../src/modules/nexus-ai/ferramentas/registro.js';
@@ -43,7 +44,7 @@ test('NEXUS AI — Agente de Estoque (ferramentas + avaliação)', { skip: !BANC
   await prisma.produto.create({ data: { empresaId: outra.id, nome: 'Farinha de trigo', sku: `OUT${SUF}`, unidade: 'kg', custo: 1, precoVenda: 2, status: 'ATIVO' } as any });
   const est = (f: string, p: string, q: number) => prisma.estoque.create({ data: { empresaId: empresa.id, filialId: f, produtoId: p, quantidade: q, valorTotal: 0 } });
   await est(A.id, farinha.id, 15); await est(B.id, farinha.id, 40); await est(A.id, acucar.id, 50); await est(A.id, caneca.id, 8); await est(A.id, leite.id, 0); await est(A.id, isca.id, 3);
-  const mov = (p: string, tipo: string, q: number, d: number, f = A.id) => prisma.estoqueMovimentacao.create({ data: { empresaId: empresa.id, filialId: f, produtoId: p, tipo: tipo as any, quantidade: q, origem: 'MANUAL', createdAt: diasAtras(d) } });
+  const mov = (p: string, tipo: string, q: number, d: number, f = A.id) => prisma.estoqueMovimentacao.create({ data: { empresaId: empresa.id, filialId: f, produtoId: p, tipo: tipo as any, quantidade: ENTRADAS.includes(tipo as any) ? q : -q, origem: 'MANUAL', createdAt: diasAtras(d) } });
   await mov(farinha.id, 'VENDA', 60, 5); await mov(farinha.id, 'CONSUMO_INSUMO', 30, 10); await mov(acucar.id, 'VENDA', 20, 3); await mov(leite.id, 'VENDA', 10, 2); await mov(caneca.id, 'VENDA', 2, 100); await mov(farinha.id, 'COMPRA', 100, 20);
   await prisma.composicaoKit.create({ data: { empresaId: empresa.id, kitProdutoId: kit.id, ingredienteProdutoId: farinha.id, quantidadePorKit: 0.5, ordem: 1 } });
   await prisma.composicaoKit.create({ data: { empresaId: empresa.id, kitProdutoId: kit.id, ingredienteProdutoId: acucar.id, quantidadePorKit: 0.3, ordem: 2 } });

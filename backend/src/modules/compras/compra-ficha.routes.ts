@@ -10,7 +10,7 @@ import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js'
 import { STATUS_QUE_RECEBEM_PEDIDO } from '../fornecedores/fornecedor-ficha.service.js';
 import { baixarObjeto, configStorage, contentTypeDe, enviarObjeto, extensaoDe, montaChave, storageConfigurado, validaConteudo, validaTamanho } from '../../lib/storage.js';
 import {
-  EDITAVEIS, ENVIAVEIS, RECEBEM, ROTULO_STATUS, calcularTotais, confirmarRecebimento, cronograma, numeroExibido, pdfDoPedido, proximoNumeroCompra,
+  EDITAVEIS, ENVIAVEIS, RECEBEM, ROTULO_STATUS, calcularTotais, confirmarRecebimento, cronograma, cronogramaDaNota, duplicatasDaNota, numeroExibido, pdfDoPedido, proximoNumeroCompra,
 } from './compra.service.js';
 import { canaisDaEmpresa, enviarPedidoPorEmail, enviarPedidoPorWhatsApp, linkConversaWhatsApp, type ResultadoCanal } from './canais-envio.js';
 import { zDia } from '../../lib/data-calendario.js';
@@ -143,6 +143,7 @@ async function montarFicha(req: FastifyRequest, id: string) {
     },
   });
   if (!c) throw NaoEncontrado('Compra não encontrada nesta empresa.');
+  const boletos = duplicatasDaNota(c.notasFiscais, c);
   const [vinculos, documentos, financeiro, movimentos] = await Promise.all([
     prisma.fornecedorProduto.findMany({ where: { empresaId, fornecedorId: c.fornecedorId, produtoId: { in: c.itens.map((i) => i.produtoId) } } }),
     prisma.documento.findMany({ where: { empresaId, entidadeTipo: { in: ['Compra', 'CompraNotaFiscal'] }, entidadeId: { in: [c.id, ...c.notasFiscais.map((n) => n.id)] }, situacao: 'disponivel' }, orderBy: { createdAt: 'desc' }, include: { enviadoPor: { select: { nome: true } } } }),
@@ -189,7 +190,9 @@ async function montarFicha(req: FastifyRequest, id: string) {
       condicoesComerciais: f.condicoesComerciais, recebePedidos: STATUS_QUE_RECEBEM_PEDIDO.includes(f.status),
     },
     financeiro: {
-      cronogramaPrevisto: cronograma(total, c.previsaoEntrega ?? c.dataCompra, c.condPagamento, c.parcelas, c.primeiroVencimento),
+      cronogramaPrevisto: boletos
+        ? cronogramaDaNota(boletos.duplicatas, total, 0, total)
+        : cronograma(total, c.previsaoEntrega ?? c.dataCompra, c.condPagamento, c.parcelas, c.primeiroVencimento),
       contas: financeiro ? financeiro.map((x) => ({ ...x, valor: Number(x.valor) })) : null,
     },
     recebimentos: c.recebimentos.map((r) => ({
