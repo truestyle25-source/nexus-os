@@ -35,7 +35,7 @@ export interface ItemNota {
   /** Etapa C: lotes informados pelo fornecedor (grupo <rastro> da NF-e). */
   rastros: Array<{ numero: string | null; quantidade: number; fabricacao: Date | null; validade: Date }>;
   /** Fase 2: impostos do item como vieram na nota (base do SPED). */
-  impostos?: { origem: string | null; cst: string | null; csosn: string | null; baseIcms: number; aliquotaIcms: number; icms: number; ipi: number; cstPis: string | null; pis: number; cstCofins: string | null; cofins: number; frete: number; outras: number };
+  impostos?: { origem: string | null; cst: string | null; csosn: string | null; baseIcms: number; aliquotaIcms: number; icms: number; ipi: number; st: number; cstPis: string | null; pis: number; cstCofins: string | null; cofins: number; frete: number; outras: number };
 }
 export interface NotaEntrada {
   chave: string; numero: string; serie: string | null; dataEmissao: Date | null; autorizada: boolean;
@@ -58,6 +58,8 @@ function impostosDoDet(det: NoXml, prod: NoXml | undefined) {
     origem: texto(grupoIcms, 'orig'), cst: texto(grupoIcms, 'CST'), csosn: texto(grupoIcms, 'CSOSN'),
     baseIcms: numero(texto(grupoIcms, 'vBC')), aliquotaIcms: numero(texto(grupoIcms, 'pICMS')), icms: numero(texto(grupoIcms, 'vICMS')),
     ipi: numero(texto(filho(imp, 'IPI'), 'IPITrib/vIPI')),
+    // ST cobrada nesta nota (com o FCP dela); a retida antes (vICMSSTRet) já está no preço.
+    st: arred2(numero(texto(grupoIcms, 'vICMSST')) + numero(texto(grupoIcms, 'vFCPST'))),
     cstPis: texto(pis, 'CST'), pis: numero(texto(pis, 'vPIS')), cstCofins: texto(cofins, 'CST'), cofins: numero(texto(cofins, 'vCOFINS')),
     frete: numero(texto(prod, 'vFrete')), outras: numero(texto(prod, 'vOutro')),
   };

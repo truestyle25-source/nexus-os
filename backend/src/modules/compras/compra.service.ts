@@ -5,6 +5,7 @@ import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.serv
 import { registrarHistoricoPrecos } from '../produtos/produto-campos.js';
 import { recalcularCustoDosKits } from '../produtos/kit.service.js';
 import { gerarPdf } from '../../lib/pdf.js';
+import { acrescimosDoRecebimento } from './custo-entrada.js';
 import { registrarLotesPendentes } from './lotes-da-nota.js';
 
 /**
@@ -181,6 +182,10 @@ export async function confirmarRecebimento(tx: Tx, p: {
     const unitLiquido = q > 0 ? (q * Number(l.item.valorUnit) - Number(l.item.desconto)) / q : Number(l.item.valorUnit);
     return s + l.aceita.toNumber() * unitLiquido;
   }, 0);
+  // Frete, IPI e ST no custo: só para a empresa que escolheu (null = custo pelo preço do item, como sempre).
+  const acrescimos = await acrescimosDoRecebimento(tx, {
+    empresaId: p.empresaId, compraId: compra.id, frete: Number(compra.frete), itens: compra.itens, notaFiscalId: p.notaFiscalId, recebidos: new Set(linhas.map((l) => l.item.id)),
+  });
   const recebimento = await tx.compraRecebimento.create({
     data: {
       empresaId: p.empresaId, compraId: compra.id, filialId: compra.filialId, numero, usuarioId: p.usuarioId,
@@ -213,18 +218,19 @@ export async function confirmarRecebimento(tx: Tx, p: {
     const q = Number(item.quantidade);
     const unitLiquido = q > 0 ? (q * Number(item.valorUnit) - Number(item.desconto)) / q : Number(item.valorUnit);
     const precoUnitarioBase = unitLiquido / fator;
+    const custoDeEntrada = precoUnitarioBase + (acrescimos?.get(item.id) ?? 0);
     await aplicarMovimento(tx, {
       empresaId: p.empresaId, filialId: compra.filialId, produtoId: item.produtoId, usuarioId: p.usuarioId,
       tipo: 'COMPRA', quantidade: qtdBase, motivo: `Recebimento ${numero} da compra ${numeroExibido(compra.numero) ?? compra.id}`,
-      documento: compra.id, origem: compra.origem, custoUnitario: precoUnitarioBase, recebimentoId: recebimento.id,
+      documento: compra.id, origem: compra.origem, custoUnitario: custoDeEntrada, recebimentoId: recebimento.id,
     });
     const qtdAtual = Number(estoqueAntes?.quantidade ?? 0);
     const valorAtual = Number(estoqueAntes?.valorTotal ?? 0);
     const novaQtd = qtdAtual + qtdBase;
-    const novoValorTotal = valorAtual + qtdBase * precoUnitarioBase;
-    const custoMedio = novaQtd > 0 ? novoValorTotal / novaQtd : precoUnitarioBase;
-    const novoCusto = produto.politicaCusto === 'ULTIMO_CUSTO' ? precoUnitarioBase : produto.politicaCusto === 'PADRAO' ? Number(produto.custo) : custoMedio;
-    await tx.produto.update({ where: { id: produto.id }, data: { custo: novoCusto, ultimoCustoAquisicao: precoUnitarioBase, precoCompra: Number(item.valorUnit) } });
+    const novoValorTotal = valorAtual + qtdBase * custoDeEntrada;
+    const custoMedio = novaQtd > 0 ? novoValorTotal / novaQtd : custoDeEntrada;
+    const novoCusto = produto.politicaCusto === 'ULTIMO_CUSTO' ? custoDeEntrada : produto.politicaCusto === 'PADRAO' ? Number(produto.custo) : custoMedio;
+    await tx.produto.update({ where: { id: produto.id }, data: { custo: novoCusto, ultimoCustoAquisicao: custoDeEntrada, precoCompra: Number(item.valorUnit) } });
     await registrarHistoricoPrecos(tx, {
       empresaId: p.empresaId, produtoId: produto.id, usuarioId: p.usuarioId, filialId: compra.filialId,
       anterior: produto, novo: { custo: novoCusto, precoCompra: Number(item.valorUnit) },
