@@ -5,7 +5,7 @@
 import { FOTO_BYTES_MAXIMOS, LADO_ENVIO, medidasDeEnvio } from './nota-foto';
 
 /** Que papel está sendo lido: só muda o texto das orientações. */
-export type Papel = 'nota' | 'cardapio';
+export type Papel = 'nota' | 'cardapio' | 'receita';
 export type Foto = { url: string; base64: string };
 export const PDF_BYTES_MAXIMOS = 20 * 1024 * 1024;
 /** O que os botões de escolher arquivo aceitam. */

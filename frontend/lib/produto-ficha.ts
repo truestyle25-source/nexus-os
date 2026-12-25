@@ -183,7 +183,7 @@ export interface ComponenteKit {
 }
 
 export interface Kit {
-  kit: { id: Id; nome: string; sku: string | null; precoVenda: number; custo?: number; tipoKit: boolean; tipoProduto: { codigo: string; nome: string } | null };
+  kit: { id: Id; nome: string; sku: string | null; precoVenda: number; custo?: number; tipoKit: boolean; /** Quantas unidades saem da ficha; as quantidades são da receita inteira. */ rendimentoReceita?: number; tipoProduto: { codigo: string; nome: string } | null };
   podeVerCusto: boolean;
   componentes: ComponenteKit[];
   custoTotal?: number;
@@ -200,8 +200,8 @@ export interface CandidatoKit {
 
 export const kitApi = {
   ler: (id: Id) => api.get<Kit>(`/produtos/${id}/kit`).then((r) => r.data),
-  salvar: (id: Id, componentes: Array<{ produtoId: Id; quantidade: number; unidadeId: Id | null }>) =>
-    api.put(`/produtos/${id}/kit`, { componentes }).then((r) => r.data),
+  salvar: (id: Id, componentes: Array<{ produtoId: Id; quantidade: number; unidadeId: Id | null }>, rendimento?: number) =>
+    api.put(`/produtos/${id}/kit`, { componentes, rendimento }).then((r) => r.data),
   candidatos: (id: Id, params: { busca?: string; tipoProdutoId?: Id; categoriaId?: Id }) =>
     api.get<{ itens: CandidatoKit[] }>(`/produtos/${id}/kit/candidatos`, { params }).then((r) => r.data.itens),
   /** Próxima fase · item 8 — produção pela ficha técnica (baixa ingredientes, entra o produto pronto). */

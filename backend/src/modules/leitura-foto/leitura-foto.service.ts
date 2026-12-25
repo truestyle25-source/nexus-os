@@ -21,7 +21,7 @@ const PIXELS_MAXIMOS = 50_000_000;
 /** Vale para as duas tentativas somadas: a hospedagem derruba respostas acima de 100 s. */
 const TIMEOUT_MS = 90_000;
 const MAX_TOKENS = 32_768;
-type Tipo = 'NOTA' | 'CARDAPIO';
+type Tipo = 'NOTA' | 'CARDAPIO' | 'RECEITA';
 /** O que a pessoa faz quando a foto não serve ou a IA está fora: muda conforme o papel. */
 const TEXTOS: Record<Tipo, { fora: string; limite: string; grande: string }> = {
   NOTA: {
@@ -31,6 +31,10 @@ const TEXTOS: Record<Tipo, { fora: string; limite: string; grande: string }> = {
   CARDAPIO: {
     fora: 'A leitura por foto está indisponível agora. Tente de novo em alguns minutos ou cadastre os itens em Produtos.',
     limite: 'O cadastro em Produtos e a importação por planilha continuam funcionando.', grande: 'O cardápio é grande demais para ler de uma vez. Envie menos páginas.',
+  },
+  RECEITA: {
+    fora: 'A leitura por foto está indisponível agora. Tente de novo em alguns minutos ou monte a ficha técnica em Produtos.',
+    limite: 'A ficha técnica em Produtos continua funcionando.', grande: 'A receita é grande demais para ler de uma vez. Fotografe só a lista de ingredientes.',
   },
 };
 

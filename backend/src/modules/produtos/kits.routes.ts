@@ -7,11 +7,10 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { ErroDeNegocio, NaoEncontrado, Conflito } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
-import {
-  CODIGO_TIPO_KIT, atualizarCustoDoKit, lerComposicao, produtoEhTipoKit, quantidadeNaBase, unidadesCompativeis, verificarCiclo,
-} from './kit.service.js';
+import { CASAS_ESTOQUE, CODIGO_TIPO_KIT, gravarComposicao, lerComposicao, produtoEhTipoKit, unidadesCompativeis } from './kit.service.js';
 
-const quantidadeSchema = z.number().int().positive();
+/** Fração só para produto vendido por peso; a rota confere. */
+const quantidadeProduzidaSchema = z.number().positive().finite().refine((v) => Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-6, 'Use no máximo 3 casas decimais.');
 const quantidadeIngredienteSchema = z.number().positive().finite().refine((valor) => Math.abs(valor * 1000 - Math.round(valor * 1000)) < 1e-8, 'Use no máximo 3 casas decimais.');
 /** Quantidade informada na unidade escolhida (até 6 casas: 0,5 g, 250 mL…). A conversão para a base é validada no serviço. */
 const quantidadeInformadaSchema = z.number().positive('A quantidade deve ser maior que zero.').finite().max(1e9)
@@ -39,7 +38,7 @@ async function disponibilidadePorFilial(empresaId: string, kitId: string) {
     let limitante: string | null = null;
     for (const c of comp) {
       if (!c.ingredienteProduto.controlaEstoque || c.ingredienteProduto.permiteEstoqueNegativo) continue;
-      const possivel = Math.max(0, Math.floor((saldo.get(`${f.id}:${c.ingredienteProdutoId}`) ?? 0) / Number(c.quantidadePorKit) + 1e-9));
+      const possivel = Math.max(0, Math.floor((saldo.get(`${f.id}:${c.ingredienteProdutoId}`) ?? 0) / Number(c.quantidadePorKit) + 1e-4));
       if (minimo === null || possivel < minimo) { minimo = possivel; limitante = c.ingredienteProduto.nome; }
     }
     return { filialId: f.id, filial: f.nome, kitsPossiveis: minimo, limitante };
@@ -94,7 +93,7 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
       const podeVerCustos = await temPermissao(req.user.id, 'custos', 'visualizar');
       const kit = await prisma.produto.findFirst({
         where: { id, empresaId },
-        select: { id: true, nome: true, sku: true, ehKit: true, precoVenda: true, tipoProdutoId: true, tipoProduto: { select: { codigo: true, nome: true } }, ...(podeVerCustos ? { custo: true } : {}) },
+        select: { id: true, nome: true, sku: true, ehKit: true, precoVenda: true, rendimentoReceita: true, tipoProdutoId: true, tipoProduto: { select: { codigo: true, nome: true } }, ...(podeVerCustos ? { custo: true } : {}) },
       });
       if (!kit) throw NaoEncontrado('Produto não encontrado nesta empresa.');
       const { itens, custoTotal } = await lerComposicao(prisma, empresaId, id, podeVerCustos);
@@ -106,7 +105,7 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
       const unidadesPorProduto = new Map<string, Awaited<ReturnType<typeof unidadesCompativeis>>['unidades']>();
       for (const p of produtosComp) unidadesPorProduto.set(p.id, (await unidadesCompativeis(prisma, empresaId, p)).unidades);
       return {
-        kit: { ...dadosKit, precoVenda: Number(kit.precoVenda), ...(podeVerCustos ? { custo: Number(kit.custo) } : {}), tipoKit: kit.tipoProduto?.codigo === CODIGO_TIPO_KIT },
+        kit: { ...dadosKit, rendimentoReceita: kit.rendimentoReceita == null ? null : Number(kit.rendimentoReceita), precoVenda: Number(kit.precoVenda), ...(podeVerCustos ? { custo: Number(kit.custo) } : {}), tipoKit: kit.tipoProduto?.codigo === CODIGO_TIPO_KIT },
         podeVerCusto: podeVerCustos,
         componentes: itens.map((i) => ({
           ...i,
@@ -213,73 +212,15 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
           quantidadePorKit: quantidadeIngredienteSchema.optional(),
         }).refine((c) => c.quantidade !== undefined || c.quantidadePorKit !== undefined, 'Informe a quantidade do componente.'))
           .max(100),
+        /** Quantas unidades estas quantidades rendem (ficha técnica). Ausente = mantém o da ficha. */
+        rendimento: z.number().positive('O rendimento deve ser maior que zero.').max(1_000_000).multipleOf(0.001).nullable().optional(),
       }).parse(req.body);
       const ids = body.componentes.map((componente) => componente.produtoId);
       if (new Set(ids).size !== ids.length) throw Conflito('Cada componente pode aparecer uma única vez na composição. Ajuste a quantidade da linha existente.');
       if (ids.includes(id)) throw new ErroDeNegocio('Um kit não pode ser componente dele mesmo.', 400);
 
       const resultado = await prisma.$transaction(async (tx) => {
-        const lock = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT "id" FROM "Produto"
-          WHERE "id" = ${id} AND "empresaId" = ${empresaId}
-          FOR UPDATE
-        `;
-        if (!lock.length) throw NaoEncontrado('Produto não encontrado nesta empresa.');
-        const kit = await tx.produto.findFirst({ where: { id, empresaId } });
-        if (!kit) throw NaoEncontrado('Produto não encontrado nesta empresa.');
-        const tipoKit = await produtoEhTipoKit(tx, empresaId, kit.tipoProdutoId);
-        if (!tipoKit && !ids.length) throw new ErroDeNegocio('A ficha técnica precisa de ao menos um ingrediente.', 400);
-
-        const ingredientes = ids.length
-          ? await (async () => {
-              const locks = await tx.$queryRaw<Array<{ id: string }>>`
-                SELECT "id" FROM "Produto"
-                WHERE "empresaId" = ${empresaId} AND "id" IN (${Prisma.join(ids)})
-                ORDER BY "id" FOR UPDATE
-              `;
-              if (locks.length !== ids.length) throw NaoEncontrado('Componente não encontrado nesta empresa.');
-              return tx.produto.findMany({
-                where: { id: { in: ids }, empresaId },
-                select: { id: true, nome: true, status: true, ehKit: true, unidade: true, unidadeBaseId: true, tipoProduto: { select: { codigo: true } } },
-              });
-            })()
-          : [];
-        const porId = new Map(ingredientes.map((p) => [p.id, p]));
-        for (const c of body.componentes) {
-          const p = porId.get(c.produtoId);
-          if (!p) throw NaoEncontrado('Componente não encontrado nesta empresa.');
-          if (p.status !== 'ATIVO') throw new ErroDeNegocio(`${p.nome} está inativo e não pode entrar na composição.`, 409);
-          if (p.tipoProduto?.codigo === CODIGO_TIPO_KIT) throw new ErroDeNegocio(`${p.nome} é um kit: kits não podem compor outros kits.`, 409);
-          if (!tipoKit && p.ehKit) throw NaoEncontrado('Ingrediente invalido, inativo ou kit acabado.');
-        }
-        await verificarCiclo(tx, empresaId, id, ids);
-
-        // Converte cada quantidade para a base do componente (só com regra cadastrada).
-        const linhas = [];
-        for (let i = 0; i < body.componentes.length; i += 1) {
-          const c = body.componentes[i];
-          const p = porId.get(c.produtoId)!;
-          const conv = c.quantidade !== undefined
-            ? await quantidadeNaBase(tx, empresaId, p, c.quantidade, c.unidadeId)
-            : await quantidadeNaBase(tx, empresaId, p, c.quantidadePorKit!, null);
-          linhas.push({
-            empresaId, kitProdutoId: id, ingredienteProdutoId: c.produtoId, ordem: i,
-            quantidadePorKit: conv.quantidadeBase,
-            quantidade: c.quantidade ?? c.quantidadePorKit!,
-            unidadeId: conv.unidadeId,
-            _rotulo: `${c.quantidade ?? c.quantidadePorKit} ${conv.unidadeSimbolo} = ${conv.quantidadeBase} ${conv.baseSimbolo}`,
-          });
-        }
-
-        const antes = await lerComposicao(tx, empresaId, id, true);
-        await tx.composicaoKit.deleteMany({ where: { empresaId, kitProdutoId: id } });
-        if (linhas.length) await tx.composicaoKit.createMany({ data: linhas.map(({ _rotulo: _r, ...l }) => l) });
-        await tx.produto.update({ where: { id }, data: { ehKit: linhas.length > 0 } });
-        const custoNovo = tipoKit
-          ? await atualizarCustoDoKit(tx, empresaId, id, { usuarioId: req.user.id, justificativa: 'Custo recalculado pela composição do kit' })
-          : null;
-        const depois = await lerComposicao(tx, empresaId, id, true);
-        return { antes, depois, custoNovo, tipoKit };
+        return gravarComposicao(tx, { empresaId, produtoId: id, componentes: body.componentes, rendimento: body.rendimento, usuarioId: req.user.id });
       });
 
       const resumo = (c: Awaited<ReturnType<typeof lerComposicao>>) => c.itens.map((i) => ({ produtoId: i.produtoId, nome: i.nome, quantidade: i.quantidade, unidade: i.unidade, quantidadeBase: i.quantidadeBase, unidadeBase: i.unidadeBase }));
@@ -335,7 +276,7 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate, await permissaoMiddleware('estoque', 'criar')] },
     async (req: FastifyRequest, reply) => {
       const { id } = req.params as { id: string };
-      const body = z.object({ filialId: z.string().min(1), quantidade: quantidadeSchema, idempotencyKey: z.string().min(8).max(160).optional() }).parse(req.body);
+      const body = z.object({ filialId: z.string().min(1), quantidade: quantidadeProduzidaSchema, idempotencyKey: z.string().min(8).max(160).optional() }).parse(req.body);
       const headerKey = req.headers['x-idempotency-key'];
       if (Array.isArray(headerKey)) throw new ErroDeNegocio('Use uma única chave de idempotência.', 400);
       if (headerKey && body.idempotencyKey && headerKey !== body.idempotencyKey) throw new ErroDeNegocio('A chave do cabeçalho e do corpo não coincide.', 400);
@@ -368,6 +309,7 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
           if (!lockKit.length) throw NaoEncontrado('Produto acabado não encontrado ou inativo nesta empresa.');
           const kit = await tx.produto.findFirst({ where: { id, empresaId: req.user.empresaId, status: 'ATIVO', ehKit: true } });
           if (!kit) throw new ErroDeNegocio('Configure a composição do kit antes de produzir.', 409);
+          if (!Number.isInteger(body.quantidade) && !kit.vendaFracionada) throw new ErroDeNegocio('Produza uma quantidade inteira deste produto.', 400);
           // Produto do tipo KIT não tem estoque próprio: os componentes saem na venda. Produzir
           // geraria estoque do kit E consumiria os componentes de novo na venda (baixa dupla).
           if (await produtoEhTipoKit(tx, req.user.empresaId, kit.tipoProdutoId)) {
@@ -396,18 +338,25 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
           if (ingredientesAtualizados.some((produto) => produto.status !== 'ATIVO' || produto.ehKit)) throw Conflito('Um ingrediente foi inativado ou passou a ser kit. Atualize a composição e tente novamente.');
           const porId = new Map(ingredientesAtualizados.map((produto) => [produto.id, produto]));
           const receitaAtual = receita.map((item) => ({ ...item, ingredienteProduto: porId.get(item.ingredienteProdutoId)! }));
-          const custoUnitario = arredondarMoeda(receitaAtual.reduce((total, item) => total + Number(item.ingredienteProduto.custo) * Number(item.quantidadePorKit), 0));
-          const custoTotal = arredondarMoeda(custoUnitario * body.quantidade);
+          // Ficha com rendimento: a divisão tem 9 casas e o consumo fecha nas 3 do estoque (30 pães = a receita inteira).
+          const comRendimento = Number(kit.rendimentoReceita ?? 1) !== 1;
+          const custoExato = receitaAtual.reduce((total, item) => total + Number(item.ingredienteProduto.custo) * Number(item.quantidadePorKit), 0);
+          // Um pão custa centavos quebrados: com rendimento, o custo de cada um guarda 4 casas.
+          const custoUnitario = comRendimento ? Math.round(custoExato * 1e4) / 1e4 : arredondarMoeda(custoExato);
+          const custoTotal = arredondarMoeda((comRendimento ? custoExato : custoUnitario) * body.quantidade);
+          const consumo = (porUnidade: Prisma.Decimal) => { const q = porUnidade.times(body.quantidade); return comRendimento ? q.toDecimalPlaces(CASAS_ESTOQUE).toNumber() : Number(porUnidade) * body.quantidade; };
           const snapshot = receitaAtual.map((item) => ({
             produtoId: item.ingredienteProdutoId,
             nome: item.ingredienteProduto.nome,
             sku: item.ingredienteProduto.sku,
             unidade: item.ingredienteProduto.unidade,
             quantidadePorKit: Number(item.quantidadePorKit),
-            quantidadeConsumida: Number(item.quantidadePorKit) * body.quantidade,
+            quantidadeConsumida: consumo(item.quantidadePorKit),
             custoUnitario: Number(item.ingredienteProduto.custo),
             custoTotal: arredondarMoeda(Number(item.ingredienteProduto.custo) * Number(item.quantidadePorKit) * body.quantidade),
           }));
+          const pequeno = snapshot.find((componente) => componente.quantidadeConsumida <= 0);
+          if (pequeno) throw new ErroDeNegocio(`Quantidade pequena demais: o consumo de ${pequeno.nome} seria zero no estoque. Produza mais unidades de uma vez.`, 409);
           if (snapshot.some((componente) => !Number.isFinite(componente.quantidadeConsumida) || Math.abs(componente.quantidadeConsumida * 1000 - Math.round(componente.quantidadeConsumida * 1000)) > 1e-8)) {
             throw new ErroDeNegocio('A quantidade consumida excede a precisão de 3 casas decimais suportada pelo estoque.', 400);
           }
@@ -430,6 +379,8 @@ export async function kitsRoutes(app: FastifyInstance): Promise<void> {
 
           for (let index = 0; index < receitaAtual.length; index += 1) {
             const componente = receitaAtual[index];
+            // Igual à venda: ingrediente sem controle de estoque (água, gelo) não tem saldo para baixar.
+            if (!componente.ingredienteProduto.controlaEstoque) continue;
             await aplicarMovimento(tx, {
               empresaId: req.user.empresaId,
               filialId: filial.id,
