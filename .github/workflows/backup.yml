@@ -4,11 +4,10 @@
 # A cada execução: dump -> integridade -> RESTAURAÇÃO de teste num Postgres descartável
 # (contagem de linhas tabela a tabela contra a origem) -> SHA-256 -> cifragem AES-256 -> envio.
 #
-# Destino do arquivo cifrado:
-#   - Armazenamento S3-compatível (Cloudflare R2, Backblaze B2, AWS S3) quando os segredos
-#     BACKUP_S3_* existem — recomendado; retenção aplicada aqui (BACKUP_RETENCAO_DIAS, padrão 30).
-#   - Senão, artefato do GitHub Actions (cifrado, 30 dias). Repositório público: o arquivo é
-#     baixável por usuários logados no GitHub, por isso NUNCA sai daqui sem cifragem.
+# Destino do arquivo cifrado: SOMENTE o armazenamento S3-compatível (hoje, bucket privado do
+# Supabase; segredos BACKUP_S3_*). Retenção aplicada aqui (BACKUP_RETENCAO_DIAS, padrão 30).
+# Nada é guardado como artefato do GitHub: com o repositório público, artefatos podem ser
+# baixados por qualquer usuário logado. Sem armazenamento configurado, a execução FALHA.
 #
 # Falha (inclusive por segredo ausente) = execução vermelha = e-mail do GitHub para o dono do
 # repositório. Esse é o alerta de "backup não aconteceu".
@@ -52,10 +51,18 @@ jobs:
         env:
           ORIGEM: ${{ secrets.BACKUP_DATABASE_URL }}
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+          S3_CHAVE: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          S3_SEGREDO: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          S3_ENDERECO: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
         run: |
           faltando=()
           [ -n "$ORIGEM" ] || faltando+=(BACKUP_DATABASE_URL)
           [ -n "$PASS" ] || faltando+=(BACKUP_PASSPHRASE)
+          [ -n "$S3_CHAVE" ] || faltando+=(BACKUP_S3_ACCESS_KEY_ID)
+          [ -n "$S3_SEGREDO" ] || faltando+=(BACKUP_S3_SECRET_ACCESS_KEY)
+          [ -n "$S3_ENDERECO" ] || faltando+=(BACKUP_S3_ENDPOINT)
+          [ -n "$S3_BUCKET" ] || faltando+=(BACKUP_S3_BUCKET)
           if [ ${#faltando[@]} -gt 0 ]; then
             echo "::error::Backup NÃO executado: configure os segredos ${faltando[*]} (docs/BACKUP_E_RECUPERACAO.md)."
             exit 1
@@ -85,11 +92,6 @@ jobs:
           BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
           RETENCAO_DIAS: ${{ vars.BACKUP_RETENCAO_DIAS || '30' }}
         run: |
-          if [ -z "$BUCKET" ] || [ -z "$AWS_ACCESS_KEY_ID" ]; then
-            echo "enviado=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Armazenamento externo não configurado (BACKUP_S3_*). O backup cifrado fica só como artefato do GitHub (30 dias)."
-            exit 0
-          fi
           ARGS=(); [ -n "$ENDPOINT" ] && ARGS=(--endpoint-url "$ENDPOINT")
           DIR="${{ runner.temp }}/backup"
           for f in "$DIR/$BACKUP_BASE.dump.gpg" "$DIR/$BACKUP_BASE.dump.sha256" "$DIR/$BACKUP_BASE.relatorio.json"; do
@@ -106,17 +108,6 @@ jobs:
             [ -n "$k" ] && aws "${ARGS[@]}" s3 rm "s3://$BUCKET/$k" --only-show-errors && echo "retenção: removido $k"
           done
           echo "enviado=true" >> "$GITHUB_OUTPUT"
-
-      - name: Guardar como artefato (cifrado)
-        uses: actions/upload-artifact@v4
-        with:
-          name: backup-${{ env.BACKUP_BASE }}
-          path: |
-            ${{ runner.temp }}/backup/*.dump.gpg
-            ${{ runner.temp }}/backup/*.dump.sha256
-            ${{ runner.temp }}/backup/*.relatorio.json
-          retention-days: 30
-          if-no-files-found: error
 
       - name: Resumo
         if: always()

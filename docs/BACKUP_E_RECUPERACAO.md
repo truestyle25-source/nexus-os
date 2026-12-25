@@ -1,6 +1,6 @@
 # Backup e recuperação de desastres — NEXUS OS
 
-Atualizado em 2026-12-22 (Fase 8 da missão master). Segredos não aparecem neste documento.
+Atualizado em 2026-12-25 (cópia só no Supabase). Segredos não aparecem neste documento.
 
 ## 1. Situação
 
@@ -11,8 +11,8 @@ Atualizado em 2026-12-22 (Fase 8 da missão master). Segredos não aparecem nest
 | Teste de restauração | Manual, eventual | **A cada backup**: restaura num Postgres descartável e confere tabela a tabela e o **RLS** (prova de isolamento com papel sem privilégios, desde a Fase 8) |
 | Integridade | Não verificada | `pg_restore --list` + SHA-256 do dump |
 | Criptografia | Nenhuma (arquivo em claro no OneDrive) | AES-256 (gpg simétrico) antes de sair do executor |
-| Armazenamento | Disco local + OneDrive | S3-compatível (quando configurado) **ou** artefato cifrado do GitHub (30 dias) |
-| Retenção | 30 dias só no script local | 30 dias no armazenamento externo e nos artefatos |
+| Armazenamento | Disco local + OneDrive | Só S3-compatível: bucket privado no Supabase (30 dias). Nada fica no GitHub |
+| Retenção | 30 dias só no script local | 30 dias no armazenamento externo |
 | Alerta de falha | Nenhum | Execução vermelha = e-mail do GitHub ao dono do repositório |
 | Restauração acidental na produção | **Possível**: o script restaurava em `DATABASE_URL` com `--clean` | Recusada: destino obrigatório e explícito, bloqueio de produção e do Supabase |
 
@@ -53,12 +53,14 @@ Preços aproximados por GB por mês, que devem ser conferidos no site de cada pr
 Para todos: bucket privado, chave com escopo restrito, versionamento ligado e, se disponível, Object Lock,
 para que um invasor com a chave não apague os backups.
 
-### Riscos do armazenamento temporário (artefato do GitHub)
-O repositório é **público**: qualquer usuário logado no GitHub consegue baixar artefatos. O arquivo está
-cifrado com AES-256 e é inútil sem a senha, mas a recomendação é configurar o R2 e tirar essa dependência.
+### Por que não há cópia no GitHub
+Com o repositório público, qualquer usuário logado no GitHub consegue baixar artefatos. Desde 25/12/2026 o
+backup vai só para o armazenamento externo e, sem ele configurado, a execução falha. **Risco que fica:** o
+bucket está no mesmo projeto Supabase do banco; se o projeto for perdido, perdem-se os dois. Recomendado
+ter uma segunda cópia fora do Supabase antes do primeiro cliente.
 
 ## 3. Retenção
-- **Diária**, por 30 dias, no armazenamento externo (`vars.BACKUP_RETENCAO_DIAS` muda o valor) e nos artefatos.
+- **Diária**, por 30 dias, no armazenamento externo (`vars.BACKUP_RETENCAO_DIAS` muda o valor).
 - Recomendado para quando houver clientes pagantes: uma cópia **mensal** guardada por 12 meses (regra de
   ciclo de vida do bucket, prefixo `mensal/`).
 
@@ -81,7 +83,7 @@ Travas do script (`backend/src/scripts/restaurar-backup.ts`, coberto em `tests/p
 | Item | Definição |
 |---|---|
 | Automático | **Diário**, dentro do próprio backup (passo 3 do script). Falha = workflow vermelho |
-| Automático do arquivo GUARDADO | **Mensal**, dia 3: `.github/workflows/teste-restauracao-backup.yml` baixa o backup cifrado mais recente (S3 ou artefato), decifra com a senha do cofre, confere o SHA-256, restaura num Postgres descartável e compara tabelas, chaves, migrações e total de linhas com o relatório do dia. Também reprova backup com mais de 50 h. Nunca conecta na produção. Rodar à mão: Actions → Teste de restauração do backup → Run workflow |
+| Automático do arquivo GUARDADO | **Mensal**, dia 3: `.github/workflows/teste-restauracao-backup.yml` baixa o backup cifrado mais recente do armazenamento S3, decifra com a senha do cofre, confere o SHA-256, restaura num Postgres descartável e compara tabelas, chaves, migrações e total de linhas com o relatório do dia. Também reprova backup com mais de 50 h. Nunca conecta na produção. Rodar à mão: Actions → Teste de restauração do backup → Run workflow |
 | Manual (ensaio completo) | **Semestral** (o mensal virou automático): subir o backend apontando para o banco restaurado, fazer login e abrir 3 telas |
 | Responsável | Dono da conta (hoje: o fundador) |
 | Procedimento | Baixar o backup do dia → decifrar → `npm run backup:restaurar -- ... --destino <banco local>` → subir o backend apontando para ele → login e abrir 3 telas |
@@ -112,9 +114,7 @@ Travas do script (`backend/src/scripts/restaurar-backup.ts`, coberto em `tests/p
 ## 7. Pendências
 - **Supabase: verificar o plano e os backups nativos** (painel → Database → Backups). Não presumir backup diário nem PITR.
 - Segredos BACKUP_DATABASE_URL e BACKUP_PASSPHRASE: **cadastrados** (backups verdes desde 22/11).
-- **Armazenamento externo ainda não configurado** (BACKUP_S3_*): o backup cifrado fica só como artefato do GitHub
-  por 30 dias. Se o GitHub ou a conta ficarem indisponíveis, não há outra cópia. O repositório agora é privado
-  (conferido em 22/12), o que reduz o risco de terceiros baixarem o arquivo cifrado.
+- **Segunda cópia fora do Supabase**: hoje o único destino é o bucket do mesmo projeto do banco (seção 2).
 - Teste mensal do arquivo guardado: só rodou à mão (16/12, verde). A primeira execução agendada é em 03/01.
 - Opcional e recomendado: um papel `nexus_backup` só de leitura (com `BYPASSRLS`) no lugar do `nexus_migrator`
   para o backup. Exige operação administrativa no Supabase, com sua autorização.
