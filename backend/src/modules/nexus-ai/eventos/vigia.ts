@@ -91,7 +91,7 @@ export async function produtosQuePararam(empresaId: string, agora: Date): Promis
     )
     SELECT b."produtoId", p."nome", b.dias, b.qtd, b.total
     FROM base b JOIN "Produto" p ON p."id" = b."produtoId"
-    WHERE p."empresaId" = ${empresaId} AND p."status" = 'ATIVO' AND p."sku" NOT LIKE 'NXC-%'
+    WHERE p."empresaId" = ${empresaId} AND p."status" = 'ATIVO' AND COALESCE(p."sku", '') NOT LIKE 'NXC-%'
       AND NOT EXISTS (SELECT 1 FROM "VendaItem" vi JOIN "Venda" v ON v."id" = vi."vendaId"
         WHERE vi."produtoId" = b."produtoId" AND v."empresaId" = ${empresaId} AND v."status" = 'FINALIZADA' AND v."createdAt" >= ${recIni})
       AND EXISTS (SELECT 1 FROM "Estoque" e WHERE e."produtoId" = b."produtoId" AND e."empresaId" = ${empresaId} AND e."quantidade" > 0)

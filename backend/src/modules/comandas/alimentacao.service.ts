@@ -178,7 +178,7 @@ export async function cardapioPublico(qr: { empresaId: string; filialId: string;
     prisma.empresa.findUnique({ where: { id: qr.empresaId }, select: { nome: true } }),
     prisma.filial.findUnique({ where: { id: qr.filialId }, select: { nome: true } }),
     prisma.produto.findMany({
-      where: { empresaId: qr.empresaId, status: 'ATIVO', ...(qr.categoriaIds.length ? { categoriaId: { in: qr.categoriaIds } } : { enviaCozinha: true }), NOT: { sku: { startsWith: 'NXC-' } } },
+      where: { empresaId: qr.empresaId, status: 'ATIVO', ...(qr.categoriaIds.length ? { categoriaId: { in: qr.categoriaIds } } : { enviaCozinha: true }), OR: [{ sku: null }, { NOT: { sku: { startsWith: 'NXC-' } } }] },
       select: { id: true, nome: true, descricao: true, precoVenda: true, precoPromocional: true, promocaoInicio: true, promocaoFim: true, imagem: true, opcoesPreparo: true, categoria: { select: { nome: true } }, filiaisConfig: { where: { filialId: qr.filialId }, select: { precoVenda: true, ativo: true, disponivelVenda: true } } },
       orderBy: [{ categoriaId: 'asc' }, { nome: 'asc' }], take: 500,
     }),

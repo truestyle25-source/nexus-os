@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import api from '@/lib/api';
 import ModuleHeader from '@/components/ModuleHeader';
@@ -9,7 +10,9 @@ import { formatBRL } from '@/lib/format';
 import Delivery from '@/components/fases/mesas/Delivery';
 import Garcom from '@/components/fases/mesas/Garcom';
 import Operacao from '@/components/fases/mesas/Operacao';
+import CardapioFoto from '@/components/fases/mesas/CardapioFoto';
 import SetoresQr from '@/components/fases/mesas/SetoresQr';
+import { pode, usePermissoes } from '@/lib/permissoes';
 import { falhaIgnorada } from '@/lib/falha-ignorada';
 
 /**
@@ -351,12 +354,34 @@ function Cardapio() {
   const [busca, setBusca] = useState('');
   const [opcoes, setOpcoes] = useState<Array<{ id: string; nome: string }>>([]);
   useEffect(() => { api.get('/cardapio/margens').then(({ data }) => setLinhas(data)).catch(() => setLinhas([])); }, []);
+  // Cardápio por foto (plano da IA, Fase 6): o botão só aparece com a chave ligada, a IA configurada e no plano.
+  const permissoes = usePermissoes();
+  const podeCriar = permissoes !== undefined && pode(permissoes, 'produtos:criar');
+  const [fotosMaximas, setFotosMaximas] = useState(0);
+  const [porFoto, setPorFoto] = useState(false);
+  const [salvo, setSalvo] = useState<string[]>([]);
+  useEffect(() => {
+    if (!podeCriar) return;
+    let vivo = true;
+    api.get<{ ligada: boolean; configurada: boolean; fotosMaximas: number }>('/cardapio/foto/situacao')
+      .then(({ data }) => { if (vivo) setFotosMaximas(data.ligada && data.configurada ? data.fotosMaximas : 0); })
+      .catch(falhaIgnorada('cardapio-foto-situacao'));
+    return () => { vivo = false; };
+  }, [podeCriar]);
   useEffect(() => {
     if (busca.trim().length < 2) { setOpcoes([]); return; }
     const t = setTimeout(() => { api.get('/produtos', { params: { search: busca.trim() } }).then(({ data }) => setOpcoes((data?.produtos ?? []).slice(0, 8))).catch(() => setOpcoes([])); }, 250);
     return () => clearTimeout(t);
   }, [busca]);
+  if (porFoto) return <CardapioFoto fotosMaximas={fotosMaximas} podeMudarPreco={pode(permissoes, 'produtos:editar')} aoFechar={() => setPorFoto(false)} aoConcluir={(frases) => { setPorFoto(false); setSalvo(frases); }} />;
   return (
+    <div className="space-y-4">
+    {fotosMaximas > 0 && (
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className={botao} onClick={() => { setSalvo([]); setPorFoto(true); }}>Cardápio por foto</button>
+        {salvo.length > 0 && <p role="status" className="flex flex-wrap gap-x-1.5 text-[13px] text-emerald-300">{salvo.map((f) => <span key={f}>{f}</span>)}<Link href="/produtos" className="underline">Ver em Produtos</Link></p>}
+      </div>
+    )}
     <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4">
       <Panel>
         <SectionTitle kicker="Ficha técnica">Custo e margem de cada prato</SectionTitle>
@@ -387,6 +412,7 @@ function Cardapio() {
         <div className="mt-2 space-y-1">{opcoes.map((o) => <button key={o.id} type="button" className="block w-full text-left rounded-[10px] border border-white/[0.06] bg-[#121221] px-3 py-2 text-[13px] text-white/80" onClick={() => setEditar(o)}>{o.nome}</button>)}</div>
       </Panel>
       {editar && <EditorOpcoes produto={editar} aoFechar={() => setEditar(null)} />}
+    </div>
     </div>
   );
 }
