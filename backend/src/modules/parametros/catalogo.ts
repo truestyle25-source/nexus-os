@@ -92,6 +92,11 @@ export const PARAMETROS: DefParametro[] = [
     ondeVale: 'Compras (aviso e sugestão), Moda (reposição) e NEXUS AI.', porFilial: false,
   },
   {
+    chave: 'estoque.notaLigadaAoPedido', grupo: 'ESTOQUE', tipo: 'booleano', padrao: false,
+    rotulo: 'Nota ligada ao pedido e preço novo', ajuda: 'Na entrada por XML, mostra o pedido já enviado ao fornecedor, compara com a nota e dá baixa nele. Quando o custo sobe, sugere o preço que mantém a margem. Nenhum preço muda sem você aceitar.',
+    ondeVale: 'Compras › Entrada por XML.', porFilial: false,
+  },
+  {
     chave: 'mercado.rebaixaValidadeDias', grupo: 'ESTOQUE', tipo: 'numero', padrao: 0, min: 0, max: 60, inteiro: true, unidade: 'dias',
     rotulo: 'Rebaixa automática: lotes vencendo em até', ajuda: '0 = desligado. O lote perto de vencer ganha uma oferta na filial dele até a validade.',
     ondeVale: 'Servidor: rotina de rebaixa por validade (cria a promoção do lote).', porFilial: false,

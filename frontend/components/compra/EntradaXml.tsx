@@ -3,19 +3,29 @@
  * Plano de melhoria 1.6 — Entrada de mercadoria pelo XML da nota do fornecedor.
  * 1) escolhe o arquivo .xml → o NEXUS lê a nota e sugere o produto de cada linha;
  * 2) confere / escolhe os produtos que faltam (e quantas unidades vêm na caixa);
+ * Com "Nota ligada ao pedido" ligada em Configurações: escolhe o pedido que a nota atende, cadastra produto novo
+ * na hora e, no fim, revê os preços de venda do que ficou mais caro.
  * 3) "Dar entrada" → compra recebida, estoque, custo e contas a pagar nas datas das duplicatas.
  */
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 import { Aviso, Botao, Secao, Selo, estilos as s } from '@/components/produto/ui';
 import { fmtNum, mensagemDeErro } from '@/lib/produto-ficha';
+import { pode, usePermissoes } from '@/lib/permissoes';
+import type { PrecoParaRever } from '@/lib/nota-pedido';
+import PedidoDaNota, { type PedidoEscolhido } from './PedidoDaNota';
+import PrecosParaRever from './PrecosParaRever';
+import ProdutoNovoDaNota from './ProdutoNovoDaNota';
 
 type Sugestao = { produtoId: string; nome: string; sku: string | null; unidadeEstoque: string; motivo: string; ativo: boolean; fator: number | null; fatorLembrado?: boolean };
-type Item = { nItem: number; codigo: string; ean: string | null; descricao: string; unidade: string; quantidade: number; valorUnit: number; valorProdutos: number; desconto: number; sugestao: Sugestao | null };
+type Item = { nItem: number; codigo: string; ean: string | null; ncm?: string | null; descricao: string; unidade: string; quantidade: number; valorUnit: number; valorProdutos: number; desconto: number; sugestao: Sugestao | null };
 type Analise = {
   nota: { chave: string; numero: string; serie: string | null; dataEmissao: string | null; autorizada: boolean; totais: { produtos: number; desconto: number; frete: number; outros: number; total: number }; duplicatas: Array<{ numero: string | null; vencimento: string; valor: number }> };
   fornecedor: { encontrado: boolean; id: string | null; nome: string; nomeFantasia: string | null; status: string | null; documento: string };
   itens: Item[]; jaImportada: { compraId: string; numero: string | null } | null; avisos: string[]; filiais: Array<{ id: string; nome: string }>;
+  /** Só vem com o parâmetro "Nota ligada ao pedido e preço novo" ligado. */
+  ligaAoPedido?: boolean;
 };
 type Escolha = { produtoId: string; nome: string; unidadeEstoque: string; fator: string };
 
@@ -52,6 +62,15 @@ function BuscaProduto({ aoEscolher }: { aoEscolher: (p: { id: string; nome: stri
   );
 }
 
+const textoNoPedido = (nota: string, numero: string, completo: boolean) => (completo
+  ? `Nota ${nota} lançada no pedido ${numero}, que está todo recebido.`
+  : `Nota ${nota} lançada no pedido ${numero}. O que não veio continua pendente.`);
+
+/** A nota já entrou: se a lista de preços falhar (ou a pessoa não vê custos), a entrada conclui normalmente. */
+async function precosDaEntrada(compraId: string): Promise<PrecoParaRever[]> {
+  try { return (await api.get<{ itens: PrecoParaRever[] }>(`/api/v1/compras/${compraId}/precos-para-rever`)).data.itens; } catch (e) { falhaIgnorada('precos-para-rever')(e); return []; }
+}
+
 export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => void; aoConcluir: (compraId: string, texto: string) => void }) {
   const arquivo = useRef<HTMLInputElement>(null);
   const [xml, setXml] = useState('');
@@ -61,10 +80,15 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
   const [filialId, setFilialId] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
+  const permissoes = usePermissoes();
+  const [pedido, setPedido] = useState<PedidoEscolhido | null>(null);
+  const [comparando, setComparando] = useState(false);
+  const [produtoNovo, setProdutoNovo] = useState<Item | null>(null);
+  const [lancada, setLancada] = useState<{ compraId: string; texto: string; precos: PrecoParaRever[] } | null>(null);
 
   async function ler(f: File | undefined) {
     if (!f) return;
-    setErro(''); setAnalise(null); setNomeArquivo(f.name);
+    setErro(''); setAnalise(null); setPedido(null); setComparando(false); setNomeArquivo(f.name);
     if (f.size > 5 * 1024 * 1024) { setErro('Arquivo grande demais (máximo 5 MB).'); return; }
     const conteudo = await f.text();
     setXml(conteudo); setOcupado(true);
@@ -77,21 +101,37 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
   }
 
   const pendentes = analise ? analise.itens.filter((i) => { const e = escolhas[i.nItem]; return !e || !(Number(e.fator.replace(',', '.')) > 0); }) : [];
-  const bloqueado = !analise || !!analise.jaImportada || pendentes.length > 0 || !filialId || ocupado;
+  const bloqueado = !analise || !!analise.jaImportada || pendentes.length > 0 || !filialId || ocupado || comparando;
+  const ligados = analise?.ligaAoPedido && !analise.jaImportada && analise.fornecedor.encontrado && filialId
+    ? analise.itens.filter((i) => !pendentes.includes(i)).map((i) => ({ nItem: i.nItem, produtoId: escolhas[i.nItem]!.produtoId, fator: Number(escolhas[i.nItem]!.fator.replace(',', '.')) }))
+    : null;
+  const cadastraProduto = !!analise?.ligaAoPedido && pode(permissoes, 'produtos:criar') && pode(permissoes, 'custos:editar');
 
   async function darEntrada() {
     if (!analise || bloqueado) return;
     setOcupado(true); setErro('');
     try {
       const vinculos = analise.itens.map((i) => ({ nItem: i.nItem, produtoId: escolhas[i.nItem]!.produtoId, fator: Number(escolhas[i.nItem]!.fator.replace(',', '.')) }));
-      const { data } = await api.post<{ compraId: string; numero: string; recebida: boolean; fornecedorNovo: boolean }>('/api/v1/compras/xml/importar', { xml, filialId, vinculos, receber: true });
-      aoConcluir(data.compraId, data.recebida
+      const { data } = await api.post<{ compraId: string; numero: string; recebida: boolean; fornecedorNovo: boolean; pedido?: { completo: boolean } }>('/api/v1/compras/xml/importar', { xml, filialId, vinculos, receber: true, ...(pedido ? { compraId: pedido.id } : {}) });
+      const texto = data.pedido ? textoNoPedido(analise.nota.numero, data.numero, data.pedido.completo) : data.recebida
         ? `Nota ${analise.nota.numero} lançada: compra ${data.numero} recebida, estoque e contas a pagar atualizados${data.fornecedorNovo ? ' (fornecedor cadastrado pela nota)' : ''}.`
-        : `Nota ${analise.nota.numero} lançada na compra ${data.numero}. A entrada no estoque aguarda a aprovação da compra.`);
+        : `Nota ${analise.nota.numero} lançada na compra ${data.numero}. A entrada no estoque aguarda a aprovação da compra.`;
+      const precos = analise.ligaAoPedido && data.recebida ? await precosDaEntrada(data.compraId) : [];
+      if (precos.length) setLancada({ compraId: data.compraId, texto, precos });
+      else aoConcluir(data.compraId, texto);
     } catch (e) { setErro(mensagemDeErro(e)); } finally { setOcupado(false); }
   }
 
   const n = analise?.nota;
+  if (lancada) {
+    const concluir = (alterados: number) => aoConcluir(lancada.compraId, alterados ? `${lancada.texto} Preços alterados: ${alterados}.` : lancada.texto);
+    return (
+      <Secao titulo="Entrada pela nota do fornecedor (XML)">
+        <div className={s.espacoAbaixo}><Aviso tom="ok">{lancada.texto}</Aviso></div>
+        <PrecosParaRever compraId={lancada.compraId} itens={lancada.precos} podeMudar={pode(permissoes, 'produtos:editar')} aoTerminar={concluir} />
+      </Secao>
+    );
+  }
   return (
     <Secao titulo="Entrada pela nota do fornecedor (XML)" descricao="Suba o XML da NF-e que o fornecedor enviou. O NEXUS lê os itens, reconhece os produtos e dá entrada no estoque e no contas a pagar."
       acoes={<Botao pequeno onClick={aoFechar}>Fechar</Botao>}>
@@ -114,7 +154,7 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
               <span style={{ opacity: 0.6 }}> (produtos {brl(n.totais.produtos)}{n.totais.desconto ? ` − desc. ${brl(n.totais.desconto)}` : ''}{n.totais.frete ? ` + frete ${brl(n.totais.frete)}` : ''}{n.totais.outros ? ` + impostos/outros ${brl(n.totais.outros)}` : ''})</span></div>
             <div><div style={{ opacity: 0.55, fontSize: 11.5 }}>Pagamento</div>{n.duplicatas.length ? n.duplicatas.map((d) => `${dia(d.vencimento)} ${brl(d.valor)}`).join(' · ') : 'Sem duplicatas (à vista)'}</div>
             <label><div style={{ opacity: 0.55, fontSize: 11.5 }}>Entrar no estoque da filial</div>
-              <select className={s.entrada} value={filialId} onChange={(e) => setFilialId(e.target.value)}>{analise.filiais.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</select></label>
+              <select className={s.entrada} value={filialId} onChange={(e) => { setPedido(null); setFilialId(e.target.value); }}>{analise.filiais.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</select></label>
           </div>
 
           <div style={{ overflowX: 'auto' }}>
@@ -138,7 +178,10 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
                             <Botao pequeno onClick={() => setEscolhas((x) => ({ ...x, [i.nItem]: null }))}>Trocar</Botao>
                           </div>
                         ) : (
-                          <BuscaProduto aoEscolher={(p) => setEscolhas((x) => ({ ...x, [i.nItem]: { produtoId: p.id, nome: p.nome, unidadeEstoque: p.unidade, fator: p.unidade.toUpperCase() === i.unidade.toUpperCase() ? '1' : '' } }))} />
+                          <>
+                            <BuscaProduto aoEscolher={(p) => setEscolhas((x) => ({ ...x, [i.nItem]: { produtoId: p.id, nome: p.nome, unidadeEstoque: p.unidade, fator: p.unidade.toUpperCase() === i.unidade.toUpperCase() ? '1' : '' } }))} />
+                            {cadastraProduto && !analise.jaImportada && <div style={{ marginTop: 6 }}><Botao pequeno onClick={() => setProdutoNovo(i)}>Cadastrar produto novo</Botao></div>}
+                          </>
                         )}
                       </td>
                       <td>
@@ -161,13 +204,19 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
             </table>
           </div>
 
+          {ligados && <PedidoDaNota key={`${n.chave}:${filialId}`} xml={xml} filialId={filialId} vinculos={ligados} escolhido={pedido} aoEscolher={setPedido} aoCarregar={setComparando} />}
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--pf-3)', flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12.5, opacity: 0.7 }}>
               {pendentes.length ? `Falta escolher o produto ou a quantidade por embalagem de ${pendentes.length} ${pendentes.length === 1 ? 'item' : 'itens'}.` : 'Tudo ligado. Na próxima nota deste fornecedor os itens e as quantidades por embalagem já vêm preenchidos.'}
             </span>
-            <Botao primario desabilitado={bloqueado} onClick={() => void darEntrada()}>{ocupado ? 'Lançando…' : 'Dar entrada no estoque'}</Botao>
+            <Botao primario desabilitado={bloqueado} onClick={() => void darEntrada()}>{ocupado ? 'Lançando…' : pedido ? `Dar entrada no pedido ${pedido.numero}` : 'Dar entrada no estoque'}</Botao>
           </div>
         </div>
+      )}
+      {produtoNovo && (
+        <ProdutoNovoDaNota item={produtoNovo} fornecedorId={analise?.fornecedor.id ?? null} aoFechar={() => setProdutoNovo(null)}
+          aoCriar={(p, fator) => { setEscolhas((x) => ({ ...x, [produtoNovo.nItem]: { produtoId: p.id, nome: p.nome, unidadeEstoque: p.unidade, fator } })); setProdutoNovo(null); }} />
       )}
     </Secao>
   );
