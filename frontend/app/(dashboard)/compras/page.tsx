@@ -7,6 +7,7 @@ import { Alternador, Aviso, Botao, Metrica, Secao, Selo, Tabela, cx, estilos as 
 import { fmtData, fmtNum, fmtQtd, mensagemDeErro } from '@/lib/produto-ficha';
 import { ROTULO_STATUS, TOM_STATUS, compraApi, type Painel } from '@/lib/compra-ficha';
 import EntradaXml from '@/components/compra/EntradaXml';
+import AvisoReposicao from '@/components/compra/AvisoReposicao';
 import Cotacoes from '@/components/fases/compras/Cotacoes';
 import api from '@/lib/api';
 
@@ -91,6 +92,8 @@ export default function ComprasPage() {
       {entradaXml && (
         <EntradaXml aoFechar={() => setEntradaXml(false)} aoConcluir={(_id, texto) => { setEntradaXml(false); avisar(texto); void Promise.all([carregar(), carregarPainel()]); }} />
       )}
+
+      <AvisoReposicao />
 
       <div className={s.metricas}>
         <Metrica rotulo="Total de pedidos" valor={ind ? fmtQtd(ind.total) : '—'} />

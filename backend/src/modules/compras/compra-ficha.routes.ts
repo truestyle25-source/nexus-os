@@ -14,6 +14,7 @@ import {
 } from './compra.service.js';
 import { canaisDaEmpresa, enviarPedidoPorEmail, enviarPedidoPorWhatsApp, linkConversaWhatsApp, type ResultadoCanal } from './canais-envio.js';
 import { zDia } from '../../lib/data-calendario.js';
+import { avisosDeReposicao, reposicaoLigada } from './reposicao.service.js';
 import { exigirCompraVisivel, exigirFilialDeCompra, filialDaListaDeCompras, limiteDeCompras } from './escopo-compras.js';
 
 /**
@@ -301,6 +302,13 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
     await prisma.empresa.update({ where: { id: req.user.empresaId }, data: { comprasExigeAprovacao: exigeAprovacao } });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'ALTERAR_CONFIG', entidade: 'Empresa', entidadeId: req.user.empresaId, valorAnterior: antes ?? undefined, valorNovo: { comprasExigeAprovacao: exigeAprovacao }, origem: 'MANUAL', ip: req.ip, contexto: 'Compras: aprovação obrigatória' });
     return { exigeAprovacao };
+  });
+
+  // Aviso ao abrir Compras: o que acaba antes da entrega. Vale para todos os ramos; desligado, não calcula nada.
+  app.get('/api/v1/compras/avisos-reposicao', { preHandler: ver }, async (req) => {
+    const { filialId } = z.object({ filialId: z.string().min(1).optional() }).parse(req.query);
+    const [filial, ligado] = await Promise.all([filialDaListaDeCompras(req, filialId), reposicaoLigada(req.user.empresaId)]);
+    return { ligado, itens: ligado ? await avisosDeReposicao(req.user.empresaId, { filialId: filial }) : [] };
   });
 
   // ------------------------------------------------------------------ listas (abas da tela principal)

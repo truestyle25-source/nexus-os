@@ -1,5 +1,6 @@
 // Módulo Compras: tipos e chamadas à API (ficha da compra, painel, recebimentos, NF, envio).
 // Toda regra (fluxo de status, recebimento, financeiro, permissões) é validada no servidor.
+import type { AvisoReposicao } from './avisos-reposicao';
 import api from './api';
 
 export type Id = string;
@@ -58,6 +59,7 @@ export const compraApi = {
   painel: (params?: Record<string, unknown>) => api.get<Painel>(`${b}/painel`, { params }).then((r) => r.data),
   configuracao: (exigeAprovacao: boolean) => api.put(`${b}/configuracao`, { exigeAprovacao }).then((r) => r.data),
   listar: (params: Record<string, unknown>) => api.get<any[]>(b, { params }).then((r) => r.data),
+  avisosReposicao: () => api.get<{ ligado: boolean; itens: AvisoReposicao[] }>(`${b}/avisos-reposicao`).then((r) => r.data),
   recebimentos: (params: Record<string, unknown>) => api.get<any[]>(`${b}/recebimentos`, { params }).then((r) => r.data),
   notas: (params: Record<string, unknown>) => api.get<any[]>(`${b}/notas-fiscais`, { params }).then((r) => r.data),
   historico: (compraId?: Id) => api.get<any[]>(`${b}/historico`, { params: compraId ? { compraId } : {} }).then((r) => r.data),

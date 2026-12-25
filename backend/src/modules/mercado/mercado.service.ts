@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { aplicarMovimento } from '../estoque/estoque.service.js';
+import { calcularReposicao, reposicaoLigada, type ItemReposicao } from '../compras/reposicao.service.js';
 
 const DIA = 86_400_000;
 const arred3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -170,6 +171,21 @@ export function classificarAbc<T extends { faturamento: number }>(linhas: T[]): 
   });
 }
 
+/** Linha de "O que comprar" com os números do cálculo único. Sem demanda (kit, venda toda devolvida) não sugere nada. */
+function linhaDoCalculoUnico(
+  v: { produtoId: string; quantidade: number; faturamento: number; custo: number },
+  pr: { nome: string; codigoBarras: string | null; fornecedor: { nome: string } | null } | undefined, i: ItemReposicao | undefined, saldo: number, custos: boolean,
+) {
+  const sugerido = i?.acao === 'COMPRAR' ? i.repor : 0;
+  return {
+    produtoId: v.produtoId, nome: pr?.nome ?? '—', codigoBarras: pr?.codigoBarras ?? null, fornecedor: pr?.fornecedor?.nome ?? null,
+    quantidadeVendida: arred3(v.quantidade), faturamento: arred2(v.faturamento), margem: custos ? arred2(v.faturamento - v.custo) : null,
+    estoque: i?.saldo ?? saldo, mediaDia: i?.mediaDia ?? 0, diasDeEstoque: i?.diasDeEstoque ?? null,
+    sugeridoComprar: sugerido, custoSugerido: custos ? arred2(sugerido * (i?.custo ?? 0)) : null,
+    ...(i ? { consumo: i.demanda, perdas: i.perdas, aCaminho: i.aCaminho, diasDeVenda: i.diasDeVenda, poucosDados: i.poucosDados, acao: i.acao } : {}),
+  };
+}
+
 export async function curvaAbcESugestao(empresaId: string, p: { dias: number; filialId?: string; coberturaDias: number; agora?: Date; podeVerCustos?: boolean }) {
   // Sem custos:visualizar, custo e margem saem nulos (mesma regra da ficha do produto e dos kits).
   const custos = p.podeVerCustos !== false;
@@ -182,6 +198,13 @@ export async function curvaAbcESugestao(empresaId: string, p: { dias: number; fi
     WHERE v."empresaId" = ${empresaId} AND v."status" = 'FINALIZADA' AND v."createdAt" >= ${desde}
       ${p.filialId ? Prisma.sql`AND v."filialId" = ${p.filialId}` : Prisma.empty}
     GROUP BY vi."produtoId"`);
+  // Reposição inteligente ligada: a quantidade sai do cálculo único. O faturamento e a curva continuam da venda.
+  const unico = (await reposicaoLigada(empresaId)) ? new Map((await calcularReposicao(empresaId, { dias: p.dias, coberturaDias: p.coberturaDias, filialId: p.filialId, agora })).map((i) => [i.produtoId, i])) : null;
+  if (unico) {
+    // O ingrediente consumido pelo kit não aparece na venda, mas é ele que se compra.
+    const naVenda = new Set(vendidos.map((v) => v.produtoId));
+    for (const id of unico.keys()) if (!naVenda.has(id)) vendidos.push({ produtoId: id, quantidade: 0, faturamento: 0, custo: 0 });
+  }
   const ids = vendidos.map((v) => v.produtoId);
   const [produtos, estoques] = await Promise.all([
     prisma.produto.findMany({ where: { empresaId, id: { in: ids } }, select: { id: true, nome: true, codigoBarras: true, estoqueMinimo: true, pontoPedido: true, custo: true, fornecedor: { select: { nome: true } } } }),
@@ -191,6 +214,7 @@ export async function curvaAbcESugestao(empresaId: string, p: { dias: number; fi
   const est = new Map(estoques.map((e) => [e.produtoId, Number(e._sum.quantidade ?? 0)]));
   const linhas = classificarAbc(vendidos.map((v) => {
     const pr = prod.get(v.produtoId);
+    if (unico) return linhaDoCalculoUnico(v, pr, unico.get(v.produtoId), arred3(est.get(v.produtoId) ?? 0), custos);
     const estoque = est.get(v.produtoId) ?? 0;
     const mediaDia = v.quantidade / p.dias;
     const minimo = Number(pr?.estoqueMinimo ?? 0);

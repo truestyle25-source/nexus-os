@@ -13,6 +13,7 @@ import { prisma } from '../../../lib/prisma.js';
 import { ErroDeNegocio } from '../../../lib/erros.js';
 import { ENTRADAS, SAIDAS } from '../../estoque/estoque.service.js';
 import type { ContextoIA, Ferramenta } from '../tipos.js';
+import { calcularReposicao, reposicaoLigada } from '../../compras/reposicao.service.js';
 import { arred, periodo } from './geral.js';
 
 const PERM = { modulo: 'estoque' as const, acao: 'visualizar' as const };
@@ -57,6 +58,9 @@ async function saldosPorProduto(ctx: ContextoIA, filialIdPedida?: string | null,
   const g = await prisma.estoque.groupBy({ by: ['produtoId'], _sum: { quantidade: true }, where: { empresaId: ctx.empresaId, ...(filialId ? { filialId } : {}), ...(produtoIds ? { produtoId: { in: produtoIds } } : {}) } });
   return new Map(g.map((x) => [x.produtoId, N(x._sum.quantidade)]));
 }
+
+/** Texto que acompanha os números do cálculo único (reposicao.service.ts), para o modelo explicar a conta. */
+const CRITERIO_UNICO = 'Consumo = venda, saída e ingrediente usado, menos cancelamentos e devoluções; perdas à parte; média desde a primeira entrada do produto, sem os dias zerado. poucosDados = menos de 7 dias de venda: avise que é estimativa. acao PRODUZIR = fabricação própria, não comprar.';
 
 const filialArg = { filialId: { type: 'string' as const, description: 'ID da filial (opcional; sem ele, todas as filiais).' } };
 
@@ -152,13 +156,22 @@ export const giroEstoque: Ferramenta<{ dias: number; filialId?: string; limite: 
   async executar(ctx, { dias, filialId, limite, ordem }) {
     const filial = await filialValida(ctx, filialId);
     const p = periodo(dias);
+    const ordenar = <T extends { giro: number | null; diasCobertura: number | null }>(l: T[]) =>
+      l.sort((a, b) => (ordem === 'MAIOR_GIRO' ? (b.giro ?? Infinity) - (a.giro ?? Infinity) : (a.diasCobertura ?? Infinity) - (b.diasCobertura ?? Infinity)));
+    if (await reposicaoLigada(ctx.empresaId)) {
+      const itens = ordenar((await calcularReposicao(ctx.empresaId, { dias, coberturaDias: 15, filialId: filial?.id || ctx.filialLimite })).map((i) => ({
+        id: i.produtoId, nome: i.nome, sku: i.sku, unidade: i.unidade, saidas: i.demanda, perdas: i.perdas, saldo: i.saldo, giro: i.saldo > 0 ? arred(i.demanda / i.saldo) : null,
+        consumoMedioDiario: i.mediaDia, diasCobertura: i.diasDeEstoque, aCaminho: i.aCaminho, poucosDados: i.poucosDados,
+      })));
+      return { periodo: p.descricao, filial: filial?.nome ?? 'todas', criterio: CRITERIO_UNICO, produtosComSaida: itens.length, itens: itens.slice(0, limite) };
+    }
     const saidas = await saidasPorProduto(ctx, p.de, filial?.id);
     const ids = [...saidas.keys()];
     const [saldos, prods] = await Promise.all([saldosPorProduto(ctx, filial?.id, ids), prisma.produto.findMany({ where: { empresaId: ctx.empresaId, id: { in: ids } }, select: { id: true, nome: true, sku: true, unidade: true } })]);
-    const itens = prods.map((pr) => {
+    const itens = ordenar(prods.map((pr) => {
       const s = saidas.get(pr.id) ?? 0; const saldo = saldos.get(pr.id) ?? 0; const diario = s / dias;
       return { id: pr.id, nome: pr.nome, sku: pr.sku, unidade: pr.unidade, saidas: arred(s, 3), saldo: arred(saldo, 3), giro: saldo > 0 ? arred(s / saldo) : null, consumoMedioDiario: arred(diario, 3), diasCobertura: diario > 0 ? arred(saldo / diario, 1) : null };
-    }).sort((a, b) => (ordem === 'MAIOR_GIRO' ? (b.giro ?? Infinity) - (a.giro ?? Infinity) : (a.diasCobertura ?? Infinity) - (b.diasCobertura ?? Infinity)));
+    }));
     return { periodo: p.descricao, filial: filial?.nome ?? 'todas', criterio: 'saídas = VENDA, SAIDA, PERDA, AVARIA, CONSUMO_INSUMO, DESCARTE, menos DEVOLUCAO (cancelamentos e trocas)', produtosComSaida: itens.length, itens: itens.slice(0, limite) };
   },
 };
@@ -211,6 +224,13 @@ export const sugestaoReposicao: Ferramenta<{ diasCobertura: number; diasHistoric
   async executar(ctx, { diasCobertura, diasHistorico, filialId, limite }) {
     const filial = await filialValida(ctx, filialId);
     const p = periodo(diasHistorico);
+    if (await reposicaoLigada(ctx.empresaId)) {
+      const itens = (await calcularReposicao(ctx.empresaId, { dias: diasHistorico, coberturaDias: diasCobertura, filialId: filial?.id || ctx.filialLimite })).filter((i) => i.repor > 0).map((i) => ({
+        id: i.produtoId, nome: i.nome, sku: i.sku, unidade: i.unidade, saldo: i.saldo, aCaminho: i.aCaminho, consumoMedioDiario: i.mediaDia, estoqueReserva: i.reserva, diasCobertura: i.diasDeEstoque,
+        prazoEntregaDias: i.prazoEntregaDias, poucosDados: i.poucosDados, acao: i.acao, quantidadeSugerida: i.repor, custoEstimado: arred(i.repor * i.custo),
+      })).sort((a, b) => b.custoEstimado - a.custoEstimado);
+      return { historico: p.descricao, diasCobertura, filial: filial?.nome ?? 'todas', formula: `ceil(consumo médio diário × dias de cobertura + reserva − saldo − a caminho). ${CRITERIO_UNICO}`, totalItens: itens.length, custoTotalEstimado: arred(itens.reduce((t, i) => t + i.custoEstimado, 0)), itens: itens.slice(0, limite) };
+    }
     const saidas = await saidasPorProduto(ctx, p.de, filial?.id);
     const ids = [...saidas.keys()];
     const [saldos, prods] = await Promise.all([saldosPorProduto(ctx, filial?.id, ids), prisma.produto.findMany({ where: { empresaId: ctx.empresaId, id: { in: ids }, status: 'ATIVO', controlaEstoque: true }, select: { id: true, nome: true, sku: true, unidade: true, estoqueSeguranca: true, custo: true } })]);

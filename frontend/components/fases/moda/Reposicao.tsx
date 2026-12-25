@@ -60,7 +60,7 @@ export default function Reposicao() {
               <thead><tr className="text-white/45 text-left"><th className={th}>Modelo</th><th className={th}>Tam.</th><th className={th}>Cor</th><th className={`${th} text-right`}>Vendidos</th><th className={`${th} text-right`}>Estoque</th><th className={`${th} text-right`}>Dias de estoque</th><th className={`${th} text-right`}>Comprar</th><th className="py-2 font-medium text-right">Transferir</th></tr></thead>
               <tbody>{rep.itens.map((i: any) => (
                 <tr key={i.produtoId} className={tr}>
-                  <td className="py-2 pr-3 text-white">{i.modelo}</td><td className="py-2 pr-3 text-white/70">{i.tamanho ?? '—'}</td><td className="py-2 pr-3 text-white/70">{i.cor ?? '—'}</td>
+                  <td className="py-2 pr-3 text-white">{i.modelo}{(i.aCaminho > 0 || i.poucosDados) && <div className="text-[11px] text-amber-300/80">{[i.aCaminho > 0 && `${i.aCaminho} a caminho`, i.poucosDados && 'Poucos dados'].filter(Boolean).join(' · ')}</div>}</td><td className="py-2 pr-3 text-white/70">{i.tamanho ?? '—'}</td><td className="py-2 pr-3 text-white/70">{i.cor ?? '—'}</td>
                   <td className="py-2 pr-3 text-right text-white/70">{i.vendidos}</td><td className="py-2 pr-3 text-right text-white/70">{i.estoque}</td>
                   <td className="py-2 pr-3 text-right text-white/70">{i.diasDeEstoque ?? '—'}</td><td className="py-2 pr-3 text-right text-amber-300 font-bold">{i.sugerido}</td>
                   <td className="py-2 text-right"><input value={qtd[i.produtoId] ?? ''} onChange={(e) => setQtd((q) => ({ ...q, [i.produtoId]: e.target.value.replace(/\D/g, '') }))} placeholder="0" className={`${campo} w-14 text-right`} aria-label="Quantidade a transferir" /></td>
