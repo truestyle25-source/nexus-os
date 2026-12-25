@@ -24,3 +24,6 @@ playwright-report/
 
 # Saída do script de auditoria enterprise (scripts/auditoria-enterprise)
 relatorios-auditoria/
+
+# Cópia do leitor de PDF, feita pelo build (frontend/scripts/copiar-pdfjs.mjs)
+frontend/public/pdfjs/

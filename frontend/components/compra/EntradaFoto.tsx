@@ -1,7 +1,7 @@
 'use client';
 /**
  * Plano da IA, Fase 5 — entrada de mercadoria pela foto da nota.
- * 1) tira ou escolhe as fotos (até 4 páginas da mesma nota) → a IA copia o que está impresso;
+ * 1) tira ou escolhe as fotos, ou o PDF (até 4 páginas da mesma nota) → a IA copia o que está impresso;
  * 2) confere ao lado da foto: cada dúvida fica marcada no campo e trava até corrigir ou clicar em "Conferi";
  * 3) segue para a mesma tela do XML (produto de cada item, pedido, dar entrada).
  * As contas são do servidor, refeitas a cada correção; nada é gravado no estoque antes do passo 3.
@@ -11,33 +11,12 @@ import { api } from '@/lib/api';
 import { Aviso, Botao, CampoTexto, Secao, cx } from '@/components/produto/ui';
 import { mensagemDeErro } from '@/lib/produto-ficha';
 import {
-  FOTO_BYTES_MAXIMOS, confirmacoes, duvidasAbertas, itemVazio, medidasDeEnvio, mostrarChave, mostrarDocumento, mostrarNumero, numeroDigitado, porCampo, soDigitos, textoFalta,
+  confirmacoes, duvidasAbertas, itemVazio, mostrarChave, mostrarDocumento, mostrarNumero, numeroDigitado, porCampo, soDigitos, textoFalta,
   type BoletoFoto, type Duvida, type ItemFoto, type Leitura, type NotaFoto,
 } from '@/lib/nota-foto';
+import { ACEITA_NOTA, prepararArquivos, type Foto } from '@/lib/arquivo-nota';
 import EntradaXml, { type Analise } from './EntradaXml';
 import css from './EntradaFoto.module.css';
-
-type Foto = { url: string; base64: string };
-
-/** Reduz no aparelho antes de enviar: foto de celular passa de 5 MB e gasta internet à toa. */
-async function prepararFoto(arquivo: File): Promise<Foto> {
-  if (arquivo.type === 'application/pdf') throw new Error('Este arquivo é um PDF. Envie uma foto da nota ou use o XML.');
-  const imagem = await createImageBitmap(arquivo, { imageOrientation: 'from-image' }).catch(() => { throw new Error('Não foi possível abrir esta foto. Use uma foto JPG, PNG ou WEBP.'); });
-  const { largura, altura } = medidasDeEnvio(imagem.width, imagem.height);
-  const tela = document.createElement('canvas');
-  tela.width = largura; tela.height = altura;
-  const ctx = tela.getContext('2d')!;
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, largura, altura);
-  ctx.drawImage(imagem, 0, 0, largura, altura);
-  imagem.close();
-  for (const qualidade of [0.9, 0.8, 0.65]) {
-    const blob = await new Promise<Blob | null>((ok) => tela.toBlob(ok, 'image/jpeg', qualidade));
-    if (!blob || blob.size > FOTO_BYTES_MAXIMOS) continue;
-    const dataUrl = await new Promise<string>((ok, falha) => { const l = new FileReader(); l.onload = () => ok(String(l.result)); l.onerror = () => falha(l.error); l.readAsDataURL(blob); });
-    return { url: dataUrl, base64: dataUrl.slice(dataUrl.indexOf(',') + 1) };
-  }
-  throw new Error('Não foi possível preparar esta foto. Tire outra.');
-}
 
 /** Guarda o texto enquanto a pessoa digita; ao sair do campo mostra o número que valeu. */
 function CampoNumero({ rotulo, valor, casas, obrigatorio, onChange }: { rotulo: string; valor: number | null; casas?: number; obrigatorio?: boolean; onChange: (v: number | null) => void }) {
@@ -49,7 +28,7 @@ function CampoNumero({ rotulo, valor, casas, obrigatorio, onChange }: { rotulo: 
   );
 }
 
-export default function EntradaFoto({ fotosMaximas, aoFechar, aoConcluir }: { fotosMaximas: number; aoFechar: () => void; aoConcluir: (compraId: string, texto: string) => void }) {
+export default function EntradaFoto({ fotosMaximas, iniciais, aoFechar, aoConcluir }: { fotosMaximas: number; /** Arquivos já escolhidos fora daqui (conversa da IA). */ iniciais?: File[]; aoFechar: () => void; aoConcluir: (compraId: string, texto: string) => void }) {
   const escolher = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const [fotos, setFotos] = useState<Foto[]>([]);
@@ -65,12 +44,19 @@ export default function EntradaFoto({ fotosMaximas, aoFechar, aoConcluir }: { fo
   const [erro, setErro] = useState('');
   const [pronta, setPronta] = useState<{ corpo: Record<string, unknown>; analise: Analise } | null>(null);
 
-  async function incluir(lista: FileList | null) {
-    const novos = Array.from(lista ?? []).slice(0, fotosMaximas - fotos.length);
+  async function incluir(novos: File[]) {
     if (!novos.length) return;
     setErro(''); setOcupado('fotos');
-    try { const prontas: Foto[] = []; for (const f of novos) prontas.push(await prepararFoto(f)); setFotos((x) => [...x, ...prontas].slice(0, fotosMaximas)); } catch (e) { setErro(mensagemDeErro(e)); } finally { setOcupado(''); }
+    try { const prontas = await prepararArquivos(novos, fotosMaximas - fotos.length); setFotos((x) => [...x, ...prontas].slice(0, fotosMaximas)); } catch (e) { setErro(mensagemDeErro(e)); } finally { setOcupado(''); }
   }
+  const recebidos = useRef(false);
+  useEffect(() => {
+    if (recebidos.current || !iniciais?.length) return;
+    recebidos.current = true;
+    void incluir(iniciais);
+    // Só na abertura: depois disso quem inclui páginas são os botões daqui.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   async function ler() {
     setErro(''); setOcupado('lendo');
     try {
@@ -139,12 +125,12 @@ export default function EntradaFoto({ fotosMaximas, aoFechar, aoConcluir }: { fo
   if (!nota) {
     const cheio = fotos.length >= fotosMaximas || !!ocupado;
     return (
-      <Secao titulo="Entrada pela foto da nota" descricao="Fotografe a nota inteira, reta e com boa luz. A IA preenche e você confere antes de lançar." acoes={<Botao pequeno onClick={aoFechar}>Fechar</Botao>}>
-        <input ref={escolher} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden aria-label="Fotos da nota" onChange={(e) => { void incluir(e.target.files); e.target.value = ''; }} />
-        <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="Foto da câmera" onChange={(e) => { void incluir(e.target.files); e.target.value = ''; }} />
+      <Secao titulo="Entrada pela foto da nota" descricao="Fotografe a nota inteira, reta e com boa luz, ou envie o PDF. A IA preenche e você confere antes de lançar." acoes={<Botao pequeno onClick={aoFechar}>Fechar</Botao>}>
+        <input ref={escolher} type="file" accept={ACEITA_NOTA} multiple hidden aria-label="Fotos da nota" onChange={(e) => { void incluir(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+        <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="Foto da câmera" onChange={(e) => { void incluir(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
         <div style={{ display: 'flex', gap: 'var(--pf-3)', flexWrap: 'wrap', marginBottom: 'var(--pf-3)' }}>
           <span className={css.camera}><Botao primario={!fotos.length} desabilitado={cheio} onClick={() => camera.current?.click()}>Tirar foto</Botao></span>
-          <Botao desabilitado={cheio} onClick={() => escolher.current?.click()}>{fotos.length ? 'Incluir outra página' : 'Escolher fotos'}</Botao>
+          <Botao desabilitado={cheio} onClick={() => escolher.current?.click()}>{fotos.length ? 'Incluir outra página' : 'Escolher foto ou PDF'}</Botao>
           {fotos.length > 0 && <Botao primario desabilitado={!!ocupado} onClick={() => void ler()}>{ocupado === 'lendo' ? 'Lendo a nota…' : 'Ler a nota'}</Botao>}
         </div>
         {erro && <Aviso tom="erro">{erro}</Aviso>}
@@ -160,6 +146,7 @@ export default function EntradaFoto({ fotosMaximas, aoFechar, aoConcluir }: { fo
             ))}
           </div>
         )}
+        {ocupado === 'fotos' && <p role="status" style={{ fontSize: 13 }}>Preparando as páginas…</p>}
         {ocupado === 'lendo' && <p role="status" style={{ fontSize: 13 }}>Pode levar até um minuto. Não feche esta tela.</p>}
         <p style={{ fontSize: 12, opacity: 0.7, marginBottom: 0 }}>{`Até ${fotosMaximas} páginas da mesma nota. Se você tem o arquivo XML, prefira ele: traz todos os impostos, lote e validade. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.`}</p>
       </Secao>
