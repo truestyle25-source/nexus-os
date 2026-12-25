@@ -9,6 +9,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
+import { TIPOS_FORNADA } from '../produtos/kit.service.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 
@@ -191,7 +192,8 @@ export async function faltasDeIngredientes(empresaId: string, filialId: string, 
   const pedidos = new Map<string, number>();
   for (const i of [...pendentes.map((x) => ({ produtoId: x.produtoId, quantidade: Number(x.quantidade) })), ...(novo ? [novo] : [])]) pedidos.set(i.produtoId, (pedidos.get(i.produtoId) ?? 0) + i.quantidade);
   if (!pedidos.size) return [];
-  const comp = await prisma.composicaoKit.findMany({ where: { empresaId, kitProdutoId: { in: [...pedidos.keys()] } }, select: { kitProdutoId: true, ingredienteProdutoId: true, quantidadePorKit: true } });
+  // Feito em fornada (pão, bolo): os ingredientes já saíram na produção; a venda baixa o produto pronto.
+  const comp = await prisma.composicaoKit.findMany({ where: { empresaId, kitProdutoId: { in: [...pedidos.keys()] }, NOT: { kitProduto: { tipoProduto: { codigo: { in: TIPOS_FORNADA } } } } }, select: { kitProdutoId: true, ingredienteProdutoId: true, quantidadePorKit: true } });
   if (!comp.length) return [];
   const precisa = new Map<string, number>();
   for (const c of comp) precisa.set(c.ingredienteProdutoId, (precisa.get(c.ingredienteProdutoId) ?? 0) + Number(c.quantidadePorKit) * (pedidos.get(c.kitProdutoId) ?? 0));
@@ -207,13 +209,13 @@ export async function faltasDeIngredientes(empresaId: string, filialId: string, 
   }).filter((f) => f.falta > 1e-9).sort((a, b) => b.falta - a.falta);
 }
 
-/** Pratos com ficha técnica que não são do tipo KIT: a venda baixa o prato e não os ingredientes. */
+/** Pratos com ficha técnica que não são do tipo KIT: a venda baixa o prato e não os ingredientes. Com rendimento declarado é de propósito: feito em fornada. */
 export async function fichasSemBaixa(empresaId: string) {
   const linhas = await prisma.$queryRaw<Array<{ id: string; nome: string; ingredientes: number }>>(Prisma.sql`
     SELECT p."id", p."nome", COUNT(ck."id")::int AS ingredientes FROM "Produto" p
     JOIN "ComposicaoKit" ck ON ck."kitProdutoId" = p."id"
     LEFT JOIN "TipoProduto" t ON t."id" = p."tipoProdutoId"
-    WHERE p."empresaId" = ${empresaId} AND p."status" = 'ATIVO' AND p."enviaCozinha" = true AND COALESCE(t."codigo"::text, '') <> 'KIT'
+    WHERE p."empresaId" = ${empresaId} AND p."status" = 'ATIVO' AND p."enviaCozinha" = true AND p."rendimentoReceita" IS NULL AND COALESCE(t."codigo"::text, '') <> 'KIT'
     GROUP BY 1, 2 ORDER BY 2 LIMIT 500`);
   return linhas;
 }

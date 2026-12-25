@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type TipoProdutoEnum } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../lib/prisma.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
@@ -30,6 +30,9 @@ export const CASAS_ESTOQUE = 3;
 const CASAS_POR_UNIDADE = 9;
 
 const arred = (n: number, casas = 2) => Math.round((n + Number.EPSILON) * 10 ** casas) / 10 ** casas;
+
+/** Tipos feitos em fornada: "Produzir" baixa os ingredientes, e a venda baixa o produto pronto. */
+export const TIPOS_FORNADA: TipoProdutoEnum[] = ['FABRICADO', 'PRODUTO_ACABADO', 'FABRICA'];
 
 /** Este produto é do tipo KIT? */
 export async function produtoEhTipoKit(tx: Tx, empresaId: string, tipoProdutoId: string | null | undefined): Promise<boolean> {

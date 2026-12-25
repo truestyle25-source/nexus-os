@@ -16,12 +16,10 @@ import { Conflito, ErroDeNegocio } from '../../lib/erros.js';
 import { numerosPossiveis } from '../compras/nota-foto.service.js';
 import { garantirCatalogoPadrao } from './catalogo-produtos.service.js';
 import { normalizarTexto } from './importacao-planilha.service.js';
-import { CASAS_ESTOQUE, CODIGO_TIPO_KIT, gravarComposicao, unidadesCompativeis, validarMudancaDeTipo, verificarCiclo } from './kit.service.js';
+import { CASAS_ESTOQUE, CODIGO_TIPO_KIT, TIPOS_FORNADA, gravarComposicao, unidadesCompativeis, validarMudancaDeTipo, verificarCiclo } from './kit.service.js';
 import { registrarHistoricoPrecos } from './produto-campos.js';
 
 export const INGREDIENTES_MAXIMOS = 100;
-/** Tipos que já são "feito em fornada": a ficha entra sem mudar o tipo. */
-const TIPOS_FORNADA = ['FABRICADO', 'PRODUTO_ACABADO', 'FABRICA'];
 
 export type Modo = 'NA_HORA' | 'FORNADA';
 export interface Receita { produtoId: string | null; modo: Modo | null; rendimento: number | null; /** A pessoa aceitou trocar a ficha que já existe. */ trocar: boolean }
@@ -262,7 +260,7 @@ export async function conferirReceita(db: Banco, empresaId: string, receita: Rec
 type ProdutoDaReceita = { id: string; tipoProdutoId: string | null; tipoProduto: { codigo: string } | null };
 async function tipoDaReceita(db: Banco, empresaId: string, produto: ProdutoDaReceita, modo: Modo) {
   const atual = produto.tipoProduto?.codigo ?? '';
-  if (modo === 'NA_HORA' ? atual === CODIGO_TIPO_KIT : TIPOS_FORNADA.includes(atual)) return { tipoId: produto.tipoProdutoId, muda: false };
+  if (modo === 'NA_HORA' ? atual === CODIGO_TIPO_KIT : TIPOS_FORNADA.some((x) => x === atual)) return { tipoId: produto.tipoProdutoId, muda: false };
   const tipo = await db.tipoProduto.findFirstOrThrow({ where: { empresaId, codigo: modo === 'NA_HORA' ? CODIGO_TIPO_KIT : 'FABRICADO' }, select: { id: true } });
   return { tipoId: tipo.id, muda: true };
 }

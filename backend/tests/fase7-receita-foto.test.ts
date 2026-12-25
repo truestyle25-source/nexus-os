@@ -19,6 +19,8 @@ import { gravarParametros, limparCacheParametros } from '../src/modules/parametr
 import { garantirCatalogoPadrao } from '../src/modules/produtos/catalogo-produtos.service.js';
 import { kitsRoutes } from '../src/modules/produtos/kits.routes.js';
 import { expandirKitParaVenda, validarMudancaDeTipo } from '../src/modules/produtos/kit.service.js';
+import { quantidadeLivre } from '../src/modules/clube/loja-clube.service.js';
+import { faltasDeIngredientes, fichasSemBaixa } from '../src/modules/comandas/operacao-restaurante.service.js';
 import { CHAVE_RECEITA, receitaFotoRoutes } from '../src/modules/produtos/receita-foto.routes.js';
 import { gravarReceita, interpretarReceita, parecidos, quantidadeEscrita } from '../src/modules/produtos/receita-foto.service.js';
 
@@ -149,6 +151,9 @@ test('fornada: 10 g de fermento em 30 pães; produzir 30 baixa exatamente a rece
   assert.equal(await prisma.estoque.count({ where: { empresaId: l.id, produto: { nome: 'Água' } } }), 0, 'água não controla estoque: não trava nem baixa');
   assert.equal(Number((await prisma.produto.findUniqueOrThrow({ where: { id: pao.id } })).custo), 0.1815, 'produzir não perde os centavos quebrados');
   assert.equal((await produzir(l, pao.id, 2970)).status, 201); assert.deepEqual(await Promise.all([farinha, fermento].map((x) => saldoDe(l, x.id))), [0, 0]);
+  // Farinha acabou, mas há 3000 pães prontos: o app do Clube, a mesa e o aviso da cozinha olham para o pão, não para a farinha.
+  assert.equal((await prisma.$transaction((tx) => quantidadeLivre(tx, l.id, l.filial, [pao.id]))).get(pao.id), 3000);
+  assert.deepEqual(await faltasDeIngredientes(l.id, l.filial, { produtoId: pao.id, quantidade: 10 }), []); assert.deepEqual(await fichasSemBaixa(l.id), []);
   // Um pão só: 0,33 g de fermento viraria zero. Recusa em vez de baixar errado.
   const um = await produzir(l, pao.id, 1); assert.equal(um.status, 409); assert.match(um.json.error, /pequena demais.*Fermento/);
 
@@ -219,6 +224,9 @@ test('ficha antiga, sem rendimento, continua igual; tela antiga não estraga fic
   assert.equal((await req(l, 'PUT', `/produtos/${torta.id}/kit`, { componentes: [{ produtoId: farinha.id, quantidadePorKit: 0.25 }] })).status, 200);
   const t = await prisma.produto.findUniqueOrThrow({ where: { id: torta.id } }); assert.equal(t.rendimentoReceita, null);
   const antes = await saldoDe(l, farinha.id); assert.equal((await produzir(l, torta.id, 3)).status, 201); assert.equal(antes - (await saldoDe(l, farinha.id)), 0.75);
+  // Prato antigo sem tipo continua avisando falta de ingrediente na mesa.
+  const antigo = await produto(l, 'Prato antigo', { ehKit: true }); await prisma.composicaoKit.create({ data: { empresaId: l.id, kitProdutoId: antigo.id, ingredienteProdutoId: farinha.id, quantidadePorKit: 1 } });
+  assert.equal((await faltasDeIngredientes(l.id, l.filial, { produtoId: antigo.id, quantidade: 500 })).length, 1);
   assert.equal((await produzir(l, torta.id, 1.5)).status, 400, 'produto por unidade não produz fração');
 
   assert.equal((await salvar(l, r.leituraId, receita, r.itens)).status, 201);
