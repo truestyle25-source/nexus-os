@@ -65,6 +65,7 @@ import { iniciarEnviosPainel, pararEnviosPainel } from './modules/gestao/painel-
 import { iniciarAvisosCrediario, pararAvisosCrediario } from './modules/roupas/crediario.service.js';
 import { iniciarAgendadorDeRebaixa, pararAgendadorDeRebaixa } from './modules/mercado/promocoes-mercado.service.js';
 import { comandasRoutes } from './modules/comandas/comandas.routes.js';
+import { cardapioFotoRoutes } from './modules/comandas/cardapio-foto.routes.js';
 import { roupasRoutes } from './modules/roupas/roupas.routes.js';
 import { suporteRoutes } from './modules/suporte/suporte.routes.js';
 import { suporteConversaRoutes } from './modules/suporte/suporte-conversa.routes.js';
@@ -377,6 +378,7 @@ await app.register(gradeVendedoresRoutes);
 await app.register(deliveryRoutes);
 await app.register(fase8Routes); // Fase 8: painel do dono, RH (escala/banco/folha), modelo por ramo
 await app.register(comandasRoutes);
+await app.register(cardapioFotoRoutes);
 await app.register(roupasRoutes);
 await app.register(suporteRoutes);
 await app.register(suporteConversaRoutes);

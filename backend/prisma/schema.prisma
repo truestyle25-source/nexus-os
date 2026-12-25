@@ -5973,7 +5973,7 @@ model LeituraFoto {
   empresaId     String
   empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
   usuarioId     String
-  /// NOTA
+  /// NOTA | CARDAPIO
   tipo          String
   /// LIDA | FALHOU | USADA
   situacao      String

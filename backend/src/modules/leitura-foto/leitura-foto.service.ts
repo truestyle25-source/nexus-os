@@ -21,7 +21,18 @@ const PIXELS_MAXIMOS = 50_000_000;
 /** Vale para as duas tentativas somadas: a hospedagem derruba respostas acima de 100 s. */
 const TIMEOUT_MS = 90_000;
 const MAX_TOKENS = 32_768;
-const MSG_FORA = 'A leitura por foto está indisponível agora. Tente de novo em alguns minutos ou use o XML da nota.';
+type Tipo = 'NOTA' | 'CARDAPIO';
+/** O que a pessoa faz quando a foto não serve ou a IA está fora: muda conforme o papel. */
+const TEXTOS: Record<Tipo, { fora: string; limite: string; grande: string }> = {
+  NOTA: {
+    fora: 'A leitura por foto está indisponível agora. Tente de novo em alguns minutos ou use o XML da nota.',
+    limite: 'A entrada por XML e a digitação continuam funcionando.', grande: 'O documento é grande demais para ler por foto. Use o XML da nota.',
+  },
+  CARDAPIO: {
+    fora: 'A leitura por foto está indisponível agora. Tente de novo em alguns minutos ou cadastre os itens em Produtos.',
+    limite: 'O cadastro em Produtos e a importação por planilha continuam funcionando.', grande: 'O cardápio é grande demais para ler de uma vez. Envie menos páginas.',
+  },
+};
 
 type Log = { warn: (o: unknown, m: string) => void };
 
@@ -53,9 +64,9 @@ export async function prepararFoto(corpo: Buffer): Promise<Buffer> {
   }
 }
 
-async function chamarIa(fotos: Buffer[], instrucao: string, formato: object, log?: Log) {
+async function chamarIa(fora: string, fotos: Buffer[], instrucao: string, formato: object, log?: Log) {
   const chave = process.env.GEMINI_API_KEY;
-  if (!chave) throw new FuncionalidadeNaoConfigurada(MSG_FORA);
+  if (!chave) throw new FuncionalidadeNaoConfigurada(fora);
   const modelo = modeloDeLeitura();
   const prazo = AbortSignal.timeout(TIMEOUT_MS);
   const enviar = (altaResolucao: boolean) => fetch(`${enderecoDaIa()}/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
@@ -76,12 +87,12 @@ async function chamarIa(fotos: Buffer[], instrucao: string, formato: object, log
     if (r.status === 400) r = await enviar(false);
   } catch (e) {
     log?.warn({ err: e, modelo }, 'leitura de foto: sem comunicação com o provedor');
-    throw new ErroDeNegocio(MSG_FORA, 503);
+    throw new ErroDeNegocio(fora, 503);
   }
   const json = (await r.json().catch(() => ({}))) as any;
   if (!r.ok) {
     log?.warn({ status: r.status, modelo, erro: String(json?.error?.message ?? '').slice(0, 300) }, 'leitura de foto: provedor recusou');
-    throw new ErroDeNegocio(MSG_FORA, 503);
+    throw new ErroDeNegocio(fora, 503);
   }
   const entrada = Number(json?.usageMetadata?.promptTokenCount ?? 0);
   const saida = Number(json?.usageMetadata?.candidatesTokenCount ?? 0) + Number(json?.usageMetadata?.thoughtsTokenCount ?? 0);
@@ -100,24 +111,25 @@ const emAndamento = new Set<string>();
  * ErroDeNegocio quando a foto não serve (a tentativa fica registrada com o motivo).
  */
 export async function lerFotos<T>(p: {
-  empresaId: string; usuarioId: string; tipo: 'NOTA'; fotos: Buffer[]; instrucao: string; formato: object; interpretar: (dados: unknown) => T; log?: Log;
+  empresaId: string; usuarioId: string; tipo: Tipo; fotos: Buffer[]; instrucao: string; formato: object; interpretar: (dados: unknown) => T; log?: Log;
 }): Promise<{ leituraId: string; lido: T }> {
+  const textos = TEXTOS[p.tipo];
   if (!p.fotos.length || p.fotos.length > FOTOS_MAXIMAS) throw new ErroDeNegocio(`Envie de 1 a ${FOTOS_MAXIMAS} fotos.`, 400);
-  if (!leituraConfigurada()) throw new FuncionalidadeNaoConfigurada(MSG_FORA);
+  if (!leituraConfigurada()) throw new FuncionalidadeNaoConfigurada(textos.fora);
   const vez = `${p.empresaId}:${p.usuarioId}`;
   if (emAndamento.has(vez)) throw new ErroDeNegocio('Já há uma foto sendo lida. Aguarde terminar.', 409);
   emAndamento.add(vez);
   try {
     const consumo = await situacaoConsumo(p.empresaId);
-    if (consumo.bloqueado) throw new ErroDeNegocio(`${consumo.motivo} A entrada por XML e a digitação continuam funcionando.`, 429);
+    if (consumo.bloqueado) throw new ErroDeNegocio(`${consumo.motivo} ${textos.limite}`, 429);
     const fotos: Buffer[] = [];
     for (const f of p.fotos) fotos.push(await prepararFoto(f));
-    const r = await chamarIa(fotos, p.instrucao, p.formato, p.log);
+    const r = await chamarIa(textos.fora, fotos, p.instrucao, p.formato, p.log);
     const custo = custoCentavos(r.entrada, r.saida);
     await registrarConsumo(p.empresaId, { execucoes: 1, tokensEntrada: r.entrada, tokensSaida: r.saida, custoCentavos: custo });
     const base = { empresaId: p.empresaId, usuarioId: p.usuarioId, tipo: p.tipo, fotos: fotos.length, modelo: r.modelo, custoCentavos: custo };
     try {
-      if (r.cortada) throw new ErroDeNegocio('O documento é grande demais para ler por foto. Use o XML da nota.', 422);
+      if (r.cortada) throw new ErroDeNegocio(textos.grande, 422);
       if (!r.dados) throw new ErroDeNegocio('Não consegui ler esta foto. Tire outra, reta e com boa luz.', 422);
       const lido = p.interpretar(r.dados);
       const { id } = await prisma.leituraFoto.create({ data: { ...base, situacao: 'LIDA', lido: lido as Prisma.InputJsonValue }, select: { id: true } });

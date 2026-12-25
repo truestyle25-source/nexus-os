@@ -47,7 +47,7 @@ export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; 
     SELECT vi."produtoId", p."nome", SUM(vi."quantidade")::float8 AS qtd, SUM(vi."total")::float8 AS total
     FROM "VendaItem" vi JOIN "Venda" v ON v."id" = vi."vendaId" JOIN "Produto" p ON p."id" = vi."produtoId"
     WHERE v."empresaId" = ${empresaId} AND v."status" = 'FINALIZADA' AND v."createdAt" >= ${p.de} AND v."createdAt" < ${p.ate}
-      AND p."sku" NOT LIKE 'NXC-%' ${p.filialId ? Prisma.sql`AND v."filialId" = ${p.filialId}` : Prisma.empty}
+      AND COALESCE(p."sku", '') NOT LIKE 'NXC-%' ${p.filialId ? Prisma.sql`AND v."filialId" = ${p.filialId}` : Prisma.empty}
     GROUP BY 1, 2 ORDER BY 4 DESC LIMIT 5`);
   const em7 = new Date(hoje.getTime() + 7 * 86_400_000);
   const filtroFin = { empresaId, ...(p.filialId ? { filialId: p.filialId } : {}) };

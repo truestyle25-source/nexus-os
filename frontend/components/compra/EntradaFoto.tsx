@@ -6,7 +6,7 @@
  * 3) segue para a mesma tela do XML (produto de cada item, pedido, dar entrada).
  * As contas são do servidor, refeitas a cada correção; nada é gravado no estoque antes do passo 3.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { Aviso, Botao, CampoTexto, Secao, cx } from '@/components/produto/ui';
 import { mensagemDeErro } from '@/lib/produto-ficha';
@@ -14,7 +14,8 @@ import {
   confirmacoes, duvidasAbertas, itemVazio, mostrarChave, mostrarDocumento, mostrarNumero, numeroDigitado, porCampo, soDigitos, textoFalta,
   type BoletoFoto, type Duvida, type ItemFoto, type Leitura, type NotaFoto,
 } from '@/lib/nota-foto';
-import { ACEITA_NOTA, prepararArquivos, type Foto } from '@/lib/arquivo-nota';
+import type { Foto } from '@/lib/arquivo-nota';
+import { EscolherPaginas, PainelFoto } from '@/components/foto/Paginas';
 import EntradaXml, { type Analise } from './EntradaXml';
 import css from './EntradaFoto.module.css';
 
@@ -29,39 +30,22 @@ function CampoNumero({ rotulo, valor, casas, obrigatorio, onChange }: { rotulo: 
 }
 
 export default function EntradaFoto({ fotosMaximas, iniciais, aoFechar, aoConcluir }: { fotosMaximas: number; /** Arquivos já escolhidos fora daqui (conversa da IA). */ iniciais?: File[]; aoFechar: () => void; aoConcluir: (compraId: string, texto: string) => void }) {
-  const escolher = useRef<HTMLInputElement>(null);
-  const camera = useRef<HTMLInputElement>(null);
   const [fotos, setFotos] = useState<Foto[]>([]);
-  const [visivel, setVisivel] = useState(0);
-  const [grande, setGrande] = useState(false);
   const [leituraId, setLeituraId] = useState('');
   const [nota, setNota] = useState<NotaFoto | null>(null);
   const [duvidas, setDuvidas] = useState<Duvida[]>([]);
   const [conferidas, setConferidas] = useState<ReadonlySet<string>>(new Set());
   /** A nota que as dúvidas da tela descrevem: enquanto for outra, não dá para continuar. */
   const [notaConferida, setNotaConferida] = useState<NotaFoto | null>(null);
-  const [ocupado, setOcupado] = useState<'' | 'fotos' | 'lendo' | 'seguindo'>('');
+  const [ocupado, setOcupado] = useState<'' | 'lendo' | 'seguindo'>('');
   const [erro, setErro] = useState('');
   const [pronta, setPronta] = useState<{ corpo: Record<string, unknown>; analise: Analise } | null>(null);
 
-  async function incluir(novos: File[]) {
-    if (!novos.length) return;
-    setErro(''); setOcupado('fotos');
-    try { const prontas = await prepararArquivos(novos, fotosMaximas - fotos.length); setFotos((x) => [...x, ...prontas].slice(0, fotosMaximas)); } catch (e) { setErro(mensagemDeErro(e)); } finally { setOcupado(''); }
-  }
-  const recebidos = useRef(false);
-  useEffect(() => {
-    if (recebidos.current || !iniciais?.length) return;
-    recebidos.current = true;
-    void incluir(iniciais);
-    // Só na abertura: depois disso quem inclui páginas são os botões daqui.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   async function ler() {
     setErro(''); setOcupado('lendo');
     try {
       const { data } = await api.post<Leitura>('/api/v1/compras/foto/ler', { fotos: fotos.map((f) => f.base64) });
-      setLeituraId(data.leituraId); setNota(data.nota); setNotaConferida(data.nota); setDuvidas(data.duvidas); setConferidas(new Set()); setVisivel(0);
+      setLeituraId(data.leituraId); setNota(data.nota); setNotaConferida(data.nota); setDuvidas(data.duvidas); setConferidas(new Set());
     } catch (e) { setErro(mensagemDeErro(e)); } finally { setOcupado(''); }
   }
   function recomecar() { setNota(null); setNotaConferida(null); setDuvidas([]); setFotos([]); setErro(''); }
@@ -123,50 +107,19 @@ export default function EntradaFoto({ fotosMaximas, iniciais, aoFechar, aoConclu
   const mudaEmitente = (p: Partial<NotaFoto['emitente']>) => setNota((n) => n && { ...n, emitente: { ...n.emitente, ...p } });
 
   if (!nota) {
-    const cheio = fotos.length >= fotosMaximas || !!ocupado;
     return (
-      <Secao titulo="Entrada pela foto da nota" descricao="Fotografe a nota inteira, reta e com boa luz, ou envie o PDF. A IA preenche e você confere antes de lançar." acoes={<Botao pequeno onClick={aoFechar}>Fechar</Botao>}>
-        <input ref={escolher} type="file" accept={ACEITA_NOTA} multiple hidden aria-label="Fotos da nota" onChange={(e) => { void incluir(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
-        <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="Foto da câmera" onChange={(e) => { void incluir(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
-        <div style={{ display: 'flex', gap: 'var(--pf-3)', flexWrap: 'wrap', marginBottom: 'var(--pf-3)' }}>
-          <span className={css.camera}><Botao primario={!fotos.length} desabilitado={cheio} onClick={() => camera.current?.click()}>Tirar foto</Botao></span>
-          <Botao desabilitado={cheio} onClick={() => escolher.current?.click()}>{fotos.length ? 'Incluir outra página' : 'Escolher foto ou PDF'}</Botao>
-          {fotos.length > 0 && <Botao primario desabilitado={!!ocupado} onClick={() => void ler()}>{ocupado === 'lendo' ? 'Lendo a nota…' : 'Ler a nota'}</Botao>}
-        </div>
-        {erro && <Aviso tom="erro">{erro}</Aviso>}
-        {fotos.length > 0 && (
-          <div className={css.miniaturas}>
-            {fotos.map((f, i) => (
-              <div key={f.url.slice(-60) + i} className={css.miniatura}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- foto local, só na memória do aparelho */}
-                <img src={f.url} alt={`Página ${i + 1}`} />
-                <span>{`Página ${i + 1}`}</span>
-                <Botao pequeno desabilitado={!!ocupado} onClick={() => setFotos((x) => x.filter((_, k) => k !== i))}>Remover</Botao>
-              </div>
-            ))}
-          </div>
-        )}
-        {ocupado === 'fotos' && <p role="status" style={{ fontSize: 13 }}>Preparando as páginas…</p>}
-        {ocupado === 'lendo' && <p role="status" style={{ fontSize: 13 }}>Pode levar até um minuto. Não feche esta tela.</p>}
-        <p style={{ fontSize: 12, opacity: 0.7, marginBottom: 0 }}>{`Até ${fotosMaximas} páginas da mesma nota. Se você tem o arquivo XML, prefira ele: traz todos os impostos, lote e validade. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.`}</p>
-      </Secao>
+      <EscolherPaginas papel="nota" titulo="Entrada pela foto da nota" descricao="Fotografe a nota inteira, reta e com boa luz, ou envie o PDF. A IA preenche e você confere antes de lançar."
+        rotulo="Fotos da nota" ler="Ler a nota" lendo="Lendo a nota…" ocupado={!!ocupado} erro={erro} iniciais={iniciais} fotosMaximas={fotosMaximas} fotos={fotos} aoMudar={setFotos} aoLer={() => void ler()} aoFechar={aoFechar}
+        rodape={`Até ${fotosMaximas} páginas da mesma nota. Se você tem o arquivo XML, prefira ele: traz todos os impostos, lote e validade. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.`} />
     );
   }
 
   const t = nota.totais;
-  const foto = fotos[visivel] ?? fotos[0];
   return (
     <Secao titulo="Confira a nota com a foto" descricao="Compare os campos com a foto. O que está marcado em vermelho precisa de você antes de continuar."
       acoes={<><Botao pequeno onClick={recomecar}>Usar outra foto</Botao><Botao pequeno onClick={aoFechar}>Fechar</Botao></>}>
       <div className={css.lado}>
-        <div className={css.foto}>
-          <div style={{ display: 'flex', gap: 'var(--pf-2)', flexWrap: 'wrap' }}>
-            {fotos.length > 1 && fotos.map((_, i) => <Botao key={i} pequeno primario={i === visivel} onClick={() => setVisivel(i)}>{`Página ${i + 1}`}</Botao>)}
-            <Botao pequeno onClick={() => setGrande((g) => !g)}>{grande ? 'Ver a página inteira' : 'Aumentar a foto'}</Botao>
-          </div>
-          {/* eslint-disable-next-line @next/next/no-img-element -- foto local, só na memória do aparelho */}
-          <div className={css.quadro} tabIndex={0} aria-label="Foto da nota">{foto && <img src={foto.url} alt="Foto da nota" className={grande ? css.grande : undefined} />}</div>
-        </div>
+        <PainelFoto fotos={fotos} rotulo="Foto da nota" />
 
         <div className={css.campos}>
           <section className={css.item} aria-label="Dados da nota">

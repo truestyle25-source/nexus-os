@@ -4,6 +4,8 @@
 // servidor recebe sempre a mesma coisa e a pessoa confere ao lado do que foi enviado.
 import { FOTO_BYTES_MAXIMOS, LADO_ENVIO, medidasDeEnvio } from './nota-foto';
 
+/** Que papel está sendo lido: só muda o texto das orientações. */
+export type Papel = 'nota' | 'cardapio';
 export type Foto = { url: string; base64: string };
 export const PDF_BYTES_MAXIMOS = 20 * 1024 * 1024;
 /** O que os botões de escolher arquivo aceitam. */
@@ -38,17 +40,17 @@ async function daImagem(arquivo: File): Promise<Foto> {
 }
 
 /** Cada página do PDF vira uma imagem. O leitor de PDF só é baixado quando alguém escolhe um PDF. */
-async function doPdf(arquivo: File, vagas: number): Promise<Foto[]> {
+async function doPdf(arquivo: File, vagas: number, papel: Papel): Promise<Foto[]> {
   if (arquivo.size > PDF_BYTES_MAXIMOS) throw new Error('O PDF é grande demais (máximo 20 MB).');
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
   const tarefa = pdfjs.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()), standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/', useWasm: false });
   try {
     const pdf = await tarefa.promise.catch((e: { name?: string }) => {
-      throw new Error(e?.name === 'PasswordException' ? 'Este PDF tem senha. Envie um PDF sem senha ou uma foto da nota.' : 'Não foi possível abrir este PDF. Envie outro arquivo ou uma foto da nota.');
+      throw new Error(e?.name === 'PasswordException' ? papel === 'nota' ? 'Este PDF tem senha. Envie um PDF sem senha ou uma foto da nota.' : 'Este PDF tem senha. Envie um PDF sem senha ou uma foto.' : papel === 'nota' ? 'Não foi possível abrir este PDF. Envie outro arquivo ou uma foto da nota.' : 'Não foi possível abrir este PDF. Envie outro arquivo ou uma foto.');
     });
-    // Cortar páginas esconderia itens da nota: melhor recusar e dizer o que fazer.
-    if (pdf.numPages > vagas) throw new Error(`Este PDF tem ${pdf.numPages} páginas e só cabem mais ${vagas}. Para notas longas, use o XML.`);
+    // Cortar páginas esconderia itens: melhor recusar e dizer o que fazer.
+    if (pdf.numPages > vagas) throw new Error(`Este PDF tem ${pdf.numPages} páginas e só cabem mais ${vagas}. ${papel === 'nota' ? 'Para notas longas, use o XML.' : 'Divida o PDF e envie em partes.'}`);
     const fotos: Foto[] = [];
     for (let n = 1; n <= pdf.numPages; n++) {
       const pagina = await pdf.getPage(n);
@@ -63,11 +65,11 @@ async function doPdf(arquivo: File, vagas: number): Promise<Foto[]> {
 }
 
 /** Prepara os arquivos na ordem escolhida. Passou do limite de páginas, nada entra. */
-export async function prepararArquivos(arquivos: File[], vagas: number): Promise<Foto[]> {
+export async function prepararArquivos(arquivos: File[], vagas: number, papel: Papel = 'nota'): Promise<Foto[]> {
   const fotos: Foto[] = [];
   for (const a of arquivos) {
     if (fotos.length >= vagas) throw new Error(`Cabem no máximo ${vagas} páginas. Escolha menos arquivos.`);
-    if (ehPdf(a)) fotos.push(...await doPdf(a, vagas - fotos.length)); else fotos.push(await daImagem(a));
+    if (ehPdf(a)) fotos.push(...await doPdf(a, vagas - fotos.length, papel)); else fotos.push(await daImagem(a));
   }
   return fotos;
 }

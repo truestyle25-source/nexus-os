@@ -159,6 +159,7 @@
   display: flex; align-items: center; gap: var(--pf-3); min-height: var(--pf-campo-altura);
   padding: 0 var(--pf-3); border: var(--pf-borda); border-radius: var(--pf-raio); background: var(--nx-surface-2);
   cursor: pointer; user-select: none; min-width: 0;
+  position: relative; /* prende a caixinha invisível aqui: solta, ela esticava a página para baixo */
 }
 .alternador input { position: absolute; opacity: 0; pointer-events: none; }
 .trilho { flex: 0 0 auto; width: 32px; height: 18px; border-radius: 999px; background: var(--nx-border-strong); position: relative; transition: background 0.15s; }

@@ -217,6 +217,11 @@ export const PARAMETROS: DefParametro[] = [
     rotulo: 'Resumo curto do dia no WhatsApp', ajuda: 'O resumo diário por WhatsApp fica curto: vendas, até 5 produtos acabando e contas que vencem hoje e amanhã. Precisa do modelo aprovado na Meta. Se não chegar, você recebe um e-mail.',
     ondeVale: 'Relatórios › Painel do dono › Receber o resumo.', porFilial: false,
   },
+  {
+    chave: 'ia.cardapioPorFoto', grupo: 'IA', tipo: 'booleano', padrao: false,
+    rotulo: 'Cardápio por foto', ajuda: 'Para quem trabalha com alimentação: a IA lê a foto ou o PDF do cardápio e monta a lista de itens com preço, para você conferir antes de cadastrar. Nada é gravado sem conferência. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.',
+    ondeVale: 'Mesas › Cardápio e custo.', porFilial: false,
+  },
 ];
 
 export const PARAMETRO_POR_CHAVE: ReadonlyMap<string, DefParametro> = new Map(PARAMETROS.map((p) => [p.chave, p]));
