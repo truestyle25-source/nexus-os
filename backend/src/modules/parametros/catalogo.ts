@@ -97,6 +97,26 @@ export const PARAMETROS: DefParametro[] = [
     ondeVale: 'Compras › Entrada por XML.', porFilial: false,
   },
   {
+    chave: 'estoque.custoComFrete', grupo: 'ESTOQUE', tipo: 'booleano', padrao: false,
+    rotulo: 'Frete da compra no custo', ajuda: 'Soma o frete da nota, ou o digitado na compra, ao custo dos produtos. Vale para as próximas entradas. Confirme com o contador da sua empresa.',
+    ondeVale: 'Servidor: recebimento de compras.', porFilial: false,
+  },
+  {
+    chave: 'estoque.freteDivididoPorQuantidade', grupo: 'ESTOQUE', tipo: 'booleano', padrao: false,
+    rotulo: 'Dividir o frete pela quantidade', ajuda: 'Desligado, o frete é dividido pelo valor de cada produto. Ligado, cada unidade do estoque leva a mesma parte. Só muda algo com o frete no custo.',
+    ondeVale: 'Servidor: recebimento de compras.', porFilial: false,
+  },
+  {
+    chave: 'estoque.custoComIpi', grupo: 'ESTOQUE', tipo: 'booleano', padrao: false,
+    rotulo: 'IPI da nota no custo', ajuda: 'Soma o IPI de cada produto, lido do XML da nota, ao custo dele. Vale para as próximas entradas. Confirme com o contador da sua empresa.',
+    ondeVale: 'Servidor: recebimento de compras com o XML da nota.', porFilial: false,
+  },
+  {
+    chave: 'estoque.custoComSt', grupo: 'ESTOQUE', tipo: 'booleano', padrao: false,
+    rotulo: 'ST da nota no custo', ajuda: 'Soma o ICMS por substituição tributária de cada produto, lido do XML da nota, ao custo dele. Vale para as próximas entradas. Confirme com o contador da sua empresa.',
+    ondeVale: 'Servidor: recebimento de compras com o XML da nota.', porFilial: false,
+  },
+  {
     chave: 'mercado.rebaixaValidadeDias', grupo: 'ESTOQUE', tipo: 'numero', padrao: 0, min: 0, max: 60, inteiro: true, unidade: 'dias',
     rotulo: 'Rebaixa automática: lotes vencendo em até', ajuda: '0 = desligado. O lote perto de vencer ganha uma oferta na filial dele até a validade.',
     ondeVale: 'Servidor: rotina de rebaixa por validade (cria a promoção do lote).', porFilial: false,
