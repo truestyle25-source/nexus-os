@@ -10,6 +10,7 @@ import EntradaXml from '@/components/compra/EntradaXml';
 import AvisoReposicao from '@/components/compra/AvisoReposicao';
 import Cotacoes from '@/components/fases/compras/Cotacoes';
 import api from '@/lib/api';
+import { pode, usePermissoes } from '@/lib/permissoes';
 
 type Aba = 'pedidos' | 'recebimentos' | 'notas' | 'historico' | 'cotacoes';
 const ABAS: Array<[Aba, string]> = [['pedidos', 'Pedidos'], ['recebimentos', 'Recebimentos'], ['notas', 'Notas Fiscais'], ['historico', 'Histórico'], ['cotacoes', 'Cotação de rede']];
@@ -26,6 +27,9 @@ export default function ComprasPage() {
   const [linhas, setLinhas] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [entradaXml, setEntradaXml] = useState(false);
+  const [montarNoTopo, setMontarNoTopo] = useState(false);
+  const podeCriar = pode(usePermissoes(), 'compras:criar');
+  const montarPedido = (filialId?: string) => router.push(`/compras/pedido-automatico${filialId ? `?filial=${filialId}` : ''}`);
   const avisar = (texto: string, e?: boolean) => { setMensagem({ texto, erro: e }); setTimeout(() => setMensagem(null), e ? 8000 : 4000); };
 
   const carregarPainel = useCallback(async () => {
@@ -84,6 +88,7 @@ export default function ComprasPage() {
           <div className={s.subtitulo}>Pedidos, recebimentos, notas fiscais e histórico — dados reais da empresa</div>
         </div>
         <div className={s.acoes}>
+          {montarNoTopo && podeCriar && <Botao onClick={() => montarPedido()}>Montar pedido</Botao>}
           <Botao onClick={() => setEntradaXml(true)}>Entrada por XML</Botao>
           <Botao primario onClick={() => router.push('/compras/nova')}>+ Nova compra</Botao>
         </div>
@@ -93,7 +98,7 @@ export default function ComprasPage() {
         <EntradaXml aoFechar={() => setEntradaXml(false)} aoConcluir={(_id, texto) => { setEntradaXml(false); avisar(texto); void Promise.all([carregar(), carregarPainel()]); }} />
       )}
 
-      <AvisoReposicao />
+      <AvisoReposicao aoFicarSemAviso={setMontarNoTopo} montar={podeCriar ? montarPedido : undefined} />
 
       <div className={s.metricas}>
         <Metrica rotulo="Total de pedidos" valor={ind ? fmtQtd(ind.total) : '—'} />

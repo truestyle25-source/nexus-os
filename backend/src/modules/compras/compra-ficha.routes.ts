@@ -15,6 +15,8 @@ import {
 import { canaisDaEmpresa, enviarPedidoPorEmail, enviarPedidoPorWhatsApp, linkConversaWhatsApp, type ResultadoCanal } from './canais-envio.js';
 import { zDia } from '../../lib/data-calendario.js';
 import { avisosDeReposicao, reposicaoLigada } from './reposicao.service.js';
+import { exigirFilialPermitida } from '../../lib/escopo-filial.js';
+import { MAX_ITENS_POR_PEDIDO, criarPedidos, sugerirPedidos } from './pedido-automatico.service.js';
 import { exigirCompraVisivel, exigirFilialDeCompra, filialDaListaDeCompras, limiteDeCompras } from './escopo-compras.js';
 
 /**
@@ -309,6 +311,29 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
     const { filialId } = z.object({ filialId: z.string().min(1).optional() }).parse(req.query);
     const [filial, ligado] = await Promise.all([filialDaListaDeCompras(req, filialId), reposicaoLigada(req.user.empresaId)]);
     return { ligado, itens: ligado ? await avisosDeReposicao(req.user.empresaId, { filialId: filial }) : [] };
+  });
+
+  // Pedido automático: a sugestão por fornecedor (não grava nada) e a criação dos rascunhos já revisados.
+  app.get('/api/v1/compras/sugestao-pedidos', { preHandler: criar }, async (req) => {
+    const { filialId } = z.object({ filialId: z.string().min(1).optional() }).parse(req.query);
+    const [limite, ligado, podeVerCustos] = await Promise.all([limiteDeCompras(req), reposicaoLigada(req.user.empresaId), temPermissao(req.user.id, 'custos', 'visualizar')]);
+    exigirFilialPermitida(limite, filialId);
+    return ligado ? { ligado, ...(await sugerirPedidos(req.user.empresaId, { filialId, limite, podeVerCustos })) } : { ligado };
+  });
+  app.post('/api/v1/compras/pedidos-automaticos', { preHandler: criar }, async (req, reply) => {
+    const chave = z.string('X-Idempotency-Key ausente ou inválida.').trim().min(8, 'X-Idempotency-Key ausente ou inválida.').max(100).parse(req.headers['x-idempotency-key']);
+    const d = z.object({
+      filialId: z.string().min(1),
+      pedidos: z.array(z.object({
+        fornecedorId: z.string().min(1),
+        itens: z.array(itemSchema.pick({ produtoId: true, quantidade: true }).extend({ emPedidos: z.number().finite().min(0) })).min(1).max(MAX_ITENS_POR_PEDIDO),
+      })).min(1, 'Escolha ao menos um produto.').max(100),
+    }).parse(req.body);
+    await exigirFilialDeCompra(req, d.filialId);
+    const r = await criarPedidos({ ...d, empresaId: req.user.empresaId, usuarioId: req.user.id, chave });
+    if (!r.repetido) for (const c of r.compras) await auditar(req, c.id, 'CRIAR', 'Pedido criado pela Reposição inteligente', undefined, { numero: c.numero, itens: c.itens, valorTotal: c.valorTotal });
+    const podeVerCustos = await temPermissao(req.user.id, 'custos', 'visualizar');
+    return reply.status(r.repetido ? 200 : 201).send({ repetido: r.repetido, compras: r.compras.map(({ valorTotal, ...c }) => ({ ...c, ...(podeVerCustos ? { valorTotal } : {}) })) });
   });
 
   // ------------------------------------------------------------------ listas (abas da tela principal)
