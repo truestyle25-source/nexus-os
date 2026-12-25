@@ -154,7 +154,7 @@ test('NEXUS AI — homologação: exportações, avaliação e novas ações', {
     await t.test('Descobertas diárias: só empresas com movimento entram no lote', async () => {
       const antes = await empresasComMovimento(new Date(Date.now() - 63 * 86_400_000));
       assert.equal(antes.includes(empresa.id), false);
-      await prisma.estoqueMovimentacao.create({ data: { empresaId: empresa.id, filialId: M.id, produtoId: farinha.id, tipo: 'VENDA', quantidade: 1, origem: 'MANUAL' } });
+      await prisma.estoqueMovimentacao.create({ data: { empresaId: empresa.id, filialId: M.id, produtoId: farinha.id, tipo: 'VENDA', quantidade: -1, origem: 'MANUAL' } });
       assert.ok((await empresasComMovimento(new Date(Date.now() - 63 * 86_400_000))).includes(empresa.id));
     });
   } finally {

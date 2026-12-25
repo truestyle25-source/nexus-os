@@ -170,7 +170,9 @@ export function classificarAbc<T extends { faturamento: number }>(linhas: T[]): 
   });
 }
 
-export async function curvaAbcESugestao(empresaId: string, p: { dias: number; filialId?: string; coberturaDias: number; agora?: Date }) {
+export async function curvaAbcESugestao(empresaId: string, p: { dias: number; filialId?: string; coberturaDias: number; agora?: Date; podeVerCustos?: boolean }) {
+  // Sem custos:visualizar, custo e margem saem nulos (mesma regra da ficha do produto e dos kits).
+  const custos = p.podeVerCustos !== false;
   const agora = p.agora ?? new Date();
   const desde = new Date(agora.getTime() - p.dias * DIA);
   const vendidos = await prisma.$queryRaw<Array<{ produtoId: string; quantidade: number; faturamento: number; custo: number }>>(Prisma.sql`
@@ -197,9 +199,9 @@ export async function curvaAbcESugestao(empresaId: string, p: { dias: number; fi
     const sugerido = Math.max(0, Math.ceil(necessario - estoque));
     return {
       produtoId: v.produtoId, nome: pr?.nome ?? '—', codigoBarras: pr?.codigoBarras ?? null, fornecedor: pr?.fornecedor?.nome ?? null,
-      quantidadeVendida: arred3(v.quantidade), faturamento: arred2(v.faturamento), margem: arred2(v.faturamento - v.custo),
+      quantidadeVendida: arred3(v.quantidade), faturamento: arred2(v.faturamento), margem: custos ? arred2(v.faturamento - v.custo) : null,
       estoque: arred3(estoque), mediaDia: arred3(mediaDia), diasDeEstoque: mediaDia > 0 ? Math.floor(estoque / mediaDia) : null,
-      sugeridoComprar: sugerido, custoSugerido: arred2(sugerido * Number(pr?.custo ?? 0)),
+      sugeridoComprar: sugerido, custoSugerido: custos ? arred2(sugerido * Number(pr?.custo ?? 0)) : null,
     };
   }));
   // Encalhados: tem estoque e não vendeu nada no período.
@@ -212,9 +214,9 @@ export async function curvaAbcESugestao(empresaId: string, p: { dias: number; fi
   return {
     periodoDias: p.dias, coberturaDias: p.coberturaDias,
     resumo: { A: linhas.filter((l) => l.classe === 'A').length, B: linhas.filter((l) => l.classe === 'B').length, C: linhas.filter((l) => l.classe === 'C').length,
-      faturamento: arred2(linhas.reduce((s, l) => s + l.faturamento, 0)), custoSugestao: arred2(linhas.reduce((s, l) => s + l.custoSugerido, 0)) },
+      faturamento: arred2(linhas.reduce((s, l) => s + l.faturamento, 0)), custoSugestao: custos ? arred2(linhas.reduce((s, l) => s + (l.custoSugerido ?? 0), 0)) : null },
     itens: linhas,
-    encalhados: encalhados.map((e) => ({ produtoId: e.produtoId, nome: nomeEnc.get(e.produtoId) ?? '—', estoque: Number(e._sum.quantidade ?? 0), valorParado: Number(e._sum.valorTotal ?? 0) })),
+    encalhados: encalhados.map((e) => ({ produtoId: e.produtoId, nome: nomeEnc.get(e.produtoId) ?? '—', estoque: Number(e._sum.quantidade ?? 0), valorParado: custos ? Number(e._sum.valorTotal ?? 0) : null })),
   };
 }
 

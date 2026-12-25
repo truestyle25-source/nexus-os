@@ -71,6 +71,42 @@ export function cronograma(valor: number, base: Date, cond: string | null | unde
   return datas.map((vencimento, i) => ({ parcela: i + 1, de: n, vencimento, valor: i === n - 1 ? arred2(valor - parte * (n - 1)) : parte }));
 }
 
+export interface DuplicataNota { numero: string | null; vencimento: string; valor: number }
+
+/**
+ * Boletos da NF-e importada por XML (guardados em CompraNotaFiscal.dadosFiscais.duplicatas).
+ * Só valem enquanto a condição da compra for a que a importação gravou: se alguém mudou
+ * parcelas, condição, vencimento ou o total antes de receber, vale o que a pessoa escolheu.
+ */
+export function duplicatasDaNota(
+  notas: Array<{ numero: string; dadosFiscais: unknown }>,
+  compra: { condPagamento: string | null; parcelas: number; primeiroVencimento: Date | null; valorTotal: unknown },
+): { nota: string; duplicatas: DuplicataNota[] } | null {
+  for (const n of notas) {
+    const d = (n.dadosFiscais as { duplicatas?: DuplicataNota[] } | null)?.duplicatas;
+    if (!Array.isArray(d) || !d.length) continue;
+    const soma = arred2(d.reduce((s, x) => s + x.valor, 0));
+    if (compra.condPagamento || compra.parcelas !== d.length || Math.abs(soma - Number(compra.valorTotal)) > 0.05) continue;
+    if (compra.primeiroVencimento?.toISOString().slice(0, 10) !== d[0].vencimento.slice(0, 10)) continue;
+    return { nota: n.numero, duplicatas: d };
+  }
+  return null;
+}
+
+/**
+ * Divide o valor deste recebimento pelos boletos da nota, sempre pelo acumulado: em
+ * recebimentos parciais, a soma lançada em cada boleto fecha no valor dele, sem perder centavo.
+ */
+export function cronogramaDaNota(duplicatas: DuplicataNota[], total: number, jaLancado: number, valor: number) {
+  const ate = (d: DuplicataNota, acumulado: number) => (total > 0 ? arred2((d.valor * acumulado) / total) : 0);
+  let resto = valor;
+  return duplicatas.map((d, i) => {
+    const v = i === duplicatas.length - 1 ? arred2(resto) : arred2(ate(d, jaLancado + valor) - ate(d, jaLancado));
+    resto -= v;
+    return { parcela: i + 1, de: duplicatas.length, vencimento: new Date(d.vencimento), valor: v, numero: d.numero };
+  });
+}
+
 export interface ItemRecebido { compraItemId: string; quantidadeRecebida: number; quantidadeAvariada?: number; quantidadeRecusada?: number; divergencia?: string | null }
 
 /**
@@ -221,12 +257,19 @@ export async function confirmarRecebimento(tx: Tx, p: {
   const jaLancado = Number((await tx.financeiro.aggregate({ where: { empresaId: p.empresaId, compraId: compra.id, tipo: 'DESPESA' }, _sum: { valor: true } }))._sum.valor ?? 0);
   const valorFinanceiro = completo ? arred2(total - jaLancado) : arred2(valorProdutos > 0 ? (valorItens / valorProdutos) * total : valorItens);
   if (valorFinanceiro > 0) {
-    const partes = cronograma(valorFinanceiro, recebimento.dataRecebimento, compra.condPagamento, compra.parcelas, numero === 1 ? compra.primeiroVencimento : null);
+    const notas = await tx.compraNotaFiscal.findMany({ where: { empresaId: p.empresaId, compraId: compra.id }, orderBy: { dataEntrada: 'asc' }, select: { numero: true, dadosFiscais: true } });
+    const boletos = duplicatasDaNota(notas, compra);
+    const partes: Array<{ parcela: number; de: number; vencimento: Date; valor: number; numero?: string | null }> = boletos
+      ? cronogramaDaNota(boletos.duplicatas, total, jaLancado, valorFinanceiro)
+      : cronograma(valorFinanceiro, recebimento.dataRecebimento, compra.condPagamento, compra.parcelas, numero === 1 ? compra.primeiroVencimento : null);
     for (const parte of partes) {
+      if (boletos && !(parte.valor > 0)) continue;
       await tx.financeiro.create({
         data: {
           empresaId: p.empresaId, filialId: compra.filialId, tipo: 'DESPESA', categoria: 'fornecedores',
-          descricao: `Compra ${numeroExibido(compra.numero) ?? compra.id} — recebimento ${numero}${parte.de > 1 ? ` — parcela ${parte.parcela}/${parte.de}` : ''}`,
+          descricao: boletos
+            ? `NF ${boletos.nota} — duplicata ${parte.numero ?? parte.parcela} (compra ${numeroExibido(compra.numero) ?? compra.id})${numero > 1 || !completo ? ` — recebimento ${numero}` : ''}`
+            : `Compra ${numeroExibido(compra.numero) ?? compra.id} — recebimento ${numero}${parte.de > 1 ? ` — parcela ${parte.parcela}/${parte.de}` : ''}`,
           valor: parte.valor, vencimento: parte.vencimento, status: 'PENDENTE', compraId: compra.id, origem: compra.origem,
           ...(compra.centroCusto ? { centroCusto: compra.centroCusto } : {}),
         },

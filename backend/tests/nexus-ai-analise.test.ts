@@ -49,9 +49,9 @@ test('NEXUS AI — Fase 05: previsões, anomalias e simulador', { skip: !BANCO_D
   const prod = (nome: string, custo: number, preco: number) => prisma.produto.create({ data: { empresaId: A.e.id, nome, sku: `${nome.slice(0, 3).toUpperCase()}${SUF}`, unidade: 'UN', custo, precoVenda: preco, status: 'ATIVO' } as any });
   const farinha = await prod('Farinha', 3, 5); const fermento = await prod('Fermento', 2, 4); const bolo = await prod('Bolo', 12, 20);
   await prisma.estoqueMovimentacao.createMany({ data: [
-    ...Array.from({ length: 30 }, (_, i) => ({ empresaId: A.e.id, filialId: A.f.id, produtoId: farinha.id, tipo: 'VENDA' as any, quantidade: 10, origem: 'MANUAL' as any, createdAt: atras(29 - i) })),
-    ...Array.from({ length: 29 }, (_, i) => ({ empresaId: A.e.id, filialId: A.f.id, produtoId: fermento.id, tipo: 'VENDA' as any, quantidade: i + 1, origem: 'MANUAL' as any, createdAt: atras(28 - i) })),
-    { empresaId: A.e.id, filialId: A.f.id, produtoId: farinha.id, tipo: 'PERDA' as any, quantidade: 999, origem: 'MANUAL' as any, createdAt: atras(3) },
+    ...Array.from({ length: 30 }, (_, i) => ({ empresaId: A.e.id, filialId: A.f.id, produtoId: farinha.id, tipo: 'VENDA' as any, quantidade: -10, origem: 'MANUAL' as any, createdAt: atras(29 - i) })),
+    ...Array.from({ length: 29 }, (_, i) => ({ empresaId: A.e.id, filialId: A.f.id, produtoId: fermento.id, tipo: 'VENDA' as any, quantidade: -(i + 1), origem: 'MANUAL' as any, createdAt: atras(28 - i) })),
+    { empresaId: A.e.id, filialId: A.f.id, produtoId: farinha.id, tipo: 'PERDA' as any, quantidade: -999, origem: 'MANUAL' as any, createdAt: atras(3) },
   ] });
   await prisma.estoque.create({ data: { empresaId: A.e.id, filialId: A.f.id, produtoId: farinha.id, quantidade: 100 } as any });
   // Caixa: 1 venda de 800 + venda do bolo (200) nas últimas 8 semanas; despesa paga 400; contas em aberto.

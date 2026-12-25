@@ -2,11 +2,13 @@
  * Ferramentas do Agente de Estoque e Produtos (Fase 02) — SOMENTE LEITURA.
  *
  * Todos os indicadores são CALCULADOS AQUI (giro, cobertura, sugestão de reposição, valor
- * parado, kits possíveis); o modelo só interpreta. Convenção do NEXUS: quantidade sempre
- * positiva; o tipo diz se entra (ENTRADAS) ou sai (SAIDAS) — mesma lista do estoque.service.
+ * parado, kits possíveis); o modelo só interpreta. No banco a saída é gravada NEGATIVA
+ * (`delta` do estoque.service); aqui ela vira quantidade positiva e o tipo diz se entra
+ * (ENTRADAS) ou sai (SAIDAS) — mesma lista do estoque.service.
  * Sempre filtrado pela empresa do contexto; a filial informada é validada contra a empresa.
  */
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma.js';
 import { ErroDeNegocio } from '../../../lib/erros.js';
 import { ENTRADAS, SAIDAS } from '../../estoque/estoque.service.js';
@@ -31,14 +33,23 @@ async function produtosPorTermo(ctx: ContextoIA, termo?: string, produtoId?: str
   });
 }
 
-/** Saídas (quantidade) por produto no período, opcionalmente por filial. */
+/**
+ * Saídas (quantidade positiva) por produto no período, opcionalmente por filial.
+ * Venda cancelada, troca e condicional devolvida voltam como DEVOLUCAO e são descontadas:
+ * produto cujas saídas foram todas devolvidas não aparece (não houve consumo).
+ */
 async function saidasPorProduto(ctx: ContextoIA, de: Date, filialIdPedida?: string | null, produtoIds?: string[]) {
   const filialId = filialIdPedida || ctx.filialLimite;
-  const g = await prisma.estoqueMovimentacao.groupBy({
-    by: ['produtoId'], _sum: { quantidade: true },
-    where: { empresaId: ctx.empresaId, tipo: { in: SAIDAS }, createdAt: { gte: de }, ...(filialId ? { filialId } : {}), ...(produtoIds ? { produtoId: { in: produtoIds } } : {}) },
-  });
-  return new Map(g.map((x) => [x.produtoId, N(x._sum.quantidade)]));
+  if (produtoIds && !produtoIds.length) return new Map<string, number>();
+  const g = await prisma.$queryRaw<Array<{ produtoId: string; quantidade: Prisma.Decimal }>>(Prisma.sql`
+    SELECT "produtoId", SUM(CASE WHEN "tipo" = 'DEVOLUCAO' THEN -ABS("quantidade") ELSE ABS("quantidade") END) AS "quantidade"
+    FROM "EstoqueMovimentacao"
+    WHERE "empresaId" = ${ctx.empresaId} AND "createdAt" >= ${de}
+      AND "tipo"::text IN (${Prisma.join([...SAIDAS, 'DEVOLUCAO'])})
+      ${filialId ? Prisma.sql`AND "filialId" = ${filialId}` : Prisma.empty}
+      ${produtoIds ? Prisma.sql`AND "produtoId" IN (${Prisma.join(produtoIds)})` : Prisma.empty}
+    GROUP BY "produtoId"`);
+  return new Map(g.map((x) => [x.produtoId, N(x.quantidade)] as const).filter(([, q]) => q > 0));
 }
 
 async function saldosPorProduto(ctx: ContextoIA, filialIdPedida?: string | null, produtoIds?: string[]) {
@@ -120,11 +131,13 @@ export const movimentacoesEstoque: Ferramenta<{ produtoId?: string; dias: number
       prisma.estoqueMovimentacao.findMany({ where, orderBy: { createdAt: 'desc' }, take: 15, select: { createdAt: true, tipo: true, quantidade: true, motivo: true, produto: { select: { nome: true } }, filial: { select: { nome: true } } } }),
     ]);
     const entradas = porTipo.filter((t) => ENTRADAS.includes(t.tipo)).reduce((s, t) => s + N(t._sum.quantidade), 0);
-    const saidas = porTipo.filter((t) => SAIDAS.includes(t.tipo)).reduce((s, t) => s + N(t._sum.quantidade), 0);
+    // Saída é gravada negativa: na resposta, a quantidade é positiva e o tipo diz que saiu.
+    const positiva = (tipo: (typeof SAIDAS)[number], q: unknown) => (SAIDAS.includes(tipo) ? Math.abs(N(q)) : N(q));
+    const saidas = porTipo.filter((t) => SAIDAS.includes(t.tipo)).reduce((s, t) => s + positiva(t.tipo, t._sum.quantidade), 0);
     return {
       periodo: p.descricao, filial: filial?.nome ?? 'todas', totalEntradas: arred(entradas, 3), totalSaidas: arred(saidas, 3),
-      porTipo: porTipo.map((t) => ({ tipo: t.tipo, quantidade: arred(N(t._sum.quantidade), 3), lancamentos: t._count._all })),
-      ultimas: ultimas.map((m) => ({ data: m.createdAt.toISOString().slice(0, 10), tipo: m.tipo, produto: m.produto.nome, filial: m.filial.nome, quantidade: arred(N(m.quantidade), 3), motivo: m.motivo })),
+      porTipo: porTipo.map((t) => ({ tipo: t.tipo, quantidade: arred(positiva(t.tipo, t._sum.quantidade), 3), lancamentos: t._count._all })),
+      ultimas: ultimas.map((m) => ({ data: m.createdAt.toISOString().slice(0, 10), tipo: m.tipo, produto: m.produto.nome, filial: m.filial.nome, quantidade: arred(positiva(m.tipo, m.quantidade), 3), motivo: m.motivo })),
     };
   },
 };
@@ -146,7 +159,7 @@ export const giroEstoque: Ferramenta<{ dias: number; filialId?: string; limite: 
       const s = saidas.get(pr.id) ?? 0; const saldo = saldos.get(pr.id) ?? 0; const diario = s / dias;
       return { id: pr.id, nome: pr.nome, sku: pr.sku, unidade: pr.unidade, saidas: arred(s, 3), saldo: arred(saldo, 3), giro: saldo > 0 ? arred(s / saldo) : null, consumoMedioDiario: arred(diario, 3), diasCobertura: diario > 0 ? arred(saldo / diario, 1) : null };
     }).sort((a, b) => (ordem === 'MAIOR_GIRO' ? (b.giro ?? Infinity) - (a.giro ?? Infinity) : (a.diasCobertura ?? Infinity) - (b.diasCobertura ?? Infinity)));
-    return { periodo: p.descricao, filial: filial?.nome ?? 'todas', criterio: 'saídas = VENDA, SAIDA, PERDA, AVARIA, CONSUMO_INSUMO, DESCARTE', produtosComSaida: itens.length, itens: itens.slice(0, limite) };
+    return { periodo: p.descricao, filial: filial?.nome ?? 'todas', criterio: 'saídas = VENDA, SAIDA, PERDA, AVARIA, CONSUMO_INSUMO, DESCARTE, menos DEVOLUCAO (cancelamentos e trocas)', produtosComSaida: itens.length, itens: itens.slice(0, limite) };
   },
 };
 

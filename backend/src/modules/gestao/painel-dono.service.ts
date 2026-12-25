@@ -119,7 +119,7 @@ export async function salvarEnvio(empresaId: string, usuarioId: string, d: Envio
   let r;
   if (id) {
     if (!(await prisma.painelEnvio.count({ where: { id, empresaId } }))) throw NaoEncontrado('Envio não encontrado.');
-    r = await prisma.painelEnvio.update({ where: { id }, data: dados });
+    r = await prisma.painelEnvio.update({ where: { id }, data: { ...dados, ultimoErro: null } });
   } else r = await prisma.painelEnvio.create({ data: { empresaId, criadoPorId: usuarioId, ...dados } });
   await registrarAuditoria({ usuarioId, empresaId, acao: id ? 'EDITAR' : 'CRIAR', entidade: 'PainelEnvio', entidadeId: r.id, valorNovo: { canal: dados.canal, frequencia: dados.frequencia, hora: dados.hora }, origem: 'MANUAL' });
   return r;
@@ -135,15 +135,32 @@ export function periodoDoEnvio(frequencia: string, agora: Date): { de: Date; ate
   return { de: ini, ate: new Date(Date.UTC(hoje0.getUTCFullYear(), hoje0.getUTCMonth(), 1, 3)), rotulo: 'mês passado' };
 }
 
-/** Está na hora deste envio e ainda não foi hoje? (mensal: dia 1) */
-export function deveEnviar(e: { frequencia: string; hora: string; diaSemana: number | null; ultimoEnvioEm: Date | null }, agora: Date): boolean {
+const HORA_MS = 60 * 60_000;
+const minutosDoDia = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/**
+ * Está na hora deste envio e ainda não foi hoje? (mensal: dia 1)
+ * Se a última tentativa de hoje falhou, tenta de novo de hora em hora, até 3 h depois do
+ * horário marcado — sem isso o agendador repetiria a falha a cada 5 minutos.
+ */
+export function deveEnviar(e: { frequencia: string; hora: string; diaSemana: number | null; ultimoEnvioEm: Date | null; ultimoErro?: string | null; updatedAt?: Date }, agora: Date): boolean {
   const { dia, hhmm } = horaLocal(agora);
   if (hhmm < e.hora) return false;
   const hojeLocal = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(agora);
   if (e.ultimoEnvioEm && new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(e.ultimoEnvioEm) === hojeLocal) return false;
+  if (e.ultimoErro && e.updatedAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(e.updatedAt) === hojeLocal) {
+    if (agora.getTime() - e.updatedAt.getTime() < HORA_MS) return false;
+    if (minutosDoDia(hhmm) > minutosDoDia(e.hora) + 185) return false;
+  }
   if (e.frequencia === 'SEMANAL') return dia === e.diaSemana;
   if (e.frequencia === 'MENSAL') return hojeLocal.endsWith('-01');
   return true;
+}
+
+/** E-mail e WhatsApp devolvem { status: 'FALHOU', erro } em vez de lançar; aqui isso vira erro. */
+function conferirEnvio(r: unknown) {
+  const x = r as { status?: string; erro?: string } | null | undefined;
+  if (x?.status === 'FALHOU') throw new Error(x.erro || 'O envio foi recusado.');
 }
 
 export async function enviarPainel(envioId: string, empresaId: string, agora = new Date(), enviar?: { email?: (para: string, assunto: string, texto: string) => Promise<unknown>; whatsapp?: (para: string, texto: string) => Promise<unknown> }) {
@@ -155,10 +172,10 @@ export async function enviarPainel(envioId: string, empresaId: string, agora = n
   try {
     if (e.canal === 'EMAIL') {
       const f = enviar?.email ?? (async (para: string, assunto: string, t: string) => (await import('../integracoes/central/email.service.js')).enviarEmail(empresaId, null, { para: [para], assunto, texto: t, origem: 'PAINEL_DONO' }));
-      await f(e.destino, `Resumo do negócio (${per.rotulo})`, texto);
+      conferirEnvio(await f(e.destino, `Resumo do negócio (${per.rotulo})`, texto));
     } else {
       const f = enviar?.whatsapp ?? (async (para: string, t: string) => (await import('../integracoes/central/whatsapp.service.js')).enviarWhatsApp(empresaId, null, { para, tipo: 'TEXTO', texto: t, origem: 'PAINEL_DONO', consentimento: true }));
-      await f(e.destino, texto);
+      conferirEnvio(await f(e.destino, texto));
     }
     await prisma.painelEnvio.update({ where: { id: e.id }, data: { ultimoEnvioEm: agora, ultimoErro: null } });
     return { ok: true, texto };

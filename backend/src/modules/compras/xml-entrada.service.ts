@@ -291,6 +291,8 @@ export async function importarXml(p: {
           dadosFiscais: {
             emitente: { documento: nota.emitente.documento, nome: nota.emitente.nome, ie: nota.emitente.ie, uf: nota.emitente.endereco.uf, codigoIbge: nota.emitente.endereco.codigoIbge, logradouro: nota.emitente.endereco.logradouro, numero: nota.emitente.endereco.numero, bairro: nota.emitente.endereco.bairro },
             totais: nota.totais,
+            // Boletos da nota: o recebimento (agora ou depois da aprovação) lança as contas nestas datas e valores.
+            ...(usarDuplicatas ? { duplicatas: nota.duplicatas.map((d) => ({ numero: d.numero, vencimento: d.vencimento.toISOString(), valor: d.valor })) } : {}),
             itens: linhas.map((l) => ({ nItem: l.item.nItem, produtoId: l.produtoId, descricao: l.item.descricao, ncm: l.item.ncm, cfop: l.item.cfop, unidade: l.item.unidade, quantidade: l.item.quantidade, valor: l.item.valorProdutos, desconto: l.item.desconto, ...(l.item.impostos ?? {}) })),
           } as Prisma.InputJsonValue,
         },
@@ -311,20 +313,6 @@ export async function importarXml(p: {
               fabricacao: r.fabricacao, validade: r.validade, quantidade: Math.round(r.quantidade * l.fator * 1000) / 1000,
               origem: 'XML', compraId: compra.id, notaChave: nota.chave,
             }, tx);
-          }
-        }
-        // Contas a pagar com as datas e valores exatos das duplicatas da nota.
-        if (usarDuplicatas) {
-          const contas = await tx.financeiro.findMany({ where: { empresaId: p.empresaId, compraId: compra.id, tipo: 'DESPESA' }, orderBy: [{ vencimento: 'asc' }, { createdAt: 'asc' }], select: { id: true } });
-          if (contas.length === nota.duplicatas.length) {
-            for (const [i, c] of contas.entries()) {
-              const d = nota.duplicatas[i];
-              const valor = i === contas.length - 1 ? arred2(valorTotal - nota.duplicatas.slice(0, -1).reduce((s, x) => s + x.valor, 0)) : d.valor;
-              await tx.financeiro.update({
-                where: { id: c.id },
-                data: { vencimento: d.vencimento, valor, descricao: `NF ${nota.numero} — duplicata ${d.numero ?? i + 1} (compra ${numeroExibido(compra.numero)})` },
-              });
-            }
           }
         }
       }

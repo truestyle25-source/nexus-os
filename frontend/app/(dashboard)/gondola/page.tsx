@@ -237,7 +237,7 @@ function Sugestao({ filialId }: { filialId: string }) {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {[
           { l: 'Curva A', v: dados?.resumo.A ?? '—' }, { l: 'Curva B', v: dados?.resumo.B ?? '—' }, { l: 'Curva C', v: dados?.resumo.C ?? '—' },
-          { l: 'Vendido no período', v: dados ? formatBRL(dados.resumo.faturamento) : '—' }, { l: 'Custo da sugestão', v: dados ? formatBRL(dados.resumo.custoSugestao) : '—' },
+          { l: 'Vendido no período', v: dados ? formatBRL(dados.resumo.faturamento) : '—' }, { l: 'Custo da sugestão', v: dados?.resumo.custoSugestao != null ? formatBRL(dados.resumo.custoSugestao) : '—' },
         ].map((k) => (
           <div key={k.l} className="bg-[#1A1A2E] rounded-[14px] border border-white/[0.06] p-4"><div className="text-[11px] uppercase text-white/40">{k.l}</div><div className="text-[20px] font-bold mt-1 text-white">{k.v}</div></div>
         ))}
@@ -279,7 +279,7 @@ function Sugestao({ filialId }: { filialId: string }) {
           <SectionTitle kicker="Encalhados">Parado no estoque, sem venda no período</SectionTitle>
           <div className="mt-4 space-y-2">
             {dados.encalhados.slice(0, 15).map((e: any) => (
-              <div key={e.produtoId} className="flex justify-between rounded-[10px] bg-[#121221] border border-white/[0.05] px-3 py-2.5 text-[13px]"><span className="text-white/70">{e.nome}</span><span className="text-white/50">{e.estoque} un · {formatBRL(e.valorParado)}</span></div>
+              <div key={e.produtoId} className="flex justify-between rounded-[10px] bg-[#121221] border border-white/[0.05] px-3 py-2.5 text-[13px]"><span className="text-white/70">{e.nome}</span><span className="text-white/50">{e.estoque} un{e.valorParado != null ? ` · ${formatBRL(e.valorParado)}` : ''}</span></div>
             ))}
           </div>
         </Panel>
