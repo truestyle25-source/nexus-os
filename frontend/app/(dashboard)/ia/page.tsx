@@ -601,12 +601,11 @@ export default function Page() {
   };
 
   return (
-    <div className={nota ? "nexus-root com-nota" : "nexus-root"}>
+    <div className="nexus-root">
       <style>{`
-.nexus-root{height:100dvh;width:100%;background:var(--nx-canvas);color:var(--nx-ink);display:flex;font-family:Inter,system-ui;overflow:hidden;position:relative}
-        /* Na conferência da nota, desconta o topo do sistema: o rodapé com "Continuar" fica sempre à vista. */
-        .nexus-root.com-nota{height:calc(100dvh - 57px)}
-        @media(min-width:1024px){.nexus-root.com-nota{height:calc(100dvh - 72px)}}
+.nexus-root{height:calc(100dvh - 57px);width:100%;background:var(--nx-canvas);color:var(--nx-ink);display:flex;font-family:Inter,system-ui;overflow:hidden;position:relative}
+        /* Desconta o topo do sistema: a barra de digitar e o rodapé da conferência ficam sempre à vista.
+           No computador a conversa ocupa o que sobra abaixo do topo e dos avisos (globals.css). */
         .nexus-bg{position:fixed;inset:0;pointer-events:none;overflow:hidden}
         .nexus-bg-a{position:absolute;top:-128px;left:50%;transform:translateX(-50%);width:900px;height:600px;background:color-mix(in srgb,var(--nx-accent) 12%,transparent);filter:blur(140px);border-radius:999px}
         .nexus-bg-b{position:absolute;bottom:-128px;left:-128px;width:600px;height:600px;background:color-mix(in srgb,var(--nx-accent-2) 10%,transparent);filter:blur(140px);border-radius:999px}

@@ -1298,6 +1298,12 @@ textarea.rh3-input { height: auto; padding: 12px 14px; resize: vertical; font-fa
 @media (max-width: 1023px) {
   .nx-abas-fixas { top: 57px; }
 }
+/* Aba IA: a conversa ocupa o que sobra abaixo do topo e dos avisos; a barra de digitar nunca fica cortada. */
+@media (min-width: 1024px) {
+  #nx-conteudo:has(> .nexus-root) { display: flex; flex-direction: column; }
+  #nx-conteudo:has(> .nexus-root) > * { flex-shrink: 0; }
+  #nx-conteudo > .nexus-root { flex: 1 0 0; height: auto; min-height: 380px; }
+}
 /* Telas com fundo próprio: a faixa das abas usa o mesmo fundo da tela. */
 .configuracoes-root, .metas-root, .fin-root { --nx-abas-fundo: var(--bg); }
 @media print {
