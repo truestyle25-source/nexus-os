@@ -21,7 +21,7 @@ import { CHAVE_CARDAPIO, cardapioFotoRoutes } from '../src/modules/comandas/card
 import { painelDoDono } from '../src/modules/gestao/painel-dono.service.js';
 import { produtosQuePararam } from '../src/modules/nexus-ai/eventos/vigia.js';
 import { cardapioPublico } from '../src/modules/comandas/alimentacao.service.js';
-import { conferirCardapio, interpretarCardapio, nomeCompleto, type Cadastrado, type ItemCardapio } from '../src/modules/comandas/cardapio-foto.service.js';
+import { conferirCardapio, gravarCardapio, interpretarCardapio, nomeCompleto, type Cadastrado, type ItemCardapio } from '../src/modules/comandas/cardapio-foto.service.js';
 
 const BANCO_DE_TESTE = /@(localhost|127\.0\.0\.1):5432\/nexus_os_test/.test(process.env.DATABASE_URL ?? '');
 const opcoes = { skip: !BANCO_DE_TESTE && 'exige localhost:5432/nexus_os_test' };
@@ -232,12 +232,9 @@ test('vinte confirmações juntas cadastram uma vez só; erro no meio não deixa
   const dois = (await Promise.all([a, b].map((x) => pede(m, 'gravar', { leituraId: x.leituraId, itens: x.itens, confirmados: ids(x.conferencias) })))).map((x) => x.status).sort();
   assert.deepEqual(dois, [201, 422]); assert.equal((await produtos(m)).length, 8);
 
-  // O banco cai no fim da gravação (auditoria): tudo volta, inclusive a leitura.
+  // O banco recusa o último passo (a auditoria, por um usuário que não existe): tudo volta, inclusive a leitura.
   const q = await novaLoja(); const t = (await ler(q)).json;
-  await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION f6_falha() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."empresaId" = '${q.id}' THEN RAISE EXCEPTION 'queda simulada'; END IF; RETURN NEW; END $$`);
-  await prisma.$executeRawUnsafe('CREATE TRIGGER f6_falha BEFORE INSERT ON "Auditoria" FOR EACH ROW EXECUTE FUNCTION f6_falha()');
-  try { assert.equal((await pede(q, 'gravar', { leituraId: t.leituraId, itens: t.itens, confirmados: ids(t.conferencias) })).status, 500); }
-  finally { await prisma.$executeRawUnsafe('DROP TRIGGER f6_falha ON "Auditoria"'); await prisma.$executeRawUnsafe('DROP FUNCTION f6_falha()'); }
+  await assert.rejects(gravarCardapio({ empresaId: q.id, usuarioId: 'nao-existe', leituraId: t.leituraId, itens: t.itens, confirmados: ids(t.conferencias), leitura: interpretarCardapio(CARDAPIO), podeVerCusto: true }), /Auditoria_usuarioId_fkey/);
   assert.equal((await produtos(q)).length, 0); assert.equal(await prisma.categoria.count({ where: { empresaId: q.id } }), 0);
   assert.equal((await pede(q, 'gravar', { leituraId: t.leituraId, itens: t.itens, confirmados: ids(t.conferencias) })).status, 201, 'dá para tentar de novo');
 });
