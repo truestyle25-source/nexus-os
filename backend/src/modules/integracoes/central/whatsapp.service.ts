@@ -49,6 +49,12 @@ export interface EnvioWhatsApp {
   baseFornecedor?: boolean;
 }
 
+/** A conexão nem abriu (DNS, recusa)? Então a mensagem com certeza não saiu. Depois disso, não dá para saber. */
+function naoConectou(err: unknown): boolean {
+  const codigo = (err as { cause?: { code?: string } } | null)?.cause?.code ?? '';
+  return ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(codigo);
+}
+
 export async function enviarWhatsApp(empresaId: string, usuarioId: string | null, envio: EnvioWhatsApp) {
   const cred = await credenciaisInternas(empresaId, 'whatsapp');
   if (!cred || cred.status !== 'CONECTADO') throw new ErroDeNegocio('O WhatsApp Business não está conectado. Configure e teste a conexão na Central de Integrações.', 409);
@@ -79,10 +85,10 @@ export async function enviarWhatsApp(empresaId: string, usuarioId: string | null
       method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15_000),
       headers: { Authorization: `Bearer ${cred.segredos.accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
     });
-  } catch {
+  } catch (err) {
     await prisma.whatsappMensagem.update({ where: { id: msg.id }, data: { status: 'FALHOU', erro: 'Sem comunicação com a Meta (timeout ou rede).' } });
     await registrarEvento({ empresaId, provedor: 'whatsapp', operacao: 'SINCRONIZAR', ok: false, codigoErro: 'FALHA_COMUNICACAO', mensagem: 'Envio de mensagem: sem comunicação com a Meta.', duracaoMs: Date.now() - inicio, usuarioId });
-    return { id: msg.id, status: 'FALHOU', erro: 'Sem comunicação com a Meta. Tente novamente.' };
+    return { id: msg.id, status: 'FALHOU', erro: 'Sem comunicação com a Meta. Tente novamente.', ...(naoConectou(err) ? {} : { incerto: true }) };
   }
   if (r.ok) {
     const j = (await r.json().catch(() => ({}))) as { messages?: { id: string }[] };

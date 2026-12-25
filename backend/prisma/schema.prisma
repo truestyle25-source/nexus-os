@@ -5953,6 +5953,12 @@ model PainelEnvio {
   ativo         Boolean   @default(true)
   ultimoEnvioEm DateTime?
   ultimoErro    String?
+  /// Trava do envio em andamento. Fica preenchida se não deu para saber se a mensagem saiu.
+  reservadoEm   DateTime?
+  /// WhatsappMensagem.id do último resumo aceito pela Meta (entrega e leitura chegam por ela).
+  ultimaMensagemId String?
+  /// Último e-mail avisando que o resumo não chegou (no máximo um por dia).
+  avisoFalhaEm  DateTime?
   criadoPorId   String
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
