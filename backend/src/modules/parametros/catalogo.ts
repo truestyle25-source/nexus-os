@@ -187,6 +187,11 @@ export const PARAMETROS: DefParametro[] = [
     rotulo: 'Limite de perguntas à IA no mês', ajuda: '0 = usa o limite do seu plano. Nunca passa do limite do plano.',
     ondeVale: 'Servidor: cada pergunta à NEXUS AI.', porFilial: false,
   },
+  {
+    chave: 'ia.resumoCurtoWhatsapp', grupo: 'IA', tipo: 'booleano', padrao: false,
+    rotulo: 'Resumo curto do dia no WhatsApp', ajuda: 'O resumo diário por WhatsApp fica curto: vendas, até 5 produtos acabando e contas que vencem hoje e amanhã. Precisa do modelo aprovado na Meta. Se não chegar, você recebe um e-mail.',
+    ondeVale: 'Relatórios › Painel do dono › Receber o resumo.', porFilial: false,
+  },
 ];
 
 export const PARAMETRO_POR_CHAVE: ReadonlyMap<string, DefParametro> = new Map(PARAMETROS.map((p) => [p.chave, p]));

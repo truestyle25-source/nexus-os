@@ -22,7 +22,9 @@ type Painel = {
   delivery: Record<string, number>;
   alertas: string[];
 };
-type Envio = { id: string; canal: 'EMAIL' | 'WHATSAPP'; destino: string; frequencia: 'DIARIA' | 'SEMANAL' | 'MENSAL'; hora: string; diaSemana: number | null; filialId: string | null; ativo: boolean; ultimoEnvioEm: string | null; ultimoErro: string | null };
+type Envio = { id: string; canal: 'EMAIL' | 'WHATSAPP'; destino: string; frequencia: 'DIARIA' | 'SEMANAL' | 'MENSAL'; hora: string; diaSemana: number | null; filialId: string | null; ativo: boolean; ultimoEnvioEm: string | null; ultimoErro: string | null; entrega?: { status: string; erro: string | null } };
+/** O que a Meta informou sobre o último resumo curto do WhatsApp (só vem com ele ligado). */
+const ENTREGA: Record<string, string> = { ENVIADA: 'aceito, esperando a entrega', ENTREGUE: 'entregue', LIDA: 'lido', FALHOU: 'não entregue' };
 const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const FREQ: Record<string, string> = { DIARIA: 'Todo dia', SEMANAL: 'Toda semana', MENSAL: 'Todo mês' };
 const pct = (v: number | null) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
@@ -134,7 +136,7 @@ function Envios({ filiais }: { filiais: Array<{ id: string; nome: string }> }) {
               <td className="py-2 pr-3">{e.canal === 'EMAIL' ? 'E-mail' : 'WhatsApp'} · {e.destino}</td>
               <td className="pr-3">{FREQ[e.frequencia]}{e.frequencia === 'SEMANAL' && e.diaSemana != null ? ` (${DIAS[e.diaSemana]})` : ''} às {e.hora}</td>
               <td className="pr-3">{filiais.find((x) => x.id === e.filialId)?.nome ?? 'Todas'}</td>
-              <td className="pr-3">{e.ultimoEnvioEm ? formatDateTime(e.ultimoEnvioEm) : '—'}{e.ultimoErro ? <span className="text-red-300"> · {e.ultimoErro}</span> : null}</td>
+              <td className="pr-3">{e.ultimoEnvioEm ? formatDateTime(e.ultimoEnvioEm) : '—'}{e.ultimoErro ? <span className="text-red-300"> · {e.ultimoErro}</span> : e.entrega && ENTREGA[e.entrega.status] ? <span className={e.entrega.status === 'FALHOU' ? 'text-red-300' : undefined}> · <span>{ENTREGA[e.entrega.status]}</span>{e.entrega.erro ? <span> ({e.entrega.erro})</span> : null}</span> : null}</td>
               <td className="pr-3"><Badge tone={e.ativo ? 'emerald' : 'neutral'}>{e.ativo ? 'Ativo' : 'Pausado'}</Badge></td>
               <td className="whitespace-nowrap">
                 <button className="text-[#A78BFA] hover:underline mr-3" onClick={() => agora(e.id)}>Enviar agora</button>

@@ -3,7 +3,7 @@
  * anterior, e envio agendado por e-mail ou WhatsApp (só com PAINEL_ENVIO=1 no servidor).
  * Só leitura do que já existe: vendas, custo, financeiro, estoque, perdas, crediário e delivery.
  */
-import { Prisma } from '@prisma/client';
+import { Prisma, type PainelEnvio } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
@@ -13,6 +13,9 @@ import { carteira } from '../roupas/crediario.service.js';
 import { horaLocal } from '../comandas/operacao-restaurante.service.js';
 import { diaLocal, equipeDoDia, linhasDaEquipe } from '../rh/equipe-do-dia.service.js';
 import { falhaIgnorada } from '../../lib/logger.js';
+import { dataNoFuso, instanteNaHoraLocal } from '../../lib/fuso.js';
+import { fusoDaEmpresa, parametroBooleano } from '../parametros/parametros.service.js';
+import { avisarFalhaPorEmail, CHAVE_RESUMO_CURTO, enviarResumoWhatsApp, resumoCurto } from './resumo-dia.service.js';
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const variacao = (a: number, b: number) => (b > 0 ? r2(((a - b) / b) * 100) : null);
@@ -143,59 +146,148 @@ const minutosDoDia = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hh
  * Se a última tentativa de hoje falhou, tenta de novo de hora em hora, até 3 h depois do
  * horário marcado — sem isso o agendador repetiria a falha a cada 5 minutos.
  */
-export function deveEnviar(e: { frequencia: string; hora: string; diaSemana: number | null; ultimoEnvioEm: Date | null; ultimoErro?: string | null; updatedAt?: Date }, agora: Date): boolean {
-  const { dia, hhmm } = horaLocal(agora);
+export function deveEnviar(e: { frequencia: string; hora: string; diaSemana: number | null; ultimoEnvioEm: Date | null; ultimoErro?: string | null; updatedAt?: Date; reservadoEm?: Date | null }, agora: Date, fuso = 'America/Sao_Paulo'): boolean {
+  const { dia, hhmm } = horaLocal(agora, fuso);
   if (hhmm < e.hora) return false;
-  const hojeLocal = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(agora);
-  if (e.ultimoEnvioEm && new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(e.ultimoEnvioEm) === hojeLocal) return false;
-  if (e.ultimoErro && e.updatedAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(e.updatedAt) === hojeLocal) {
+  const hojeLocal = dataNoFuso(agora, fuso);
+  if (e.ultimoEnvioEm && dataNoFuso(e.ultimoEnvioEm, fuso) === hojeLocal) return false;
+  // Saiu ou não saiu? Sem saber, não repete no mesmo dia: melhor faltar um resumo do que chegar dois.
+  if (e.reservadoEm && dataNoFuso(e.reservadoEm, fuso) === hojeLocal) return false;
+  if (e.ultimoErro && e.updatedAt && dataNoFuso(e.updatedAt, fuso) === hojeLocal) {
     if (agora.getTime() - e.updatedAt.getTime() < HORA_MS) return false;
-    if (minutosDoDia(hhmm) > minutosDoDia(e.hora) + 185) return false;
+    if (minutosDoDia(hhmm) > minutosDoDia(e.hora) + LIMITE_REPETICAO_MIN) return false;
   }
   if (e.frequencia === 'SEMANAL') return dia === e.diaSemana;
   if (e.frequencia === 'MENSAL') return hojeLocal.endsWith('-01');
   return true;
 }
 
-/** E-mail e WhatsApp devolvem { status: 'FALHOU', erro } em vez de lançar; aqui isso vira erro. */
-function conferirEnvio(r: unknown) {
-  const x = r as { status?: string; erro?: string } | null | undefined;
-  if (x?.status === 'FALHOU') throw new Error(x.erro || 'O envio foi recusado.');
+const LIMITE_REPETICAO_MIN = 185;
+const INTERVALO_MIN = 5;
+/** Depois de uma falha agora, o agendador ainda tenta hoje? (conta o intervalo entre as rodadas) */
+export function temNovaTentativa(hora: string, agora: Date, fuso: string): boolean {
+  const proxima = minutosDoDia(horaLocal(agora, fuso).hhmm) + 60 + INTERVALO_MIN;
+  return proxima < 24 * 60 && proxima <= minutosDoDia(hora) + LIMITE_REPETICAO_MIN;
 }
 
-export async function enviarPainel(envioId: string, empresaId: string, agora = new Date(), enviar?: { email?: (para: string, assunto: string, texto: string) => Promise<unknown>; whatsapp?: (para: string, texto: string) => Promise<unknown> }) {
+/** E-mail e WhatsApp devolvem { status: 'FALHOU', erro } em vez de lançar; aqui isso vira erro. */
+class EnvioRecusado extends Error { constructor(mensagem: string, readonly incerto: boolean) { super(mensagem); } }
+function conferirEnvio(r: unknown): string | null {
+  const x = r as { id?: string; status?: string; erro?: string; incerto?: boolean } | null | undefined;
+  if (x?.status === 'FALHOU') throw new EnvioRecusado(x.erro || 'O envio foi recusado.', Boolean(x.incerto));
+  return x?.id ?? null;
+}
+
+const MINUTO_MS = 60_000;
+const ERRO_INCERTO = 'A Meta não respondeu. O resumo pode ter chegado, por isso não foi repetido.';
+const ERRO_REPETIDO = 'Este resumo acabou de ser enviado. Espere um minuto para enviar de novo.';
+
+/** O resumo curto vale para o envio diário por WhatsApp de quem ligou o parâmetro. */
+const usaResumoCurto = async (e: { empresaId: string; canal: string; frequencia: string }) =>
+  e.canal === 'WHATSAPP' && e.frequencia === 'DIARIA' && parametroBooleano(e.empresaId, CHAVE_RESUMO_CURTO);
+
+/** No máximo um e-mail por dia por envio; a falha do aviso não derruba o resto. */
+async function avisarFalha(e: PainelEnvio, motivo: string, resumo: string | null, agora: Date, fuso: string, avisar = avisarFalhaPorEmail) {
+  const inicio = instanteNaHoraLocal(dataNoFuso(agora, fuso), '00:00', fuso);
+  const { count } = await prisma.painelEnvio.updateMany({ where: { id: e.id, OR: [{ avisoFalhaEm: null }, { avisoFalhaEm: { lt: inicio } }] }, data: { avisoFalhaEm: agora } });
+  if (count) await avisar(e.empresaId, e.criadoPorId, motivo, resumo).catch(falhaIgnorada('gestao/painel-dono.service', null));
+}
+
+export interface CanaisDoPainel {
+  email?: (para: string, assunto: string, texto: string) => Promise<unknown>;
+  whatsapp?: (para: string, texto: string) => Promise<unknown>;
+  avisar?: typeof avisarFalhaPorEmail;
+}
+
+export async function enviarPainel(envioId: string, empresaId: string, agora = new Date(), enviar?: CanaisDoPainel, agendado?: { updatedAt: Date }) {
   const e = await prisma.painelEnvio.findFirst({ where: { id: envioId, empresaId } });
   if (!e) throw NaoEncontrado('Envio não encontrado.');
+  const recente = (d: Date | null) => !!d && Math.abs(agora.getTime() - d.getTime()) < MINUTO_MS;
+  if (recente(e.reservadoEm) || recente(e.ultimoEnvioEm)) return { ok: false, erro: ERRO_REPETIDO };
   const per = periodoDoEnvio(e.frequencia, agora);
-  const emp = await prisma.empresa.findUnique({ where: { id: empresaId }, select: { nome: true } });
-  const texto = textoDoPainel(emp?.nome ?? '', per.rotulo, await painelDoDono(empresaId, { de: per.de, ate: per.ate, filialId: e.filialId }, agora));
+  const curto = await usaResumoCurto(e);
+  const fuso = curto ? await fusoDaEmpresa(empresaId) : 'America/Sao_Paulo';
+  const resumo = curto ? await resumoCurto(empresaId, { hora: e.hora, filialId: e.filialId, fuso }, agora) : null;
+  const emp = resumo ? null : await prisma.empresa.findUnique({ where: { id: empresaId }, select: { nome: true } });
+  const texto = resumo?.texto ?? textoDoPainel(emp?.nome ?? '', per.rotulo, await painelDoDono(empresaId, { de: per.de, ate: per.ate, filialId: e.filialId }, agora));
+  // Reserva: só um dos envios simultâneos (dois servidores, clique duplo) ainda encontra a linha como foi lida.
+  const reserva = await prisma.painelEnvio.updateMany({ where: { id: e.id, updatedAt: agendado?.updatedAt ?? e.updatedAt }, data: { reservadoEm: agora } });
+  if (!reserva.count) return { ok: false, erro: ERRO_REPETIDO };
+  let mensagemId: string | null = null;
   try {
     if (e.canal === 'EMAIL') {
       const f = enviar?.email ?? (async (para: string, assunto: string, t: string) => (await import('../integracoes/central/email.service.js')).enviarEmail(empresaId, null, { para: [para], assunto, texto: t, origem: 'PAINEL_DONO' }));
       conferirEnvio(await f(e.destino, `Resumo do negócio (${per.rotulo})`, texto));
     } else {
-      const f = enviar?.whatsapp ?? (async (para: string, t: string) => (await import('../integracoes/central/whatsapp.service.js')).enviarWhatsApp(empresaId, null, { para, tipo: 'TEXTO', texto: t, origem: 'PAINEL_DONO', consentimento: true }));
-      conferirEnvio(await f(e.destino, texto));
+      const f = enviar?.whatsapp ?? (resumo ? (para: string) => enviarResumoWhatsApp(empresaId, para, resumo, agora)
+        : async (para: string, t: string) => (await import('../integracoes/central/whatsapp.service.js')).enviarWhatsApp(empresaId, null, { para, tipo: 'TEXTO', texto: t, origem: 'PAINEL_DONO', consentimento: true }));
+      mensagemId = conferirEnvio(await f(e.destino, texto));
     }
-    await prisma.painelEnvio.update({ where: { id: e.id }, data: { ultimoEnvioEm: agora, ultimoErro: null } });
-    return { ok: true, texto };
   } catch (err) {
-    await prisma.painelEnvio.update({ where: { id: e.id }, data: { ultimoErro: (err instanceof Error ? err.message : 'falha').slice(0, 300) } });
-    return { ok: false, erro: err instanceof Error ? err.message : 'falha' };
+    const incerto = curto && err instanceof EnvioRecusado && err.incerto;
+    const erro = incerto ? ERRO_INCERTO : err instanceof Error ? err.message : 'falha';
+    await prisma.painelEnvio.update({ where: { id: e.id }, data: { ultimoErro: erro.slice(0, 300), ...(incerto ? {} : { reservadoEm: null }) } });
+    if (curto && agendado && (incerto || !temNovaTentativa(e.hora, agora, fuso))) await avisarFalha(e, erro, texto, agora, fuso, enviar?.avisar);
+    return { ok: false, erro };
+  }
+  // Fora do try: se esta gravação falhar, a reserva fica e o resumo não sai duas vezes.
+  await prisma.painelEnvio.update({ where: { id: e.id }, data: { ultimoEnvioEm: agora, ultimoErro: null, reservadoEm: null, ultimaMensagemId: curto ? mensagemId : null } });
+  return { ok: true, texto };
+}
+
+/** Lista da tela; o resumo curto leva junto o que a Meta informou sobre a entrega. */
+export async function listarEnvios(empresaId: string) {
+  const linhas = await prisma.painelEnvio.findMany({ where: { empresaId }, orderBy: { createdAt: 'asc' } });
+  const ids = linhas.flatMap((l) => l.ultimaMensagemId ?? []);
+  const mensagens = new Map((ids.length ? await prisma.whatsappMensagem.findMany({ where: { empresaId, id: { in: ids } }, select: { id: true, status: true, erro: true } }) : []).map((m) => [m.id, m]));
+  return linhas.map(({ reservadoEm: _r, avisoFalhaEm: _a, ultimaMensagemId, ...e }) => {
+    const m = ultimaMensagemId ? mensagens.get(ultimaMensagemId) : undefined;
+    return m ? { ...e, entrega: { status: m.status, erro: m.erro } } : e;
+  });
+}
+
+/**
+ * A Meta aceita e só depois diz que não entregou (número sem WhatsApp, modelo pausado). Aqui a falha
+ * informada volta para a fila de tentativas, e o envio que parou no meio deixa de ficar sem resposta.
+ */
+async function conferirEntrega(e: PainelEnvio, agora: Date, fuso: string, avisar?: typeof avisarFalhaPorEmail): Promise<PainelEnvio | null> {
+  let erro: string | null = null;
+  let dados: Prisma.PainelEnvioUpdateManyMutationInput = {};
+  if (e.reservadoEm && !e.ultimoErro && agora.getTime() - e.reservadoEm.getTime() > INTERVALO_MIN * MINUTO_MS) {
+    erro = ERRO_INCERTO; dados = { ultimoErro: erro };
+  } else if (e.ultimaMensagemId && e.ultimoEnvioEm && agora.getTime() - e.ultimoEnvioEm.getTime() < 24 * HORA_MS) {
+    const m = await prisma.whatsappMensagem.findFirst({ where: { id: e.ultimaMensagemId, empresaId: e.empresaId, status: 'FALHOU' }, select: { erro: true } });
+    if (m) { erro = m.erro || 'A Meta informou que a mensagem não foi entregue.'; dados = { ultimoErro: erro.slice(0, 300), ultimoEnvioEm: null, ultimaMensagemId: null }; }
+  }
+  if (!erro) return e;
+  const { count } = await prisma.painelEnvio.updateMany({ where: { id: e.id, updatedAt: e.updatedAt }, data: dados });
+  if (count && (erro === ERRO_INCERTO || !temNovaTentativa(e.hora, agora, fuso))) await avisarFalha(e, erro, null, agora, fuso, avisar);
+  return null; // a próxima tentativa, se houver, é uma hora depois
+}
+
+/** Uma rodada do agendador. */
+export async function rodarEnviosPainel(agora = new Date(), log?: { warn: (o: unknown, m: string) => void }, enviar?: CanaisDoPainel) {
+  const envios = await comoSistema('painel:envios', () => prisma.painelEnvio.findMany({ where: { ativo: true } })).catch(falhaIgnorada('gestao/painel-dono.service', []));
+  for (const lido of envios) {
+    await comTenant(lido.empresaId, async () => {
+      if (!(await usaResumoCurto(lido))) {
+        if (deveEnviar({ ...lido, reservadoEm: null }, agora)) await enviarPainel(lido.id, lido.empresaId, agora, enviar, lido);
+        return;
+      }
+      const fuso = await fusoDaEmpresa(lido.empresaId);
+      const e = await conferirEntrega(lido, agora, fuso, enviar?.avisar);
+      // Só tenta de novo se a falha anterior contou com isso; senão o e-mail já avisou que não chegou.
+      if (e?.ultimoErro && dataNoFuso(e.updatedAt, fuso) === dataNoFuso(agora, fuso) && !temNovaTentativa(e.hora, e.updatedAt, fuso)) return;
+      // Marcado para os últimos minutos do dia: sai às 23:50, senão a rodada seguinte já seria amanhã.
+      if (e && deveEnviar({ ...e, hora: e.hora > '23:50' ? '23:50' : e.hora }, agora, fuso)) await enviarPainel(e.id, e.empresaId, agora, enviar, e);
+    }).catch((err) => log?.warn({ err: err instanceof Error ? err.message : 'erro' }, 'envio do painel falhou'));
   }
 }
 
 let timer: NodeJS.Timeout | null = null;
 export function iniciarEnviosPainel(log?: { warn: (o: unknown, m: string) => void }) {
   if (timer || process.env.PAINEL_ENVIO !== '1') return;
-  timer = setInterval(async () => {
-    const agora = new Date();
-    const envios = await comoSistema('painel:envios', () => prisma.painelEnvio.findMany({ where: { ativo: true } })).catch(() => []);
-    for (const e of envios) {
-      if (!deveEnviar(e, agora)) continue;
-      await comTenant(e.empresaId, () => enviarPainel(e.id, e.empresaId, agora)).catch((err) => log?.warn({ err: err instanceof Error ? err.message : 'erro' }, 'envio do painel falhou'));
-    }
-  }, 5 * 60_000);
+  timer = setInterval(() => void rodarEnviosPainel(new Date(), log), INTERVALO_MIN * MINUTO_MS);
   timer.unref?.();
 }
 export function pararEnviosPainel() { if (timer) clearInterval(timer); timer = null; }

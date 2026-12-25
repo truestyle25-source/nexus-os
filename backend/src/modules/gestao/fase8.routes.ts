@@ -9,11 +9,10 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { filialDoUsuario, filtroDeFilial, GESTAO_FINANCEIRO } from '../../lib/escopo-filial.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
-import { painelDoDono, salvarEnvio, enviarPainel } from './painel-dono.service.js';
+import { painelDoDono, salvarEnvio, enviarPainel, listarEnvios } from './painel-dono.service.js';
 import {
   salvarJornada, listarJornadas, atribuirJornada, gerarEscala, ajustarDia, escalaDoPeriodo, lancarFerias, listarFerias, cancelarFerias,
   apurarBancoHoras, lancarBanco, saldosBanco, exportacaoFolha, csvFolha,
@@ -153,8 +152,7 @@ export async function fase8Routes(app: FastifyInstance) {
     if (ate.getTime() - de.getTime() > 400 * 86_400_000) throw new ErroDeNegocio('Período de até 400 dias.', 422);
     return painelDoDono(req.user.empresaId, { de, ate, filialId });
   });
-  app.get('/painel-dono/envios', empVer, async (req: any) =>
-    prisma.painelEnvio.findMany({ where: { empresaId: req.user.empresaId }, orderBy: { createdAt: 'asc' } }));
+  app.get('/painel-dono/envios', empVer, async (req: any) => listarEnvios(req.user.empresaId));
   app.post('/painel-dono/envios', empEditar, async (req: any) => salvarEnvio(req.user.empresaId, req.user.id, envioSchema.parse(req.body)));
   app.put('/painel-dono/envios/:id', empEditar, async (req: any) =>
     salvarEnvio(req.user.empresaId, req.user.id, envioSchema.parse(req.body), z.string().parse(req.params.id)));
