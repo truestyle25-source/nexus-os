@@ -14,8 +14,9 @@ import { comDiferenca, ficaPendente, textoPrecoMudou, textoQuantidades, textoSit
 export type VinculoPronto = { nItem: number; produtoId: string; fator: number };
 export type PedidoEscolhido = { id: string; numero: string };
 
-export default function PedidoDaNota({ xml, filialId, vinculos, escolhido, aoEscolher, aoCarregar }: {
-  xml: string; filialId: string; vinculos: VinculoPronto[]; escolhido: PedidoEscolhido | null;
+export default function PedidoDaNota({ base, corpo, filialId, vinculos, escolhido, aoEscolher, aoCarregar }: {
+  /** De onde vem a nota: `/api/v1/compras/xml` com o arquivo, ou `/api/v1/compras/foto` com a nota conferida. */
+  base: string; corpo: Record<string, unknown>; filialId: string; vinculos: VinculoPronto[]; escolhido: PedidoEscolhido | null;
   aoEscolher: (p: PedidoEscolhido | null) => void; aoCarregar: (carregando: boolean) => void;
 }) {
   const [pedidos, setPedidos] = useState<PedidoAberto[]>([]);
@@ -30,7 +31,7 @@ export default function PedidoDaNota({ xml, filialId, vinculos, escolhido, aoEsc
     let vivo = true;
     aoCarregar(true);
     const h = setTimeout(() => {
-      api.post<{ pedidos: PedidoAberto[]; comparacao: Diferenca[] | null }>('/api/v1/compras/xml/pedidos', { xml, ...JSON.parse(pergunta) })
+      api.post<{ pedidos: PedidoAberto[]; comparacao: Diferenca[] | null }>(`${base}/pedidos`, { ...corpo, ...JSON.parse(pergunta) })
         .then(({ data }) => {
           if (!vivo) return;
           setErro(''); setPedidos(data.pedidos); setComparacao(data.comparacao);
@@ -43,7 +44,7 @@ export default function PedidoDaNota({ xml, filialId, vinculos, escolhido, aoEsc
     return () => { vivo = false; clearTimeout(h); };
     // As funções vêm do componente pai e mudam a cada desenho; a consulta depende só do que é perguntado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [xml, pergunta, decidiu]);
+  }, [base, corpo, pergunta, decidiu]);
 
   if (!pedidos.length) return erro ? <Aviso tom="erro">{erro}</Aviso> : null;
   const escolher = (p: PedidoAberto | null) => { setDecidiu(true); aoEscolher(p ? { id: p.id, numero: p.numero ?? '' } : null); };

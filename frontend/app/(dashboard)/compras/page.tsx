@@ -6,10 +6,12 @@ import { useRouter } from 'next/navigation';
 import { Alternador, Aviso, Botao, Metrica, Secao, Selo, Tabela, cx, estilos as s } from '@/components/produto/ui';
 import { fmtData, fmtNum, fmtQtd, mensagemDeErro } from '@/lib/produto-ficha';
 import { ROTULO_STATUS, TOM_STATUS, compraApi, type Painel } from '@/lib/compra-ficha';
+import EntradaFoto from '@/components/compra/EntradaFoto';
 import EntradaXml from '@/components/compra/EntradaXml';
 import AvisoReposicao from '@/components/compra/AvisoReposicao';
 import Cotacoes from '@/components/fases/compras/Cotacoes';
 import api from '@/lib/api';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 import { pode, usePermissoes } from '@/lib/permissoes';
 
 type Aba = 'pedidos' | 'recebimentos' | 'notas' | 'historico' | 'cotacoes';
@@ -26,7 +28,8 @@ export default function ComprasPage() {
   const [filtros, setFiltros] = useState({ busca: '', status: '', fornecedorId: '', filialId: '', responsavelId: '', de: '', ate: '', situacao: 'TODOS' });
   const [linhas, setLinhas] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
-  const [entradaXml, setEntradaXml] = useState(false);
+  const [entrada, setEntrada] = useState<'xml' | 'foto' | null>(null);
+  const [fotosMaximas, setFotosMaximas] = useState(0);
   const [montarNoTopo, setMontarNoTopo] = useState(false);
   const podeCriar = pode(usePermissoes(), 'compras:criar');
   const montarPedido = (filialId?: string) => router.push(`/compras/pedido-automatico${filialId ? `?filial=${filialId}` : ''}`);
@@ -46,6 +49,16 @@ export default function ComprasPage() {
       .catch(() => { /* sem resposta: a aba fica e o servidor decide */ });
     return () => { vivo = false; };
   }, []);
+  // Entrada por foto (plano da IA, Fase 5): o botão só aparece com a chave ligada, a IA configurada e no plano.
+  useEffect(() => {
+    if (!podeCriar) return;
+    let vivo = true;
+    api.get<{ ligada: boolean; configurada: boolean; fotosMaximas: number }>('/api/v1/compras/foto-situacao')
+      .then(({ data }) => { if (vivo) setFotosMaximas(data.ligada && data.configurada ? data.fotosMaximas : 0); })
+      .catch(falhaIgnorada('foto-situacao'));
+    return () => { vivo = false; };
+  }, [podeCriar]);
+  const concluirEntrada = (_id: string, texto: string) => { setEntrada(null); avisar(texto); void Promise.all([carregar(), carregarPainel()]); };
   const abas = semCotacao ? ABAS.filter(([k]) => k !== 'cotacoes') : ABAS;
 
   const carregar = useCallback(async () => {
@@ -89,14 +102,14 @@ export default function ComprasPage() {
         </div>
         <div className={s.acoes}>
           {montarNoTopo && podeCriar && <Botao onClick={() => montarPedido()}>Montar pedido</Botao>}
-          <Botao onClick={() => setEntradaXml(true)}>Entrada por XML</Botao>
+          {fotosMaximas > 0 && <Botao onClick={() => setEntrada('foto')}>Entrada por foto</Botao>}
+          <Botao onClick={() => setEntrada('xml')}>Entrada por XML</Botao>
           <Botao primario onClick={() => router.push('/compras/nova')}>+ Nova compra</Botao>
         </div>
       </header>
       {mensagem && <Aviso tom={mensagem.erro ? 'erro' : 'ok'}>{mensagem.texto}</Aviso>}
-      {entradaXml && (
-        <EntradaXml aoFechar={() => setEntradaXml(false)} aoConcluir={(_id, texto) => { setEntradaXml(false); avisar(texto); void Promise.all([carregar(), carregarPainel()]); }} />
-      )}
+      {entrada === 'xml' && <EntradaXml aoFechar={() => setEntrada(null)} aoConcluir={concluirEntrada} />}
+      {entrada === 'foto' && <EntradaFoto fotosMaximas={fotosMaximas} aoFechar={() => setEntrada(null)} aoConcluir={concluirEntrada} />}
 
       <AvisoReposicao aoFicarSemAviso={setMontarNoTopo} montar={podeCriar ? montarPedido : undefined} />
 

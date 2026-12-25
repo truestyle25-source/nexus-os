@@ -140,8 +140,12 @@ async function fatorSugerido(empresaId: string, produtoId: string, unidadeNota: 
 }
 
 /** Passo 1: lê a nota e devolve o que o NEXUS entendeu, com a sugestão de produto de cada linha. */
-export async function analisarXml(empresaId: string, xml: string) {
-  const nota = lerNotaEntrada(xml);
+export const analisarXml = (empresaId: string, xml: string) => analisarNota(empresaId, lerNotaEntrada(xml));
+
+/** De onde vieram os dados da nota: do arquivo do fornecedor ou da foto conferida pela pessoa (Fase 5 da IA). */
+export type OrigemNota = 'XML' | 'FOTO';
+
+export async function analisarNota(empresaId: string, nota: NotaEntrada, origem: OrigemNota = 'XML') {
   const [empresa, filiais, fornecedor, jaImportada, ligaAoPedido] = await Promise.all([
     prisma.empresa.findUnique({ where: { id: empresaId }, select: { cnpj: true } }),
     prisma.filial.findMany({ where: { empresaId }, select: { id: true, nome: true, cnpj: true } }),
@@ -150,7 +154,7 @@ export async function analisarXml(empresaId: string, xml: string) {
     notaLigadaAoPedido(empresaId),
   ]);
   const vinculos = fornecedor
-    ? await prisma.fornecedorProduto.findMany({ where: { empresaId, fornecedorId: fornecedor.id, codigoFornecedor: { in: nota.itens.map((i) => i.codigo) } }, select: { produtoId: true, codigoFornecedor: true, unidadeNota: true, fatorNota: true } })
+    ? await prisma.fornecedorProduto.findMany({ where: { empresaId, fornecedorId: fornecedor.id, codigoFornecedor: { in: nota.itens.map((i) => i.codigo).filter(Boolean) } }, select: { produtoId: true, codigoFornecedor: true, unidadeNota: true, fatorNota: true } })
     : [];
   const eans = nota.itens.map((i) => i.ean).filter((e): e is string => !!e);
   const porEan = eans.length ? await prisma.produto.findMany({ where: { empresaId, codigoBarras: { in: eans } }, select: { id: true, codigoBarras: true } }) : [];
@@ -159,7 +163,7 @@ export async function analisarXml(empresaId: string, xml: string) {
   const porId = new Map(produtos.map((p) => [p.id, p]));
 
   const itens = await Promise.all(nota.itens.map(async (i) => {
-    const v = vinculos.find((x) => x.codigoFornecedor === i.codigo);
+    const v = i.codigo ? vinculos.find((x) => x.codigoFornecedor === i.codigo) : undefined;
     const e = i.ean ? porEan.find((p) => p.codigoBarras === i.ean) : undefined;
     const produtoId = v?.produtoId ?? e?.id ?? null;
     const produto = produtoId ? porId.get(produtoId) ?? null : null;
@@ -182,7 +186,7 @@ export async function analisarXml(empresaId: string, xml: string) {
   if (nota.destinatarioDocumento && docsDaEmpresa.size && !docsDaEmpresa.has(nota.destinatarioDocumento)) {
     avisos.push('Esta nota foi emitida para outro CNPJ (não é o da empresa nem de uma filial). Confira antes de dar entrada.');
   }
-  if (!nota.autorizada) avisos.push('O arquivo não traz o protocolo de autorização da SEFAZ. Prefira o XML autorizado que o fornecedor envia.');
+  if (origem === 'XML' && !nota.autorizada) avisos.push('O arquivo não traz o protocolo de autorização da SEFAZ. Prefira o XML autorizado que o fornecedor envia.');
   if (fornecedor && !STATUS_QUE_RECEBEM_PEDIDO.includes(fornecedor.status)) avisos.push(`O fornecedor está "${fornecedor.status}". Desbloqueie o cadastro para dar entrada.`);
   const somaDup = arred2(nota.duplicatas.reduce((s, d) => s + d.valor, 0));
   if (nota.duplicatas.length && Math.abs(somaDup - nota.totais.total) > 0.05) avisos.push(`As duplicatas somam ${somaDup.toFixed(2)} e a nota ${nota.totais.total.toFixed(2)}. As contas a pagar vão seguir a condição da compra.`);
@@ -203,14 +207,19 @@ export async function analisarXml(empresaId: string, xml: string) {
 
 export interface VinculoLinha { nItem: number; produtoId: string; fator?: number | null }
 
-/** Passo 2: confirma a entrada. Tudo numa transação: ou entra a nota inteira, ou nada. */
-export async function importarXml(p: {
-  empresaId: string; usuarioId: string; xml: string; filialId: string; vinculos: VinculoLinha[];
+interface DadosDaEntrada {
+  empresaId: string; usuarioId: string; filialId: string; vinculos: VinculoLinha[];
   receber: boolean; podeAprovar: boolean; observacoes?: string | null;
   /** Pedido já enviado que esta nota atende. Sem ele, a nota cria a própria compra, como sempre. */
   compraId?: string | null;
-}) {
-  const nota = lerNotaEntrada(p.xml);
+}
+
+export const importarXml = ({ xml, ...p }: DadosDaEntrada & { xml: string }) => importarNota({ ...p, nota: lerNotaEntrada(xml), origem: 'XML' });
+
+/** Passo 2: confirma a entrada. Tudo numa transação: ou entra a nota inteira, ou nada. */
+export async function importarNota(p: DadosDaEntrada & { nota: NotaEntrada; origem: OrigemNota }) {
+  const { nota } = p;
+  const porFoto = p.origem === 'FOTO';
   if (p.compraId && !(await notaLigadaAoPedido(p.empresaId))) throw new ErroDeNegocio('A ligação da nota com o pedido está desligada em Configurações › Estoque.', 409);
   if (p.compraId && !p.receber) throw new ErroDeNegocio('Ligar a nota ao pedido já dá entrada no estoque.', 422);
   const filial = await prisma.filial.findFirst({ where: { id: p.filialId, empresaId: p.empresaId }, select: { id: true } });
@@ -234,7 +243,7 @@ export async function importarXml(p: {
   const itensCompra = linhas.map((l) => ({
     produtoId: l.produtoId, quantidade: l.item.quantidade, valorUnit: Number(l.valorUnit.toFixed(6)), unidadeCompra: l.item.unidade,
     fatorAplicado: l.fator, quantidadeBase: Math.round(l.item.quantidade * l.fator * 1000) / 1000, desconto: l.item.desconto,
-    observacao: `NF ${nota.numero} item ${l.item.nItem}: ${l.item.codigo} — ${l.item.descricao}`.slice(0, 300),
+    observacao: `NF ${nota.numero} item ${l.item.nItem}: ${[l.item.codigo, l.item.descricao].filter(Boolean).join(' — ')}`.slice(0, 300),
   }));
   const { valorProdutos, valorTotal } = calcularTotais(itensCompra, { frete: nota.totais.frete, outrasDespesas: nota.totais.outros });
   const somaDup = arred2(nota.duplicatas.reduce((s, d) => s + d.valor, 0));
@@ -271,7 +280,13 @@ export async function importarXml(p: {
       // Aprende o código do fornecedor → produto e o fator da embalagem (ex.: 1 CX = 10 UN):
       // a próxima nota deste fornecedor já vem ligada e com o fator preenchido.
       for (const l of linhas) {
-        const aprendido = { codigoFornecedor: l.item.codigo, descricaoComercial: l.item.descricao.slice(0, 200), unidadeNota: l.item.unidade.trim().slice(0, 10), fatorNota: l.fator };
+        const aprendido = { codigoFornecedor: l.item.codigo as string | null, descricaoComercial: l.item.descricao.slice(0, 200) as string | null, unidadeNota: l.item.unidade.trim().slice(0, 10), fatorNota: l.fator };
+        // Da foto, o código pode ter sido lido errado: só preenche o que ainda não se sabia, nunca troca o que veio do XML.
+        if (porFoto) {
+          const atual = await tx.fornecedorProduto.findUnique({ where: { fornecedorId_produtoId: { fornecedorId: fornecedor.id, produtoId: l.produtoId } }, select: { codigoFornecedor: true, descricaoComercial: true } });
+          aprendido.codigoFornecedor = atual?.codigoFornecedor || l.item.codigo || null;
+          aprendido.descricaoComercial = atual?.descricaoComercial || aprendido.descricaoComercial;
+        }
         await tx.fornecedorProduto.upsert({
           where: { fornecedorId_produtoId: { fornecedorId: fornecedor.id, produtoId: l.produtoId } },
           create: { empresaId: p.empresaId, fornecedorId: fornecedor.id, produtoId: l.produtoId, ...aprendido },
@@ -292,7 +307,7 @@ export async function importarXml(p: {
           responsavelId: p.usuarioId, dataCompra: nota.dataEmissao ?? agora, valorProdutos, valorTotal, frete: nota.totais.frete, outrasDespesas: nota.totais.outros,
           parcelas: usarDuplicatas ? nota.duplicatas.length : 1, condPagamento: usarDuplicatas ? null : 'À vista',
           primeiroVencimento: usarDuplicatas ? nota.duplicatas[0].vencimento : null, formaPagamento: usarDuplicatas ? 'BOLETO' : null,
-          observacoes: [`Entrada pela NF-e ${nota.numero}${nota.serie ? `/${nota.serie}` : ''} (XML do fornecedor).`, p.observacoes].filter(Boolean).join('\n'),
+          observacoes: [`Entrada pela NF-e ${nota.numero}${nota.serie ? `/${nota.serie}` : ''} (${porFoto ? 'foto da nota, conferida na tela' : 'XML do fornecedor'}).`, p.observacoes].filter(Boolean).join('\n'),
           criadoPorId: p.usuarioId, atualizadoPorId: p.usuarioId, atualizadoEm: agora, origem: 'IMPORTADO',
           itens: { create: itensCompra },
         },
@@ -308,9 +323,10 @@ export async function importarXml(p: {
         data: {
           empresaId: p.empresaId, compraId: compra.id, numero: nota.numero.slice(0, 20), serie: nota.serie?.slice(0, 5) ?? null, chaveAcesso: nota.chave,
           dataEmissao: nota.dataEmissao, dataEntrada: agora, valorTotal: nota.totais.total, status: divergencia ? 'DIVERGENTE' : 'CONFERIDA', divergencias: divergencia,
-          observacoes: 'Importada do XML.', usuarioId: p.usuarioId,
+          observacoes: porFoto ? 'Lançada pela foto da nota, conferida na tela. Sem os impostos completos do XML.' : 'Importada do XML.', usuarioId: p.usuarioId,
           // Fase 2: cópia fiscal da nota (emitente e impostos por item, já ligados ao produto do NEXUS) para o SPED.
           dadosFiscais: {
+            ...(porFoto ? { origem: 'FOTO' } : {}),
             emitente: { documento: nota.emitente.documento, nome: nota.emitente.nome, ie: nota.emitente.ie, uf: nota.emitente.endereco.uf, codigoIbge: nota.emitente.endereco.codigoIbge, logradouro: nota.emitente.endereco.logradouro, numero: nota.emitente.endereco.numero, bairro: nota.emitente.endereco.bairro },
             totais: nota.totais,
             // Boletos da nota: o recebimento (agora ou depois da aprovação) lança as contas nestas datas e valores.

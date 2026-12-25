@@ -175,6 +175,8 @@ jobs:
       SHOPEE_SYNC_AUTO: "false"
       # "Homologação da Focus" local (tests/e2e-ci/focus-homologacao-local.mjs). Só vale fora de produção.
       FOCUS_NFE_URL_HOMOLOGACAO: http://localhost:3555
+      # Leitura de foto: servidor local no lugar do Gemini (tests/e2e-ci/gemini-local.mjs). Só vale fora de produção.
+      GEMINI_URL_LOCAL: http://localhost:3556
       NEXT_PUBLIC_API_URL: http://localhost:3333
       CI: "true"
     steps:
@@ -190,6 +192,7 @@ jobs:
         run: |
           JWT=$(openssl rand -hex 32); echo "::add-mask::$JWT"; echo "JWT_SECRET=$JWT" >> "$GITHUB_ENV"
           KEY=$(openssl rand -hex 32); echo "::add-mask::$KEY"; echo "CREDENTIALS_ENCRYPTION_KEY=$KEY" >> "$GITHUB_ENV"
+          IA=$(openssl rand -hex 16); echo "::add-mask::$IA"; echo "GEMINI_API_KEY=$IA" >> "$GITHUB_ENV"
       - name: Backend (instalar, migrar, compilar e subir)
         working-directory: backend
         run: |
@@ -204,10 +207,11 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           npx playwright install --with-deps chromium
-      - name: Subir frontend e a homologação local da Focus
+      - name: Subir frontend, a homologação local da Focus e a IA local
         working-directory: frontend
         run: |
           nohup node tests/e2e-ci/focus-homologacao-local.mjs 3555 > ../focus.log 2>&1 &
+          nohup node tests/e2e-ci/gemini-local.mjs 3556 > ../gemini.log 2>&1 &
           nohup npx next start -p 3000 > ../frontend.log 2>&1 &
           for i in $(seq 1 60); do
             if curl -fsS http://localhost:3333/health >/dev/null && curl -fsS -o /dev/null http://localhost:3000/login; then exit 0; fi
@@ -228,6 +232,7 @@ jobs:
             backend.log
             frontend.log
             focus.log
+            gemini.log
           retention-days: 7
 
   docker:

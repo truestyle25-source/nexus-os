@@ -7,7 +7,7 @@
  * na hora e, no fim, revê os preços de venda do que ficou mais caro.
  * 3) "Dar entrada" → compra recebida, estoque, custo e contas a pagar nas datas das duplicatas.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { falhaIgnorada } from '@/lib/falha-ignorada';
 import { Aviso, Botao, Secao, Selo, estilos as s } from '@/components/produto/ui';
@@ -20,13 +20,15 @@ import ProdutoNovoDaNota from './ProdutoNovoDaNota';
 
 type Sugestao = { produtoId: string; nome: string; sku: string | null; unidadeEstoque: string; motivo: string; ativo: boolean; fator: number | null; fatorLembrado?: boolean };
 type Item = { nItem: number; codigo: string; ean: string | null; ncm?: string | null; descricao: string; unidade: string; quantidade: number; valorUnit: number; valorProdutos: number; desconto: number; sugestao: Sugestao | null };
-type Analise = {
+export type Analise = {
   nota: { chave: string; numero: string; serie: string | null; dataEmissao: string | null; autorizada: boolean; totais: { produtos: number; desconto: number; frete: number; outros: number; total: number }; duplicatas: Array<{ numero: string | null; vencimento: string; valor: number }> };
   fornecedor: { encontrado: boolean; id: string | null; nome: string; nomeFantasia: string | null; status: string | null; documento: string };
   itens: Item[]; jaImportada: { compraId: string; numero: string | null } | null; avisos: string[]; filiais: Array<{ id: string; nome: string }>;
   /** Só vem com o parâmetro "Nota ligada ao pedido e preço novo" ligado. */
   ligaAoPedido?: boolean;
 };
+/** Nota que já veio lida e conferida pela foto (EntradaFoto): esta tela só liga os produtos e dá entrada. */
+export type NotaPronta = { corpo: Record<string, unknown>; analise: Analise; aoVoltar: () => void };
 type Escolha = { produtoId: string; nome: string; unidadeEstoque: string; fator: string };
 
 const brl = (v: number) => `R$ ${fmtNum(v)}`;
@@ -71,13 +73,19 @@ async function precosDaEntrada(compraId: string): Promise<PrecoParaRever[]> {
   try { return (await api.get<{ itens: PrecoParaRever[] }>(`/api/v1/compras/${compraId}/precos-para-rever`)).data.itens; } catch (e) { falhaIgnorada('precos-para-rever')(e); return []; }
 }
 
-export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => void; aoConcluir: (compraId: string, texto: string) => void }) {
+const escolhasIniciais = (a: Analise): Record<number, Escolha | null> => Object.fromEntries(a.itens.map((i) => [i.nItem, i.sugestao ? { produtoId: i.sugestao.produtoId, nome: i.sugestao.nome, unidadeEstoque: i.sugestao.unidadeEstoque, fator: i.sugestao.fator ? String(i.sugestao.fator) : '' } : null]));
+
+export default function EntradaXml({ foto, aoFechar, aoConcluir }: { foto?: NotaPronta; aoFechar: () => void; aoConcluir: (compraId: string, texto: string) => void }) {
   const arquivo = useRef<HTMLInputElement>(null);
   const [xml, setXml] = useState('');
   const [nomeArquivo, setNomeArquivo] = useState('');
-  const [analise, setAnalise] = useState<Analise | null>(null);
-  const [escolhas, setEscolhas] = useState<Record<number, Escolha | null>>({});
-  const [filialId, setFilialId] = useState('');
+  const [analise, setAnalise] = useState<Analise | null>(foto?.analise ?? null);
+  const [escolhas, setEscolhas] = useState<Record<number, Escolha | null>>(() => (foto ? escolhasIniciais(foto.analise) : {}));
+  const [filialId, setFilialId] = useState(foto?.analise.filiais[0]?.id ?? '');
+  const base = foto ? '/api/v1/compras/foto' : '/api/v1/compras/xml';
+  const corpoDaFoto = foto?.corpo;
+  const corpo = useMemo(() => corpoDaFoto ?? { xml }, [corpoDaFoto, xml]);
+  const titulo = foto ? 'Entrada pela foto da nota' : 'Entrada pela nota do fornecedor (XML)';
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
   const permissoes = usePermissoes();
@@ -96,7 +104,7 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
       const { data } = await api.post<Analise>('/api/v1/compras/xml/analisar', { xml: conteudo });
       setAnalise(data);
       setFilialId(data.filiais[0]?.id ?? '');
-      setEscolhas(Object.fromEntries(data.itens.map((i) => [i.nItem, i.sugestao ? { produtoId: i.sugestao.produtoId, nome: i.sugestao.nome, unidadeEstoque: i.sugestao.unidadeEstoque, fator: i.sugestao.fator ? String(i.sugestao.fator) : '' } : null])));
+      setEscolhas(escolhasIniciais(data));
     } catch (e) { setErro(mensagemDeErro(e)); } finally { setOcupado(false); }
   }
 
@@ -112,7 +120,7 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
     setOcupado(true); setErro('');
     try {
       const vinculos = analise.itens.map((i) => ({ nItem: i.nItem, produtoId: escolhas[i.nItem]!.produtoId, fator: Number(escolhas[i.nItem]!.fator.replace(',', '.')) }));
-      const { data } = await api.post<{ compraId: string; numero: string; recebida: boolean; fornecedorNovo: boolean; pedido?: { completo: boolean } }>('/api/v1/compras/xml/importar', { xml, filialId, vinculos, receber: true, ...(pedido ? { compraId: pedido.id } : {}) });
+      const { data } = await api.post<{ compraId: string; numero: string; recebida: boolean; fornecedorNovo: boolean; pedido?: { completo: boolean } }>(`${base}/importar`, { ...corpo, filialId, vinculos, receber: true, ...(pedido ? { compraId: pedido.id } : {}) });
       const texto = data.pedido ? textoNoPedido(analise.nota.numero, data.numero, data.pedido.completo) : data.recebida
         ? `Nota ${analise.nota.numero} lançada: compra ${data.numero} recebida, estoque e contas a pagar atualizados${data.fornecedorNovo ? ' (fornecedor cadastrado pela nota)' : ''}.`
         : `Nota ${analise.nota.numero} lançada na compra ${data.numero}. A entrada no estoque aguarda a aprovação da compra.`;
@@ -126,20 +134,22 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
   if (lancada) {
     const concluir = (alterados: number) => aoConcluir(lancada.compraId, alterados ? `${lancada.texto} Preços alterados: ${alterados}.` : lancada.texto);
     return (
-      <Secao titulo="Entrada pela nota do fornecedor (XML)">
+      <Secao titulo={titulo}>
         <div className={s.espacoAbaixo}><Aviso tom="ok">{lancada.texto}</Aviso></div>
         <PrecosParaRever compraId={lancada.compraId} itens={lancada.precos} podeMudar={pode(permissoes, 'produtos:editar')} aoTerminar={concluir} />
       </Secao>
     );
   }
   return (
-    <Secao titulo="Entrada pela nota do fornecedor (XML)" descricao="Suba o XML da NF-e que o fornecedor enviou. O NEXUS lê os itens, reconhece os produtos e dá entrada no estoque e no contas a pagar."
-      acoes={<Botao pequeno onClick={aoFechar}>Fechar</Botao>}>
-      <div style={{ display: 'flex', gap: 'var(--pf-3)', alignItems: 'center', flexWrap: 'wrap' }}>
-        <input ref={arquivo} type="file" accept=".xml,text/xml,application/xml" style={{ display: 'none' }} onChange={(e) => { void ler(e.target.files?.[0]); e.target.value = ''; }} aria-label="Arquivo XML" />
-        <Botao primario={!analise} onClick={() => arquivo.current?.click()} desabilitado={ocupado}>{analise ? 'Escolher outro XML' : 'Escolher arquivo XML'}</Botao>
-        {nomeArquivo && <span style={{ alignSelf: 'center', opacity: 0.7, fontSize: 12.5 }}>{nomeArquivo}{ocupado && !analise ? ' — lendo…' : ''}</span>}
-      </div>
+    <Secao titulo={titulo} descricao={foto ? 'Nota conferida. Agora escolha o produto de cada item e dê entrada.' : 'Suba o XML da NF-e que o fornecedor enviou. O NEXUS lê os itens, reconhece os produtos e dá entrada no estoque e no contas a pagar.'}
+      acoes={<>{foto && <Botao pequeno desabilitado={ocupado} onClick={foto.aoVoltar}>Voltar à conferência</Botao>}<Botao pequeno onClick={aoFechar}>Fechar</Botao></>}>
+      {!foto && (
+        <div style={{ display: 'flex', gap: 'var(--pf-3)', alignItems: 'center', flexWrap: 'wrap' }}>
+          <input ref={arquivo} type="file" accept=".xml,text/xml,application/xml" style={{ display: 'none' }} onChange={(e) => { void ler(e.target.files?.[0]); e.target.value = ''; }} aria-label="Arquivo XML" />
+          <Botao primario={!analise} onClick={() => arquivo.current?.click()} desabilitado={ocupado}>{analise ? 'Escolher outro XML' : 'Escolher arquivo XML'}</Botao>
+          {nomeArquivo && <span style={{ alignSelf: 'center', opacity: 0.7, fontSize: 12.5 }}>{nomeArquivo}{ocupado && !analise ? ' — lendo…' : ''}</span>}
+        </div>
+      )}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
 
       {analise && n && (
@@ -167,7 +177,7 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
                   return (
                     <tr key={i.nItem}>
                       <td>{i.nItem}</td>
-                      <td><div>{i.descricao}</div><div style={{ opacity: 0.55, fontSize: 11.5 }}>Cód. {i.codigo}{i.ean ? ` · EAN ${i.ean}` : ''}</div></td>
+                      <td><div>{i.descricao}</div><div style={{ opacity: 0.55, fontSize: 11.5 }}>{i.codigo ? `Cód. ${i.codigo}` : 'Sem código'}{i.ean ? ` · EAN ${i.ean}` : ''}</div></td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtNum(i.quantidade)} {i.unidade}</td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{brl(i.valorProdutos - i.desconto)}</td>
                       <td>
@@ -204,7 +214,7 @@ export default function EntradaXml({ aoFechar, aoConcluir }: { aoFechar: () => v
             </table>
           </div>
 
-          {ligados && <PedidoDaNota key={`${n.chave}:${filialId}`} xml={xml} filialId={filialId} vinculos={ligados} escolhido={pedido} aoEscolher={setPedido} aoCarregar={setComparando} />}
+          {ligados && <PedidoDaNota key={`${n.chave}:${filialId}`} base={base} corpo={corpo} filialId={filialId} vinculos={ligados} escolhido={pedido} aoEscolher={setPedido} aoCarregar={setComparando} />}
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--pf-3)', flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12.5, opacity: 0.7 }}>

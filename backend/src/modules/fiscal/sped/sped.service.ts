@@ -124,6 +124,8 @@ async function colher(empresaId: string, filialIds: string[] | null, inicio: Dat
   for (const n of entradas) {
     const df = n.dadosFiscais as Record<string, any> | null;
     if (!df?.itens) { erros.push(`NF-e de entrada ${n.numero}: sem os impostos do XML (importada antes da Fase 2 ou lançada à mão); reimporte o XML ou lance no PVA.`); continue; }
+    // Fase 5 da IA: a foto não traz CST, base e alíquotas; escriturar como se trouxesse sairia errado.
+    if (df.origem === 'FOTO') { erros.push(`NF-e de entrada ${n.numero}: lançada pela foto, sem os impostos completos. Peça o XML ao fornecedor e lance esta nota no PVA.`); continue; }
     const e = df.emitente ?? {};
     const doc = so(e.documento);
     const codigo = `P${doc}`;
