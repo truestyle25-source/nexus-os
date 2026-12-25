@@ -136,6 +136,7 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   [/^\/(comandas|cozinha|cardapio|garcom|delivery|ifood|restaurante)(\/|$)/, 'mesas'],
   [/^\/produtos\/[^/]+\/opcoes-preparo(\/|$)/, 'mesas'],
   [/^\/(ia|api\/v1\/nexus-ai)(\/|$)/, 'ia'],
+  [/^\/api\/v1\/compras\/foto(\/|$)/, 'ia'], // Fase 5 da IA: leitura da nota por foto
   [/^\/metas(\/|$)/, 'metas'],
   [/^\/(rh|funcionarios|cargos|departamentos)(\/|$)/, 'rh'],
   [/^\/lgpd\/funcionarios(\/|$)/, 'rh'],

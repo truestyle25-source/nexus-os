@@ -97,6 +97,11 @@ export const PARAMETROS: DefParametro[] = [
     ondeVale: 'Compras › Entrada por XML.', porFilial: false,
   },
   {
+    chave: 'estoque.entradaPorFoto', grupo: 'ESTOQUE', tipo: 'booleano', padrao: false,
+    rotulo: 'Entrada de nota por foto', ajuda: 'A IA lê a foto da nota (DANFE) e preenche a entrada para você conferir. O que ficou em dúvida trava até alguém confirmar. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.',
+    ondeVale: 'Compras › Entrada por foto.', porFilial: false,
+  },
+  {
     chave: 'estoque.custoComFrete', grupo: 'ESTOQUE', tipo: 'booleano', padrao: false,
     rotulo: 'Frete da compra no custo', ajuda: 'Soma o frete da nota, ou o digitado na compra, ao custo dos produtos. Vale para as próximas entradas. Confirme com o contador da sua empresa.',
     ondeVale: 'Servidor: recebimento de compras.', porFilial: false,

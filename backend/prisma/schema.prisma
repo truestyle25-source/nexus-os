@@ -265,6 +265,7 @@ model Empresa {
   escalaDias               EscalaDia[]
   bancoHorasLancamentos    BancoHorasLancamento[]
   painelEnvios             PainelEnvio[]
+  leiturasFoto             LeituraFoto[]
   comissaoRegras           ComissaoRegra[]
   pedidosQr                PedidoQr[]
 }
@@ -5964,4 +5965,28 @@ model PainelEnvio {
   updatedAt     DateTime  @updatedAt
 
   @@index([empresaId, ativo])
+}
+
+/// Foto lida pela IA (plano da IA, Fase 5). Guarda o que a IA leu e o que a pessoa conferiu; a foto não é guardada.
+model LeituraFoto {
+  id            String    @id @default(cuid())
+  empresaId     String
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  usuarioId     String
+  /// NOTA
+  tipo          String
+  /// LIDA | FALHOU | USADA
+  situacao      String
+  motivo        String?
+  fotos         Int
+  lido          Json?
+  conferido     Json?
+  /// Compra criada (ou recebida) com esta leitura.
+  compraId      String?
+  modelo        String?
+  custoCentavos Int       @default(0)
+  createdAt     DateTime  @default(now())
+  usadaEm       DateTime?
+
+  @@index([empresaId, createdAt])
 }

@@ -1,0 +1,28 @@
+/* Foto ao lado dos campos no computador; em cima, sempre à vista, no celular. */
+.lado { display: grid; grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr); gap: var(--pf-5); align-items: start; }
+.foto { position: sticky; top: var(--pf-4); display: grid; gap: var(--pf-2); min-width: 0; }
+.quadro { max-height: 74vh; overflow: auto; border: var(--pf-borda); border-radius: var(--pf-raio); background: var(--nx-surface-2); }
+.quadro img { display: block; width: 100%; max-width: none; }
+.quadro .grande { width: 240%; }
+.campos { display: grid; gap: var(--pf-4); min-width: 0; }
+.item { border: var(--pf-borda); border-radius: var(--pf-raio); padding: var(--pf-3); display: grid; gap: var(--pf-3); min-width: 0; }
+.topoItem { display: flex; justify-content: space-between; align-items: center; gap: var(--pf-2); }
+.linha { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: var(--pf-3); align-items: start; }
+.duvida { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pf-1) var(--pf-2); padding: var(--pf-2) var(--pf-3); border-left: 3px solid var(--nx-red); border-radius: 4px; background: var(--nx-surface-2); font-size: 12px; line-height: 1.4; scroll-margin: 45vh 0 80px; }
+.conferida { border-left-color: var(--nx-green); color: var(--nx-ink-2); }
+.campo { display: flex; flex-direction: column; gap: var(--pf-1); min-width: 0; }
+.marcado input { border-color: var(--nx-red); }
+.miniaturas { display: flex; flex-wrap: wrap; gap: var(--pf-3); margin: var(--pf-4) 0; }
+.miniatura { display: grid; gap: var(--pf-1); justify-items: center; font-size: 12px; }
+.miniatura img { height: 150px; width: 112px; object-fit: cover; border: var(--pf-borda); border-radius: var(--pf-raio); }
+.rodape { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--pf-2); padding: var(--pf-3) 0; background: var(--nx-surface); border-top: var(--pf-borda); }
+.camera { display: none; }
+@media (pointer: coarse) { .camera { display: contents; } }
+@media (max-width: 1023px) {
+  /* Aqui quem rola é a página inteira: sem isto a foto e o rodapé não ficam presos na tela. */
+  :global(#nx-conteudo):has(.lado) { overflow: visible; }
+  /* Bloco, não grade: dentro de uma linha de grade a foto não acompanharia a rolagem. */
+  .lado { display: block; }
+  .foto { z-index: 3; top: 57px; background: var(--nx-surface); padding: var(--pf-2) 0; margin-bottom: var(--pf-3); }
+  .quadro { max-height: 30vh; }
+}
