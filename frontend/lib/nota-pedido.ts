@@ -7,7 +7,7 @@ import { reais } from './pedido-automatico';
 export type Situacao = 'IGUAL' | 'FALTOU' | 'SOBROU' | 'FORA_DO_PEDIDO' | 'NAO_VEIO';
 export type Diferenca = { produtoId: string; nome: string; unidade: string; situacao: Situacao; pedido: number; nota: number; diferenca: number; precoPedido: number | null; precoNota: number | null; precoMudou: boolean };
 export type PedidoAberto = { id: string; numero: string | null; status: string; dataCompra: string; itens: number; emComum: number; valorPendente: number; sugerido: boolean };
-export type PrecoParaRever = { produtoId: string; nome: string; kit: boolean; filialId: string | null; filial: string | null; custoAntes: number; custoAgora: number; preco: number; margemAntes: number; margemAgora: number; precoSugerido: number | null };
+export type PrecoParaRever = { produtoId: string; nome: string; kit: boolean; fornada?: boolean; filialId: string | null; filial: string | null; custoAntes: number; custoAgora: number; preco: number; margemAntes: number; margemAgora: number; precoSugerido: number | null };
 /** Preço em revisão: `texto` é o que está digitado. Sem margem antes, a pessoa precisa escolher o preço. */
 export type PrecoRevisado = PrecoParaRever & { marcado: boolean; texto: string };
 

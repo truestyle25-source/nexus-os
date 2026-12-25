@@ -138,6 +138,20 @@ test('padaria: nota → receita → produção → venda → pedido → nota no 
   assert.equal((await prisma.compra.findUniqueOrThrow({ where: { id: compraId } })).status, 'RECEBIDA');
   igual(await saldo(farinha.id), 10 + q, 'saldo da farinha'); igual(await custo(farinha.id), (10 * 5 + q * 6) / (10 + q), 'custo médio', 0.0051);
 
+  // A farinha subiu: o pão e o pão na chapa entram na revisão de preço com o custo da próxima fornada.
+  const rever = async () => (await chama('GET', `/api/v1/compras/${compraId}/precos-para-rever`)).itens as any[];
+  const f2 = await custo(farinha.id); const paoAgora = Math.round((f2 / 30 + 0.8 / 30) * 1e4) / 1e4;
+  const lista = new Map((await rever()).map((x) => [x.produtoId, x]));
+  assert.deepEqual([...lista.keys()].sort(), [pao.id, chapa.id].sort());
+  assert.equal(lista.get(pao.id).fornada, true); assert.equal(lista.get(pao.id).custoAntes, 0.1933); igual(lista.get(pao.id).custoAgora, paoAgora, 'custo da próxima fornada', 1e-4);
+  assert.equal(lista.get(chapa.id).kit, true); igual(lista.get(chapa.id).custoAgora - lista.get(chapa.id).custoAntes, paoAgora - 0.1933, 'o pão na chapa sobe o que o pão subiu', 2e-4);
+  assert.equal(await custo(pao.id), 0.1933, 'ver a lista não muda o custo');
+  await chama('POST', `/api/v1/compras/${compraId}/precos-para-rever`, { itens: [{ produtoId: pao.id, precoAtual: 1, precoNovo: 0.2 }] }, [422]);
+  await chama('POST', `/api/v1/compras/${compraId}/precos-para-rever`, { itens: [{ produtoId: pao.id, precoAtual: 1, precoNovo: lista.get(pao.id).precoSugerido }] });
+  assert.deepEqual((await rever()).map((x) => x.produtoId), [chapa.id], 'o que já foi revisto sai da lista');
+  await chama('POST', `/produtos/${pao.id}/kit/produzir`, { filialId: f.id, quantidade: 30, idempotencyKey: randomUUID() });
+  igual(await custo(pao.id), paoAgora, 'a fornada seguinte grava o custo que a lista mostrou', 1e-4);
+
   // 6. Cada saldo é a soma das suas movimentações, e o dinheiro fecha.
   for (const x of await prisma.estoque.findMany({ where: { empresaId: e.id } })) {
     const movs = await prisma.estoqueMovimentacao.findMany({ where: { empresaId: e.id, produtoId: x.produtoId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });

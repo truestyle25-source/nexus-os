@@ -24,6 +24,13 @@ for (const ramo of ['MERCADO', 'ROUPAS', 'ALIMENTACAO'] as const) {
     const extra = { politicaCusto: 'ULTIMO_CUSTO' };
     const um = await novoProduto(loja, { nome: 'Produto um E2E', codigoBarras: '7890000000123', preco: 10, custo: 5, estoque: 0, extra });
     const dois = await novoProduto(loja, { nome: 'Produto dois E2E', codigoBarras: '7890000000130', preco: 8, custo: 4, estoque: 0, extra });
+    // Feito em fornada com o "Produto um": 10 unidades por fornada, então o custo de cada uma vai de 0,50 para 0,60.
+    const fornada = ramo === 'ALIMENTACAO' ? await novoProduto(loja, { nome: 'Bolinho E2E', codigoBarras: '7890000000147', preco: 2, custo: 0.5, estoque: 0 }) : null;
+    if (fornada) {
+      const { tipos } = await api<any>('/produtos/catalogos', { token: loja.token });
+      await api(`/produtos/${fornada.id}`, { metodo: 'PUT', token: loja.token, corpo: { tipoProdutoId: tipos.find((t: any) => t.codigo === 'FABRICADO').id } });
+      await api(`/produtos/${fornada.id}/kit`, { metodo: 'PUT', token: loja.token, corpo: { componentes: [{ produtoId: um.id, quantidade: 1 }], rendimento: 10 } });
+    }
     const pedido = await api<any>('/compras', { token: loja.token, corpo: { filialId: loja.filialId, fornecedorId: f.id ?? f.fornecedor.id, itens: [{ produtoId: um.id, quantidade: 10, valorUnit: 5 }, { produtoId: dois.id, quantidade: 6, valorUnit: 4 }] } });
     await api(`/api/v1/compras/${pedido.id}/acao`, { token: loja.token, corpo: { acao: 'MARCAR_ENVIADA' } });
     const compras = () => api<any[]>('/api/v1/compras', { token: loja.token });
@@ -87,6 +94,10 @@ for (const ramo of ['MERCADO', 'ROUPAS', 'ALIMENTACAO'] as const) {
     const precos = page.getByRole('region', { name: 'O custo subiu' });
     await expect(precos.getByLabel('Preço novo de Produto um E2E')).toHaveValue('12,00');
     await expect(precos.getByLabel('Preço novo de Produto dois E2E')).toHaveValue('10,00');
+    if (fornada) {
+      await expect(precos.getByLabel('Preço novo de Bolinho E2E')).toHaveValue('2,40');
+      await expect(precos.getByRole('listitem').filter({ hasText: 'Bolinho E2E' }).getByText('Fornada', { exact: true })).toBeVisible();
+    } else await expect(precos.getByText('Fornada', { exact: true })).toHaveCount(0);
     await expect(precos.getByRole('button', { name: 'Mudar preços' })).toBeDisabled();
     await precos.getByLabel('Preço novo de Produto um E2E').fill('5');
     await expect(precos.getByText('Fica igual ou abaixo do custo')).toBeVisible();

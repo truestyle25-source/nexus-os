@@ -345,3 +345,26 @@ test('custo subiu: sugere produto, kit e preço da filial, e só muda o que for 
   // Revisto sai da lista; repetir o pedido não aumenta de novo.
   assert.deepEqual((await rever(l, r.compraId)).map((x) => x.produtoId), [semMargem, kit]); assert.equal((await aplicar([ok])).s, 409);
 });
+
+test('feito em fornada: entra na lista pelo custo da próxima receita; ingrediente que não tinha custo não inventa preço', opcoes, async () => {
+  const l = await novaLoja('Fornada');
+  const tipo = async (codigo: string) => (await prisma.tipoProduto.create({ data: { empresaId: l.empresaId, codigo, nome: codigo } as any })).id;
+  const [kitTipo, insumo, fabricado] = [await tipo('KIT'), await tipo('INSUMO'), await tipo('FABRICADO')];
+  const ing = (nome: string, custo: number) => produto(l, nome, { politicaCusto: 'ULTIMO_CUSTO', custo, precoVenda: 0, tipoProdutoId: insumo });
+  const [farinha, sal, creme] = [await ing('Farinha', 5), await ing('Sal', 2), await ing('Creme', 0)];
+  const feito = async (nome: string, tipoProdutoId: string, extra: Record<string, unknown>, itens: Array<[string, number]>) => {
+    const id = await produto(l, nome, { ehKit: tipoProdutoId === fabricado, tipoProdutoId, ...extra });
+    await prisma.composicaoKit.createMany({ data: itens.map(([ingredienteProdutoId, quantidadePorKit]) => ({ empresaId: l.empresaId, kitProdutoId: id, ingredienteProdutoId, quantidadePorKit })) }); return id;
+  };
+  const pao = await feito('Pão', fabricado, { custo: 0.5, precoVenda: 2, rendimentoReceita: 10 }, [[farinha, 0.1]]);
+  const chapa = await feito('Pão na chapa', kitTipo, { custo: 0.5, precoVenda: 5 }, [[pao, 1]]);
+  await feito('Sonho', fabricado, { custo: 0.5, precoVenda: 6, rendimentoReceita: 10 }, [[farinha, 0.1], [creme, 0.05]]);
+  await feito('Copo de creme', kitTipo, { custo: 0, precoVenda: 9 }, [[creme, 0.2], [sal, 0.001]]);
+  await feito('Outro', fabricado, { custo: 1, precoVenda: 3 }, [[sal, 0.1]]);
+  await prisma.produtoFilial.create({ data: { empresaId: l.empresaId, produtoId: pao, filialId: l.f2, precoVenda: 3 } });
+  const r = await entrou(l, nota(l, [{ p: farinha, q: 10, total: 60 }, { p: creme, q: 1, total: 30 }]));
+  assert.deepEqual((await rever(l, r.compraId)).map((x) => [x.produtoId, x.filialId, x.custoAntes, x.custoAgora, x.precoSugerido, x.kit, x.fornada]), [
+    [pao, null, 0.5, 0.6, 2.4, false, true], [pao, l.f2, 0.5, 0.6, 3.6, false, true], [chapa, null, 0.5, 0.6, 6, true, false],
+  ]);
+  assert.equal(Number((await prisma.produto.findUniqueOrThrow({ where: { id: pao } })).custo), 0.5, 'o custo do cadastro só muda ao produzir');
+});
