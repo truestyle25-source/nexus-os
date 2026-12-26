@@ -91,7 +91,7 @@ export default function AvisoDosMonitores() {
       } catch (e) { falhaIgnorada('mesas/avisos-monitor')(e); }
     }
   }).catch(falhaIgnorada('mesas/avisos-monitor')), []);
-  // Loja sem monitor: só confere de vez em quando se ligaram algum.
+  // Loja sem QR nem monitor nas mesas: só confere de vez em quando se criaram algum.
   const ativo = avisos?.ativo ?? false;
   useEffect(() => {
     void carregar();

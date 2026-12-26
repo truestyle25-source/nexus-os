@@ -182,7 +182,7 @@ function QrMesas({ filiais, cats }: { filiais: Array<{ id: string; nome: string 
   };
   const configurarMonitores = async (d: { tema?: string; pix?: boolean }) => {
     setErro(null); setOk(null);
-    try { await api.put('/cardapio/monitor/config', { filialId: f.filialId, ...d }); setOk('Monitores atualizados. A mudança aparece nas mesas em até 5 minutos.'); carregar(); }
+    try { await api.put('/cardapio/monitor/config', { filialId: f.filialId, ...d }); setOk('Salvo. A mudança aparece nas telas das mesas em até 5 minutos.'); carregar(); }
     catch (e) { setErro(msgErro(e, 'Não foi possível salvar.')); }
   };
   const daLoja = (lista ?? []).filter((q) => q.filialId === f.filialId);
@@ -231,11 +231,11 @@ function QrMesas({ filiais, cats }: { filiais: Array<{ id: string; nome: string 
           <div className="flex gap-2"><a className={`${botao} inline-flex items-center`} href={monitor.link} target="_blank" rel="noreferrer">Abrir monitor</a><button className={botao2} onClick={copiar}>Copiar endereço</button><button className={botao2} onClick={() => setMonitor(null)}>Fechar</button></div>
         </div>
       )}
-      {daLoja.some((q) => q.tokenMonitor) && (
+      {daLoja.some((q) => q.ativo) && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[12.5px] text-white/60">
-          <span className="font-semibold text-white/80">Monitores desta loja</span>
-          <label className="flex items-center gap-2">Cor <select className={campo} aria-label="Cor dos monitores" value={daLoja[0].monitorTema} onChange={(e) => configurarMonitores({ tema: e.target.value })}><option value="ESCURO">Escura</option><option value="CLARO">Clara</option></select></label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={daLoja[0].monitorPix} onChange={(e) => configurarMonitores({ pix: e.target.checked })} /> Cliente pode pagar com PIX no monitor (precisa do Asaas ou Mercado Pago conectado)</label>
+          <span className="font-semibold text-white/80">Telas do cliente nesta loja</span>
+          <label className="flex items-center gap-2">Cor <select className={campo} aria-label="Cor das telas do cliente" value={daLoja[0].monitorTema} onChange={(e) => configurarMonitores({ tema: e.target.value })}><option value="ESCURO">Escura</option><option value="CLARO">Clara</option></select></label>
+          {daLoja.some((q) => q.tokenMonitor) && <label className="flex items-center gap-2"><input type="checkbox" checked={daLoja[0].monitorPix} onChange={(e) => configurarMonitores({ pix: e.target.checked })} /> Cliente pode pagar com PIX no monitor (precisa do Asaas ou Mercado Pago conectado)</label>}
         </div>
       )}
       {lista === null ? <Carregando /> : lista.length === 0 ? <EmptyState title="Nenhum QR" description="Gere um QR por mesa para o cliente ver o cardápio e pedir pelo celular." /> : (

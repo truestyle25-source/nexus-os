@@ -7,16 +7,17 @@ import { z } from 'zod';
 import QRCode from 'qrcode';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
-import { NaoEncontrado } from '../../lib/erros.js';
+import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { exigirFilialPermitida, filialDoUsuario, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 import { comTenant, comoSistema, definirSistemaDaRequisicao } from '../../lib/tenant-context.js';
 import { createRateLimiter } from '../../middlewares/rateLimiter.js';
 import { ipDoCliente } from '../../lib/client-ip.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import {
-  PedidoQrEntrada, SetorEntrada, aceitarPedidoQr, cardapioPublico, confirmarTicket, criarQr, painelDoGarcom, qrPeloToken, recusarPedidoQr,
+  PedidoQrEntrada, SetorEntrada, aceitarPedidoQr, confirmarTicket, criarQr, painelDoGarcom, qrPeloToken, recusarPedidoQr,
   registrarPedidoQr, reimprimir, situacaoPedidoQr, ticketsPendentes, validarSetor,
 } from './alimentacao.service.js';
+import { MOTIVOS_CHAMADO, cardapioDoCelular, chamarAtendente } from './monitor-mesa.service.js';
 
 const idParam = z.object({ id: z.string().min(1) });
 
@@ -120,11 +121,19 @@ export async function alimentacaoRoutes(app: FastifyInstance) {
   const porMesa = (req: any) => `t:${String(req.params?.token ?? '').slice(0, 40)}|ip:${ipDoCliente(req)}`;
   const limiteLeitura = createRateLimiter(120, 60_000, { nome: 'publico:cardapio', chaveExtra: porMesa });
   const limitePedido = createRateLimiter(6, 60_000, { nome: 'publico:cardapio:pedido', chaveExtra: porMesa });
+  const limiteChamado = createRateLimiter(6, 60_000, { nome: 'publico:cardapio:chamar', chaveExtra: porMesa });
   const doToken = async (token: string) => comoSistema('publico:cardapio', () => qrPeloToken(token));
   app.get('/publico/cardapio/:token', { preHandler: [limiteLeitura] }, async (req: any) => {
     definirSistemaDaRequisicao('publico:cardapio');
     const qr = await doToken(z.object({ token: z.string().max(60) }).parse(req.params).token);
-    return comTenant(qr.empresaId, () => cardapioPublico(qr));
+    return comTenant(qr.empresaId, () => cardapioDoCelular(qr));
+  });
+  app.post('/publico/cardapio/:token/chamar', { preHandler: [limiteChamado], bodyLimit: 1024 }, async (req: any) => {
+    definirSistemaDaRequisicao('publico:cardapio');
+    const { motivo } = z.object({ motivo: z.enum(MOTIVOS_CHAMADO) }).parse(req.body);
+    const { mesa, ...qr } = await doToken(z.object({ token: z.string().max(60) }).parse(req.params).token);
+    if (!mesa) throw new ErroDeNegocio('Este cardápio não é de uma mesa. Fale com o atendente.', 422);
+    return comTenant(qr.empresaId, () => chamarAtendente({ ...qr, mesa }, motivo));
   });
   app.post('/publico/cardapio/:token/pedidos', { preHandler: [limitePedido], bodyLimit: 32 * 1024 }, async (req: any, reply) => {
     definirSistemaDaRequisicao('publico:cardapio');
