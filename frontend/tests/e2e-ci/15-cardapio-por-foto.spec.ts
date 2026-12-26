@@ -27,18 +27,22 @@ async function fotografarCardapio(page: Page) {
 }
 const ligar = (token: string) => api('/parametros', { metodo: 'PUT', token, corpo: { valores: { 'ia.cardapioPorFoto': true } } });
 const produtos = async (token: string) => (await api<{ produtos: any[] }>('/produtos?limit=100', { token })).produtos;
-const abrir = async (page: Page) => { await page.goto('/mesas'); await page.getByRole('tab', { name: 'Cardápio e custo' }).or(page.getByRole('button', { name: 'Cardápio e custo' })).first().click(); };
+const abrir = async (page: Page) => { await page.goto('/produtos'); await expect(novo(page)).toBeVisible(); };
+const novo = (page: Page) => page.getByRole('button', { name: /^Novo Produto/ });
 
 test('cardápio por foto: desligado não aparece; ligado, trava o que falta e cadastra uma vez só', async ({ page }) => {
   const loja = await novaEmpresa('ALIMENTACAO');
   const bacon = await novoProduto(loja, { nome: 'X BACON', codigoBarras: '7890000000185', preco: 24, estoque: 0 });
   await entrar(page, loja);
   await abrir(page);
-  await expect(page.getByText('Custo e margem de cada prato')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cardápio por foto' })).toHaveCount(0);
 
   await ligar(loja.token); await preparar(LIDO);
   const foto = await fotografarCardapio(page);
+  // O cadastro pela foto fica em Produtos: em Mesas não aparece nem com a chave ligada.
+  await page.goto('/mesas'); await page.getByRole('tab', { name: 'Cardápio e custo' }).or(page.getByRole('button', { name: 'Cardápio e custo' })).first().click();
+  await expect(page.getByText('Custo e margem de cada prato')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cardápio por foto' })).toHaveCount(0);
   await abrir(page);
   await page.getByRole('button', { name: 'Cardápio por foto' }).click();
   await page.getByLabel('Fotos do cardápio').setInputFiles(foto);
@@ -82,6 +86,7 @@ test('cardápio por foto: desligado não aparece; ligado, trava o que falta e ca
   expect([preco('X BACON'), preco('Misto quente'), preco('Calabresa G'), preco('Suco de laranja'), preco('Executivo do dia')]).toEqual([26.5, 14, 62, 11.5, 24.9]);
 
   // O item cadastrado pela foto já é vendido na mesa, sem precisar de estoque.
+  await page.goto('/mesas');
   await page.getByRole('tab', { name: 'Salão' }).or(page.getByRole('button', { name: 'Salão' })).first().click();
   await page.getByRole('button', { name: 'Abrir mesa ou comanda' }).click();
   await page.getByPlaceholder('Número da mesa').fill('4');
@@ -107,7 +112,7 @@ test('cardápio por foto: papel que não é cardápio avisa e deixa tentar; outr
   await page.getByRole('button', { name: 'Ler o cardápio' }).click();
   await expect(page.getByText(/indisponível agora/)).toBeVisible();
   await page.getByRole('button', { name: 'Fechar', exact: true }).click();
-  await expect(page.getByText('Custo e margem de cada prato')).toBeVisible();
+  await expect(novo(page)).toBeVisible();
   expect(await produtos(loja.token)).toHaveLength(0);
   const mercado = await novaEmpresa('MERCADO');
   await expect(api('/cardapio/foto/situacao', { token: mercado.token })).rejects.toThrow(/403/);
@@ -128,7 +133,6 @@ test.describe('no celular', () => {
     await item.evaluate((e) => e.scrollIntoView({ block: 'end' }));
     await page.mouse.wheel(0, 160);
     await expect(page.getByAltText('Foto do cardápio')).toBeInViewport({ ratio: 0.3 });
-    await expect(page.getByRole('tab', { name: 'Salão' }).or(page.getByRole('button', { name: 'Salão' })).first()).not.toBeInViewport();
     const c = await item.boundingBox(); expect(c!.x).toBeGreaterThanOrEqual(0); expect(c!.x + c!.width).toBeLessThanOrEqual(390);
     expect((await item.getByLabel('Nome', { exact: true }).boundingBox())!.width).toBeGreaterThan(200);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);

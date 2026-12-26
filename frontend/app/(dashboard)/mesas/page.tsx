@@ -12,7 +12,6 @@ import Garcom from '@/components/fases/mesas/Garcom';
 import Operacao from '@/components/fases/mesas/Operacao';
 import ReceitaFoto, { useReceitaFoto } from '@/components/produto/ReceitaFoto';
 import { resumoDoResultado as resumoDaReceita } from '@/lib/receita-foto';
-import CardapioFoto, { useCardapioFoto } from '@/components/fases/mesas/CardapioFoto';
 import SetoresQr from '@/components/fases/mesas/SetoresQr';
 import { pode, usePermissoes } from '@/lib/permissoes';
 import { falhaIgnorada } from '@/lib/falha-ignorada';
@@ -357,11 +356,8 @@ function Cardapio() {
   const [opcoes, setOpcoes] = useState<Array<{ id: string; nome: string }>>([]);
   const [versao, setVersao] = useState(0);
   useEffect(() => { api.get('/cardapio/margens').then(({ data }) => setLinhas(data)).catch(() => setLinhas([])); }, [versao]);
-  // Cardápio por foto (plano da IA, Fase 6): o botão só aparece com a chave ligada, a IA configurada e no plano.
   const permissoes = usePermissoes();
   const podeCriar = permissoes !== undefined && pode(permissoes, 'produtos:criar');
-  const fotosMaximas = useCardapioFoto(podeCriar);
-  const [porFoto, setPorFoto] = useState(false);
   const [salvo, setSalvo] = useState<string[]>([]);
   // Receita por foto (Fase 7): chave própria.
   const receitasMaximas = useReceitaFoto(permissoes !== undefined && pode(permissoes, 'produtos:editar'));
@@ -373,13 +369,11 @@ function Cardapio() {
     return () => clearTimeout(t);
   }, [busca]);
   if (receitaAberta) return <ReceitaFoto fotosMaximas={receitasMaximas} podeCriar={podeCriar} aoFechar={() => setReceitaAberta(false)} aoConcluir={(r) => { setReceitaAberta(false); setSalvo(resumoDaReceita(r)); setFichaSalva(r.produtoId); setVersao((v) => v + 1); }} />;
-  if (porFoto) return <CardapioFoto fotosMaximas={fotosMaximas} podeMudarPreco={pode(permissoes, 'produtos:editar')} aoFechar={() => setPorFoto(false)} aoConcluir={(frases) => { setPorFoto(false); setSalvo(frases); }} />;
   return (
     <div className="space-y-4">
-    {(fotosMaximas > 0 || receitasMaximas > 0) && (
+    {receitasMaximas > 0 && (
       <div className="flex flex-wrap items-center gap-3">
-        {fotosMaximas > 0 && <button type="button" className={botao} onClick={() => { setSalvo([]); setFichaSalva(''); setPorFoto(true); }}>Cardápio por foto</button>}
-        {receitasMaximas > 0 && <button type="button" className={botao} onClick={() => { setSalvo([]); setFichaSalva(''); setReceitaAberta(true); }}>Receita por foto</button>}
+        <button type="button" className={botao} onClick={() => { setSalvo([]); setFichaSalva(''); setReceitaAberta(true); }}>Receita por foto</button>
         {salvo.length > 0 && <p role="status" className="flex flex-wrap gap-x-1.5 text-[13px] text-emerald-300">{salvo.map((f) => <span key={f}>{f}</span>)}<Link href={fichaSalva ? `/produtos/${fichaSalva}` : '/produtos'} className="underline">Ver em Produtos</Link></p>}
       </div>
     )}
