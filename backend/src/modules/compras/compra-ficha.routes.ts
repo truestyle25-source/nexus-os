@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
+import { comRetryDeConcorrencia } from '../../lib/retry-concorrencia.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js';
@@ -11,6 +12,7 @@ import { STATUS_QUE_RECEBEM_PEDIDO } from '../fornecedores/fornecedor-ficha.serv
 import { baixarObjeto, configStorage, contentTypeDe, enviarObjeto, extensaoDe, montaChave, storageConfigurado, validaConteudo, validaTamanho } from '../../lib/storage.js';
 import {
   EDITAVEIS, ENVIAVEIS, RECEBEM, ROTULO_STATUS, calcularTotais, confirmarRecebimento, cronograma, cronogramaDaNota, duplicatasDaNota, numeroExibido, pdfDoPedido, proximoNumeroCompra,
+  travarCompra,
 } from './compra.service.js';
 import { canaisDaEmpresa, enviarPedidoPorEmail, enviarPedidoPorWhatsApp, linkConversaWhatsApp, type ResultadoCanal } from './canais-envio.js';
 import { zDia } from '../../lib/data-calendario.js';
@@ -475,6 +477,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
     const baseItens = itens ?? antes.itens.map((i) => ({ quantidade: Number(i.quantidade), valorUnit: Number(i.valorUnit), desconto: Number(i.desconto) }));
     const { valorProdutos, valorTotal } = calcularTotais(baseItens, { desconto: d.desconto ?? Number(antes.desconto), frete: d.frete ?? Number(antes.frete), outrasDespesas: d.outrasDespesas ?? Number(antes.outrasDespesas) });
     const depois = await prisma.$transaction(async (tx) => {
+      await travarCompra(tx, empresaId, id, antes.status);
       if (itens) {
         await tx.compraItem.deleteMany({ where: { compraId: id } });
         await tx.compraItem.createMany({ data: itens.map((i) => ({ ...i, compraId: id })) });
@@ -534,7 +537,10 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
       CONFIRMAR_FORNECEDOR: { status: 'PEDIDO', confirmadoEm: agora },
       CONCLUIR: { status: 'CONCLUIDA' },
     };
-    const atualizado = await prisma.compra.update({ where: { id }, data: { ...novo[acao], atualizadoPorId: req.user.id, atualizadoEm: agora } });
+    const atualizado = await prisma.$transaction(async (tx) => {
+      await travarCompra(tx, empresaId, id, c.status);
+      return tx.compra.update({ where: { id }, data: { ...novo[acao], atualizadoPorId: req.user.id, atualizadoEm: agora } });
+    });
     const rotulo: Record<string, string> = { ENVIAR_APROVACAO: 'Enviado para aprovação', APROVAR: 'Pedido aprovado', DEVOLVER: 'Devolvido para rascunho', MARCAR_ENVIADA: 'Marcado como enviado ao fornecedor', CONFIRMAR_FORNECEDOR: 'Confirmado pelo fornecedor', CONCLUIR: c.status === 'PARCIAL' ? 'Concluído com saldo pendente encerrado' : 'Pedido concluído' };
     await auditar(req, id, 'EDITAR', rotulo[acao] + (motivo ? ` — ${motivo}` : ''), { status: c.status }, { status: atualizado.status });
     return montarFicha(req, id);
@@ -559,10 +565,10 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
     if (c.empresa.comprasExigeAprovacao && c.status === 'SOLICITADA') throw new ErroDeNegocio('A empresa exige aprovação: aprove o pedido antes de receber.', 409);
     let r;
     try {
-      r = await prisma.$transaction((tx) => confirmarRecebimento(tx, {
+      r = await comRetryDeConcorrencia(() => prisma.$transaction((tx) => confirmarRecebimento(tx, {
         empresaId: req.user.empresaId, usuarioId: req.user.id, compraId: id, itens: corpo.itens, idempotencyKey: corpo.idempotencyKey,
         notaFiscalId: corpo.notaFiscalId, observacoes: corpo.observacoes, dataRecebimento: corpo.dataRecebimento ? new Date(`${corpo.dataRecebimento}T12:00:00.000Z`) : undefined,
-      }));
+      })));
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw Conflito('Este recebimento já foi confirmado (chave repetida).');
       throw e;
@@ -691,7 +697,7 @@ export async function compraFichaRoutes(app: FastifyInstance): Promise<void> {
     const envio = await prisma.compraEnvio.create({ data: { empresaId, compraId: id, canal: d.canal, destinatario, status: resultado.status, provedor: resultado.provedor, provedorId: resultado.provedorId ?? null, erro: resultado.erro ?? null, usuarioId: req.user.id } });
     // Só o envio ACEITO pelo provedor muda o status para ENVIADA. Abrir conversa não é envio.
     if (resultado.status === 'ENVIADO' && ['APROVADA', 'SOLICITADA'].includes(e.compra.status)) {
-      await prisma.compra.update({ where: { id }, data: { status: 'ENVIADA', enviadoEm: new Date(), atualizadoPorId: req.user.id, atualizadoEm: new Date() } });
+      await prisma.compra.updateMany({ where: { id, status: e.compra.status }, data: { status: 'ENVIADA', enviadoEm: new Date(), atualizadoPorId: req.user.id, atualizadoEm: new Date() } });
     }
     const rot: Record<string, string> = { ENVIADO: 'enviado', FALHOU: 'falhou', NAO_CONFIGURADO: 'canal não configurado', CONVERSA_ABERTA: 'conversa aberta (envio manual)' };
     await auditar(req, id, 'EDITAR', `Pedido por ${d.canal === 'EMAIL' ? 'e-mail' : 'WhatsApp'}: ${rot[resultado.status]}`, undefined, { canal: d.canal, destinatario, status: resultado.status, erro: resultado.erro ?? null });

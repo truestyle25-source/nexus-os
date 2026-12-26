@@ -162,27 +162,27 @@ export async function getFinanceiro(args: { empresaId: string; de?: string; ate?
     ...(args.filialId ? { filialId: args.filialId } : {}),
     ...(createdAt ? { createdAt } : {}),
   };
-  const lanc = await prisma.financeiro.findMany({
-    where: where as never,
-    orderBy: { createdAt: 'desc' },
-    take: LIMITE_REGISTROS,
-  });
-  const totalNoPeriodo = await prisma.financeiro.count({ where: where as never });
-  const truncado = totalNoPeriodo > lanc.length;
-  const receitas = lanc.filter((l) => l.tipo === 'RECEITA').reduce((s, l) => s + Number(l.valor), 0);
-  const despesas = lanc.filter((l) => l.tipo === 'DESPESA').reduce((s, l) => s + Number(l.valor), 0);
-  const recorte = truncado ? ` (${lanc.length} de ${totalNoPeriodo} lançamentos)` : '';
+  // Totais do período inteiro, somados no banco. Lançamento cancelado aparece na tabela com o
+  // status dele, mas não é receita nem despesa.
+  const [lanc, totalNoPeriodo, somas] = await Promise.all([
+    prisma.financeiro.findMany({ where: where as never, orderBy: { createdAt: 'desc' }, take: 50 }),
+    prisma.financeiro.count({ where: where as never }),
+    prisma.financeiro.groupBy({ by: ['tipo'], where: { ...where, status: { not: 'CANCELADO' } } as never, _sum: { valor: true } }),
+  ]);
+  const soma = (tipo: 'RECEITA' | 'DESPESA') => centavos(somas.find((x) => x.tipo === tipo)?._sum?.valor);
+  const receitas = soma('RECEITA');
+  const despesas = soma('DESPESA');
   return {
     titulo: 'Financeiro',
-    total: lanc.length,
+    total: totalNoPeriodo,
     totalNoPeriodo,
     faturamento: receitas - despesas,
     kpis: [
-      { label: 'Receitas', valor: `R$ ${receitas.toFixed(2)}`, delta: `entradas${recorte}`, subiu: receitas > 0 },
+      { label: 'Receitas', valor: `R$ ${receitas.toFixed(2)}`, delta: 'entradas', subiu: receitas > 0 },
       { label: 'Despesas', valor: `R$ ${despesas.toFixed(2)}`, delta: 'saídas', subiu: false },
-      { label: 'Resultado', valor: `R$ ${(receitas - despesas).toFixed(2)}`, delta: 'no recorte analisado', subiu: receitas - despesas >= 0 },
+      { label: 'Resultado', valor: `R$ ${(receitas - despesas).toFixed(2)}`, delta: 'no período', subiu: receitas - despesas >= 0 },
     ],
-    tabela: lanc.slice(0, 50).map((l) => ({
+    tabela: lanc.map((l) => ({
       data: new Date(l.createdAt).toLocaleDateString('pt-BR'),
       tipo: String(l.tipo),
       categoria: String(l.categoria),
@@ -195,26 +195,23 @@ export async function getFinanceiro(args: { empresaId: string; de?: string; ate?
 
 export async function getEstoque(args: { empresaId: string; filialId?: string }): Promise<FonteRelatorio> {
   const whereEstoque = { empresaId: args.empresaId, ...(args.filialId ? { filialId: args.filialId } : {}) };
-  const itens = await prisma.estoque.findMany({
-    where: whereEstoque,
-    include: { produto: { select: { nome: true } } },
-    take: LIMITE_REGISTROS,
-  });
-  const totalNoPeriodo = await prisma.estoque.count({ where: whereEstoque });
-  const truncado = totalNoPeriodo > itens.length;
-  const criticos = itens.filter((e) => Number(e.quantidade) <= 5);
-  const recorte = truncado ? ` (${itens.length} de ${totalNoPeriodo} itens)` : '';
+  const [itens, totais, criticos] = await Promise.all([
+    prisma.estoque.findMany({ where: whereEstoque, include: { produto: { select: { nome: true } } }, take: 50 }),
+    prisma.estoque.aggregate({ where: whereEstoque, _count: { _all: true }, _sum: { quantidade: true } }),
+    prisma.estoque.count({ where: { ...whereEstoque, quantidade: { lte: 5 } } }),
+  ]);
+  const totalNoPeriodo = totais._count._all;
   return {
     titulo: 'Estoque',
-    total: itens.length,
+    total: totalNoPeriodo,
     totalNoPeriodo,
     faturamento: 0,
     kpis: [
-      { label: 'Itens monitorados', valor: String(itens.length), delta: `linhas${recorte}`, subiu: itens.length > 0 },
-      { label: 'Estoque crítico', valor: String(criticos.length), delta: '<= 5 un', subiu: false },
-      { label: 'Qtd total', valor: String(itens.reduce((s, e) => s + Number(e.quantidade), 0)), delta: 'unidades', subiu: true },
+      { label: 'Itens monitorados', valor: String(totalNoPeriodo), delta: 'linhas', subiu: totalNoPeriodo > 0 },
+      { label: 'Estoque crítico', valor: String(criticos), delta: '<= 5 un', subiu: false },
+      { label: 'Qtd total', valor: String(Number(totais._sum.quantidade ?? 0)), delta: 'unidades', subiu: true },
     ],
-    tabela: itens.slice(0, 50).map((e) => ({
+    tabela: itens.map((e) => ({
       produto: e.produto?.nome ?? e.produtoId,
       quantidade: Number(e.quantidade),
       valorTotal: Number(e.valorTotal),

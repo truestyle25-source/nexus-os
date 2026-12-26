@@ -1,3 +1,4 @@
+import { protegerParaAuditoria } from '../../lib/dados-sensiveis.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -589,7 +590,8 @@ export async function fornecedorFichaRoutes(app: FastifyInstance): Promise<void>
         if (Array.isArray(ant.alteracoes) && (ant.alteracoes as unknown[]).length && 'novo' in ((ant.alteracoes as Array<Record<string, unknown>>)[0] ?? {})) {
           return (ant.alteracoes as Array<{ campo: string; anterior: unknown; novo: unknown }>).map((m, i) => ({ ...base, id: `${a.id}-${i}`, campo: m.campo, anterior: m.anterior, novo: m.novo }));
         }
-        return [{ ...base, campo: null, anterior: a.valorAnterior, novo: a.valorNovo }];
+        // Registros antigos guardavam o cadastro inteiro: os dados bancários saem protegidos.
+        return [{ ...base, campo: null, anterior: protegerParaAuditoria('Fornecedor', a.valorAnterior), novo: protegerParaAuditoria('Fornecedor', a.valorNovo) }];
       }),
     };
   });

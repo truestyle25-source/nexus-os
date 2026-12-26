@@ -17,6 +17,7 @@ import { aplicarMovimento, baixarVendaEmLote, travarEstoquesEmOrdem } from '../e
 import { converterParaUnidadeBaseVenda } from '../estoque/conversao.service.js';
 import { NaoEncontrado, Conflito, ErroDeNegocio, FuncionalidadeNaoConfigurada } from '../../lib/erros.js';
 import { adquirirIdempotencia, concluirIdempotencia, liberarIdempotenciaParaReenvio, ehRejeicaoNaoDefinitiva, IdempotenciaJaConcluida } from '../../lib/idempotencia.js';
+import { ehPedidoDeLojaOnline, estornarEstoqueDaVenda } from './estoque-da-venda.service.js';
 import { comRetryDeConcorrencia } from '../../lib/retry-concorrencia.js';
 import { classificarErro } from '../../lib/resposta-erro.js';
 import { filialDoUsuario, exigirFilialPermitida, filtroDeFilial, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
@@ -1392,35 +1393,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           await tx.comanda.updateMany({ where: { empresaId: user.empresaId, id: { in: [...new Set(itensDaMesa.map((i) => i.comandaId))] }, status: 'PAGA' }, data: { status: 'FECHANDO', vendaId: null, fechadaEm: null } });
         }
 
-        // Estorna EXATAMENTE o que a venda baixou (movimentações VENDA com documento = venda):
-        // produto sem controle de estoque não teve baixa e não ganha estoque; componentes de
-        // kit baixados na venda voltam junto.
-        const baixas = body.estornarEstoque
-          ? await tx.estoqueMovimentacao.groupBy({
-              by: ['produtoId', 'filialId', 'kitProdutoId'],
-              where: { empresaId: venda.empresaId, documento: id, tipo: 'VENDA' },
-              _sum: { quantidade: true },
-            })
-          : [];
-        // P1 — estorno trava as linhas na mesma ordem fixa da venda.
-        await travarEstoquesEmOrdem(tx, baixas.map((b) => ({ filialId: b.filialId, produtoId: b.produtoId })));
-        for (const baixa of baixas) {
-          const quantidade = Math.abs(Number(baixa._sum.quantidade ?? 0));
-          if (quantidade <= 0) continue;
-          await aplicarMovimento(tx, {
-            empresaId: venda.empresaId,
-            filialId: baixa.filialId,
-            produtoId: baixa.produtoId,
-            usuarioId: user.id,
-            tipo: 'DEVOLUCAO',
-            quantidade,
-            motivo: baixa.kitProdutoId ? `${motivoCancelamento} (componente de kit)` : motivoCancelamento,
-            documento: id,
-            origem: 'MANUAL',
-            // Componente de kit volta marcado com o kit de origem (rastreio do estorno).
-            kitProdutoId: baixa.kitProdutoId,
-          });
-        }
+        // Estorna EXATAMENTE o que a venda baixou (PDV ou loja online): produto sem controle de
+        // estoque não ganha saldo e os componentes de kit voltam junto. Trava em ordem fixa (P1).
+        if (body.estornarEstoque) await estornarEstoqueDaVenda(tx, { venda, usuarioId: user.id, motivo: motivoCancelamento, origem: 'MANUAL' });
 
         if (body.estornarFinanceiro) await tx.financeiro.updateMany({ where: { vendaId: id, empresaId: user.empresaId }, data: { status: 'CANCELADO' } });
         // D5 (SIM-C) — o que foi pago com vale-troca volta para o vale (e o vale volta a valer).
@@ -1432,18 +1407,23 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           where: { id: venda.filialId, empresaId: venda.empresaId },
           select: { fusoHorario: true },
         });
-        const diaOperacional = venda.dataOperacional
-          ? venda.dataOperacional.toISOString().slice(0, 10)
-          : dataNoFuso(venda.createdAt, filialVenda?.fusoHorario);
         const hoje = venda.dataOperacional ?? dataOperacionalDate(venda.createdAt, filialVenda?.fusoHorario);
-        const indicador = await tx.indicadorDiario.findUnique({ where: { empresaId_filialId_data: { empresaId: venda.empresaId, filialId: venda.filialId, data: hoje } } });
-        if (body.estornarFinanceiro && indicador) {
-          const faturamento = Math.max(0, Number(indicador.faturamento) - Number(venda.total));
-          const qtd = Math.max(0, indicador.qtdVendas - 1);
-          await tx.indicadorDiario.update({ where: { id: indicador.id }, data: { faturamento, qtdVendas: qtd, ticketMedio: qtd ? faturamento / qtd : 0 } });
+        // Num comando só: dois cancelamentos ao mesmo tempo não perdem o desconto um do outro.
+        // Pedido de loja online não entrou no indicador do dia, então não sai dele.
+        if (body.estornarFinanceiro && !ehPedidoDeLojaOnline(venda)) {
+          await tx.$executeRaw`
+            UPDATE "IndicadorDiario"
+               SET "faturamento" = GREATEST(0, "faturamento" - ${venda.total}),
+                   "qtdVendas" = GREATEST(0, "qtdVendas" - 1),
+                   "ticketMedio" = CASE WHEN "qtdVendas" > 1 THEN ROUND(GREATEST(0, "faturamento" - ${venda.total}) / ("qtdVendas" - 1), 2) ELSE 0 END,
+                   "updatedAt" = CURRENT_TIMESTAMP
+             WHERE "empresaId" = ${venda.empresaId} AND "filialId" = ${venda.filialId} AND "data" = ${hoje.toISOString().slice(0, 10)}::date
+          `;
         }
 
         if (body.estornarFinanceiro && venda.clienteId) {
+          // Trava o cliente antes de somar: cancelamentos simultâneos dele somam um depois do outro.
+          await tx.$queryRaw`SELECT "id" FROM "Cliente" WHERE "id" = ${venda.clienteId} FOR UPDATE`;
           // Agregação no banco (antes: TODAS as vendas do cliente eram carregadas na memória a cada cancelamento).
           const agregado = await tx.venda.aggregate({ where: { empresaId: user.empresaId, clienteId: venda.clienteId, status: 'FINALIZADA' }, _sum: { total: true }, _count: { _all: true }, _max: { createdAt: true } });
           const totalCliente = Number(agregado._sum.total ?? 0);
@@ -1485,7 +1465,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
 
       if (notasAutorizadas.length || pixADevolver > 0) {
         try {
-          await prisma.$transaction(async (tx) => { await cancelarNaTransacao(tx); throw new ValidacaoConcluida(); });
+          await comRetryDeConcorrencia(() => prisma.$transaction(async (tx) => { await cancelarNaTransacao(tx); throw new ValidacaoConcluida(); }));
         } catch (e) {
           if (!(e instanceof ValidacaoConcluida)) throw e;
         }
@@ -1509,7 +1489,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           motivo: motivoCancelamento, autorizadoPorId: autorizacaoCancel?.supervisorId ?? null, manual: body.pixDevolvidoManualmente,
         });
       }
-      const vendaCancelada = await prisma.$transaction(cancelarNaTransacao);
+      const vendaCancelada = await comRetryDeConcorrencia(() => prisma.$transaction(cancelarNaTransacao));
 
       await registrarAuditoria({
         usuarioId: user.id, empresaId: user.empresaId, acao: 'EDITAR', entidade: 'Venda', entidadeId: id,

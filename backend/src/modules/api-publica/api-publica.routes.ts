@@ -79,7 +79,9 @@ export async function apiPublicaRoutes(app: FastifyInstance): Promise<void> {
         usuarioId: user.id, empresaId: user.empresaId, acao: 'EXCLUIR', entidade: 'ChaveApi', entidadeId: id,
         valorAnterior: { status: 'ATIVA' }, valorNovo: { status: 'REVOGADA' }, origem: 'MANUAL', ip: req.ip,
       });
-      return atualizada;
+      // O resumo criptográfico da chave não sai na resposta.
+      const { chaveHash: _hash, ...semHash } = atualizada;
+      return semHash;
     },
   );
 
@@ -91,7 +93,8 @@ export async function apiPublicaRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/v1/estoque', { preHandler: apiKeyAuth('estoque:leitura') }, async (req: FastifyRequest) => {
     const empresaId = (req as any).apiEmpresaId;
-    return prisma.estoque.findMany({ where: { empresaId }, include: { produto: { select: { nome: true, sku: true } }, filial: { select: { nome: true } } }, take: 500 });
+    // `valorTotal` é o custo do estoque: não faz parte do que o escopo de leitura promete.
+    return prisma.estoque.findMany({ where: { empresaId }, select: { id: true, empresaId: true, filialId: true, produtoId: true, quantidade: true, lote: true, local: true, updatedAt: true, produto: { select: { nome: true, sku: true } }, filial: { select: { nome: true } } }, take: 500 });
   });
 
   app.get('/api/v1/vendas', { preHandler: apiKeyAuth('vendas:leitura') }, async (req: FastifyRequest) => {

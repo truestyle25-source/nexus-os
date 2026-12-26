@@ -6,6 +6,7 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { conciliacaoCartao, gerarRecorrencias, historicoDoLancamento, relatorioDivergencias, validarRecorrencia } from './financeiro-avancado.service.js';
+import { exigirFilialPermitida, filialDoUsuario, filtroDeFilial, GESTAO_FINANCEIRO } from '../../lib/escopo-filial.js';
 import { zDia } from '../../lib/data-calendario.js';
 
 const Comp = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use AAAA-MM.');
@@ -17,7 +18,11 @@ export async function financeiroAvancadoRoutes(app: FastifyInstance): Promise<vo
   const criar = [app.authenticate, await permissaoMiddleware('financeiro', 'criar')];
   const editar = [app.authenticate, await permissaoMiddleware('financeiro', 'editar')];
 
-  app.get('/financeiro/:id/historico', { preHandler: ver }, async (req: any) => historicoDoLancamento(req.user.empresaId, z.object({ id: z.string() }).parse(req.params).id));
+  /** Filial a que a pessoa está presa (null = todas), a mesma regra do lançamento manual. */
+  const limite = (req: any) => filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_FINANCEIRO);
+
+  app.get('/financeiro/:id/historico', { preHandler: ver }, async (req: any) =>
+    historicoDoLancamento(req.user.empresaId, z.object({ id: z.string() }).parse(req.params).id, await limite(req)));
 
   const Rec = z.object({
     tipo: z.enum(['RECEITA', 'DESPESA']), categoria: z.string().trim().min(2).max(60), centroCusto: z.string().trim().max(60).optional().nullable(),
@@ -25,12 +30,16 @@ export async function financeiroAvancadoRoutes(app: FastifyInstance): Promise<vo
     periodicidade: z.enum(['MENSAL', 'TRIMESTRAL', 'ANUAL']).default('MENSAL'), inicio: Comp, fim: Comp.optional().nullable(), filialId: z.string().optional().nullable(),
   });
   app.get('/financeiro/recorrencias', { preHandler: ver }, async (req: any) => {
-    const lista = await prisma.financeiroRecorrencia.findMany({ where: { empresaId: req.user.empresaId }, orderBy: [{ ativa: 'desc' }, { descricao: 'asc' }] });
+    const filialId = await limite(req);
+    const lista = await prisma.financeiroRecorrencia.findMany({ where: { empresaId: req.user.empresaId, ...(filialId ? { filialId } : {}) }, orderBy: [{ ativa: 'desc' }, { descricao: 'asc' }] });
     return lista.map((r) => ({ ...r, valor: Number(r.valor) }));
   });
   app.post('/financeiro/recorrencias', { preHandler: criar }, async (req: any, reply: any) => {
     const d = Rec.parse(req.body ?? {});
     validarRecorrencia(d);
+    const presa = await limite(req);
+    exigirFilialPermitida(presa, d.filialId);
+    if (presa) d.filialId = presa;
     if (d.filialId && !(await prisma.filial.findFirst({ where: { id: d.filialId, empresaId: req.user.empresaId }, select: { id: true } }))) throw NaoEncontrado('Filial não encontrada.');
     const r = await prisma.financeiroRecorrencia.create({ data: { ...d, empresaId: req.user.empresaId, criadoPorId: req.user.id } });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'CRIAR', entidade: 'FinanceiroRecorrencia', entidadeId: r.id, valorNovo: d, origem: 'MANUAL', ip: req.ip });
@@ -40,8 +49,12 @@ export async function financeiroAvancadoRoutes(app: FastifyInstance): Promise<vo
   app.put('/financeiro/recorrencias/:id', { preHandler: editar }, async (req: any) => {
     const { id } = z.object({ id: z.string() }).parse(req.params);
     const d = Rec.partial().extend({ ativa: z.boolean().optional() }).parse(req.body ?? {});
-    const antes = await prisma.financeiroRecorrencia.findFirst({ where: { id, empresaId: req.user.empresaId } });
+    const presa = await limite(req);
+    const antes = await prisma.financeiroRecorrencia.findFirst({ where: { id, empresaId: req.user.empresaId, ...(presa ? { filialId: presa } : {}) } });
     if (!antes) throw NaoEncontrado('Recorrência não encontrada.');
+    exigirFilialPermitida(presa, d.filialId);
+    if (presa) delete d.filialId;
+    if (d.filialId && !(await prisma.filial.findFirst({ where: { id: d.filialId, empresaId: req.user.empresaId }, select: { id: true } }))) throw NaoEncontrado('Filial não encontrada.');
     validarRecorrencia({ inicio: d.inicio ?? antes.inicio, fim: d.fim === undefined ? antes.fim : d.fim });
     // Muda só os próximos lançamentos: os já gerados ficam como estão.
     const r = await prisma.financeiroRecorrencia.update({ where: { id }, data: d });
@@ -49,6 +62,6 @@ export async function financeiroAvancadoRoutes(app: FastifyInstance): Promise<vo
     return { ...r, valor: Number(r.valor) };
   });
 
-  app.get('/financeiro/conciliacao-cartao', { preHandler: ver }, async (req: any) => conciliacaoCartao(req.user.empresaId, { ...datas(Periodo.parse(req.query)), contaId: req.query.contaId ?? null, filialId: req.query.filialId ?? null }));
-  app.get('/financeiro/divergencias', { preHandler: ver }, async (req: any) => relatorioDivergencias(req.user.empresaId, datas(Periodo.parse(req.query))));
+  app.get('/financeiro/conciliacao-cartao', { preHandler: ver }, async (req: any) => conciliacaoCartao(req.user.empresaId, { ...datas(Periodo.parse(req.query)), contaId: req.query.contaId ?? null, filialId: filtroDeFilial(await limite(req), req.query.filialId) ?? null }));
+  app.get('/financeiro/divergencias', { preHandler: ver }, async (req: any) => relatorioDivergencias(req.user.empresaId, { ...datas(Periodo.parse(req.query)), filialId: await limite(req) }));
 }

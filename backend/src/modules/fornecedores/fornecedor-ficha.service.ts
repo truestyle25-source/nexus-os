@@ -1,3 +1,4 @@
+import { CAMPOS_BANCARIOS } from '../../lib/dados-sensiveis.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
@@ -34,9 +35,7 @@ export const FORNECEDOR_NA_COMPRA = {
 /** Status que podem receber pedido de compra. Bloqueado e Inativo não recebem. */
 export const STATUS_QUE_RECEBEM_PEDIDO = ['Ativo', 'Crítico'];
 
-export const CAMPOS_BANCARIOS = [
-  'chavePix', 'tipoChavePix', 'banco', 'codigoBanco', 'agencia', 'conta', 'contaDigito', 'tipoConta', 'titular', 'titularDocumento',
-] as const;
+export { CAMPOS_BANCARIOS };
 
 const texto = (max: number) => z.string().trim().max(max).nullable().optional();
 const data = zDataOuInstante().nullable().optional();

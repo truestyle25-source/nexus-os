@@ -179,10 +179,12 @@ export async function cancelarCartaoPdv(empresaId: string, id: string, limiteFil
   const c = await cobrancaDaEmpresa(empresaId, id, limiteFilial);
   const provedor = await provedorCartaoDaEmpresa(empresaId);
   if (provedor && c.idIntencao) {
-    await provedor.cancelar({ idIntencao: c.idIntencao });
+    const retirada = await provedor.cancelar({ idIntencao: c.idIntencao });
     // Confere de novo: o cliente pode ter pago no mesmo instante.
     const s = await provedor.consultar({ idIntencao: c.idIntencao });
-    if (s.aprovado) return consultarCartaoPdv(empresaId, id, limiteFilial);
+    if (s.aprovado || (!retirada && s.terminada)) return consultarCartaoPdv(empresaId, id, limiteFilial);
+    // A maquininha não confirmou o cancelamento: o cliente ainda pode pagar. A cobrança segue pendente.
+    if (!retirada) throw new ErroDeNegocio('A cobrança ainda está na maquininha. Cancele nela, ou aguarde o cliente terminar, e tente de novo.', 409);
   }
   await prisma.cartaoCobranca.updateMany({ where: { id: c.id, status: 'PENDENTE' }, data: { status: 'CANCELADO' } });
   return { id, status: 'CANCELADO' as const, valor: Number(c.valor) };

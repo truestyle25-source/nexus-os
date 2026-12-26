@@ -1,4 +1,5 @@
 
+import { juntarBatidas } from './batidas-relogio.js';
 import { filtroFeriasValidas } from './ferias-status.js';
 import { FastifyInstance } from 'fastify';
 import { Prisma } from '@prisma/client';
@@ -92,6 +93,8 @@ const A4_LARGURA = 595.28; // pt
 
 export type Alinhamento = 'esquerda' | 'centro' | 'direita';
 
+
+const semIndefinidos = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 const textoOpcional = (v: unknown): string | undefined => {
   const t = typeof v === 'string' ? v.trim() : '';
@@ -580,14 +583,18 @@ export async function rhRoutes(app: FastifyInstance) {
     const { id } = req.params as any;
     const anterior = await prisma.funcionario.findFirst({ where: { id, empresaId: req.user.empresaId } });
     if (!anterior) throw new ErroDeNegocio('Funcionário não encontrado nesta empresa.', 404);
-    const data = req.body as any;
+    const data = (req.body ?? {}) as any;
+    // Só muda o que veio no pedido. Campo ausente fica como está; para apagar, mande vazio.
+    const veio = (...campos: string[]) => campos.some((c) => data[c] !== undefined);
+    const seVeio = <T>(campo: string, ler: () => T): T | undefined => (veio(campo) ? ler() : undefined);
+    const texto = (campo: string) => seVeio(campo, () => textoOpcional(data[campo]) ?? null);
     if (data.filialId) { const f=await prisma.filial.findFirst({where:{id:data.filialId,empresaId:req.user.empresaId}}); if(!f)throw new Error('Filial inválida para esta empresa.'); }
     if (data.departamentoId) { const d=await prisma.departamento.findFirst({where:{id:data.departamentoId,empresaId:req.user.empresaId}}); if(!d)throw new Error('Departamento inválido para esta empresa.'); }
     if (data.cargoId) { const c=await prisma.cargo.findFirst({where:{id:data.cargoId,empresaId:req.user.empresaId}}); if(!c)throw new Error('Cargo inválido para esta empresa.'); }
     // Mesma resolução do cadastro: o texto digitado na edição vira o mesmo
     // vínculo, e um rótulo novo continua criando o departamento/cargo.
-    const departamentoId = await resolverDepartamento(req.user.empresaId, data.departamentoTexto, data.departamentoId);
-    const cargoId = await resolverCargo(req.user.empresaId, data.cargoTexto, data.cargoId);
+    const departamentoId = !veio('departamentoTexto', 'departamentoId') ? undefined : await resolverDepartamento(req.user.empresaId, data.departamentoTexto, data.departamentoId);
+    const cargoId = !veio('cargoTexto', 'cargoId') ? undefined : await resolverCargo(req.user.empresaId, data.cargoTexto, data.cargoId);
     if (data.usuarioId) {
       const u = await prisma.usuario.findFirst({ where: { id: data.usuarioId, empresaId: req.user.empresaId } });
       if (!u) throw new Error('Usuário inválido para esta empresa.');
@@ -596,8 +603,8 @@ export async function rhRoutes(app: FastifyInstance) {
     }
     // CPF que não mudou é mantido como está (cadastro antigo não trava a edição de outros campos).
     const cpfMantido = typeof data.cpf === 'string' && anterior.cpf != null && data.cpf.trim() === anterior.cpf;
-    const cpf = cpfMantido ? anterior.cpf : cpfDoCadastro(data.cpf);
-    if (cpf && !cpfMantido) {
+    const cpf = cpfMantido || !veio('cpf') ? anterior.cpf : cpfDoCadastro(data.cpf);
+    if (cpf && cpf !== anterior.cpf) {
       const existe = await prisma.funcionario.findFirst({ where: { cpf: { in: grafiasDoCpf(cpf) }, empresaId: req.user.empresaId, id: { not: id } } });
       if (existe) throw new ErroDeNegocio(`CPF já cadastrado para ${existe.nome}.`, 409);
     }
@@ -618,7 +625,7 @@ export async function rhRoutes(app: FastifyInstance) {
     if (anterior.status === 'ARQUIVADO') throw new ErroDeNegocio('Funcionário arquivado não pode ser editado.', 409);
     const desligamento = dataOpcional(data.dataDesligamento);
     const vaiDesligar = status === 'DESLIGADO' && anterior.status !== 'DESLIGADO';
-    const loginDoFuncionario = textoOpcional(data.usuarioId) ?? null;
+    const loginDoFuncionario = veio('usuarioId') ? textoOpcional(data.usuarioId) ?? null : anterior.usuarioId;
     if (vaiDesligar && loginDoFuncionario && loginDoFuncionario === req.user.id) {
       throw new ErroDeNegocio('Você não pode desligar a si mesmo: isso desativaria o seu próprio login. Peça a outro gestor.', 403);
     }
@@ -627,33 +634,35 @@ export async function rhRoutes(app: FastifyInstance) {
       data: {
         nome: textoOpcional(data.nome),
         cpf,
-        filialId: textoOpcional(data.filialId) ?? null,
+        filialId: texto('filialId'),
         departamentoId,
         cargoId,
-        usuarioId: textoOpcional(data.usuarioId) ?? null,
-        idExternoPonto: textoOpcional(data.idExternoPonto) ?? null,
-        dataAdmissao: dataOpcional(data.dataAdmissao) ?? null,
-        dataNascimento: dataOpcional(data.dataNascimento) ?? null,
-        dataDesligamento: desligamento ?? (status === 'DESLIGADO' ? anterior.dataDesligamento ?? new Date() : null),
-        email: textoOpcional(data.email) ?? null,
-        telefone: textoOpcional(data.telefone) ?? null,
-        rg: textoOpcional(data.rg) ?? null,
-        cep: textoOpcional(data.cep) ?? null,
-        endereco: textoOpcional(data.endereco) ?? null,
-        fotoUrl: textoOpcional(data.fotoUrl) ?? null,
-        salario: data.salario === undefined || data.salario === '' ? null : Number(data.salario),
-        tipoContrato: textoOpcional(data.tipoContrato) ?? null,
-        cargaHoraria: textoOpcional(data.cargaHoraria) ?? null,
-        jornada: textoOpcional(data.jornada) ?? null,
-        horarioEntradaPrevisto: horarioPrevisto(data.horarioEntradaPrevisto, 'Horário previsto de entrada'),
-        horarioSaidaPrevisto: horarioPrevisto(data.horarioSaidaPrevisto, 'Horário previsto de saída'),
-        biometriaId: textoOpcional(data.biometriaId) ?? null,
-        matricula: textoOpcional(data.matricula) ?? null,
-        pis: textoOpcional(data.pis) ?? null,
-        re: textoOpcional(data.re) ?? null,
-        observacoes: textoOpcional(data.observacoes) ?? null,
+        usuarioId: texto('usuarioId'),
+        idExternoPonto: texto('idExternoPonto'),
+        dataAdmissao: seVeio('dataAdmissao', () => dataOpcional(data.dataAdmissao) ?? null),
+        dataNascimento: seVeio('dataNascimento', () => dataOpcional(data.dataNascimento) ?? null),
+        dataDesligamento: desligamento ?? (status === 'DESLIGADO' ? anterior.dataDesligamento ?? new Date() : veio('dataDesligamento', 'status') ? null : undefined),
+        email: texto('email'),
+        telefone: texto('telefone'),
+        rg: texto('rg'),
+        cep: texto('cep'),
+        endereco: texto('endereco'),
+        fotoUrl: texto('fotoUrl'),
+        salario: seVeio('salario', () => (data.salario === '' || data.salario === null ? null : Number(data.salario))),
+        tipoContrato: texto('tipoContrato'),
+        cargaHoraria: texto('cargaHoraria'),
+        jornada: texto('jornada'),
+        horarioEntradaPrevisto: !veio('horarioEntradaPrevisto') ? undefined : horarioPrevisto(data.horarioEntradaPrevisto, 'Horário previsto de entrada'),
+        horarioSaidaPrevisto: !veio('horarioSaidaPrevisto') ? undefined : horarioPrevisto(data.horarioSaidaPrevisto, 'Horário previsto de saída'),
+        biometriaId: texto('biometriaId'),
+        matricula: texto('matricula'),
+        pis: texto('pis'),
+        re: texto('re'),
+        observacoes: texto('observacoes'),
         status,
-        ...beneficiosDoFuncionario(data),
+        ...(veio('valeAlimentacao', 'valorValeAlimentacao', 'valeRefeicao', 'valorValeRefeicao')
+          ? beneficiosDoFuncionario({ valeAlimentacao: anterior.valeAlimentacao, valorValeAlimentacao: anterior.valorValeAlimentacao, valeRefeicao: anterior.valeRefeicao, valorValeRefeicao: anterior.valorValeRefeicao, ...semIndefinidos(data) })
+          : {}),
       },
     });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'Funcionario', entidadeId: id, valorAnterior: anterior, valorNovo: atualizado, origem: 'MANUAL', ip: req.ip });
@@ -1138,6 +1147,8 @@ export async function rhRoutes(app: FastifyInstance) {
   app.post('/ponto/sincronizar/:integracaoId', { preHandler: [(app as any).authenticate, await permissaoMiddleware('ponto', 'editar')] }, async (req:any,reply) => {
     const {integracaoId}=req.params; const integracao=await prisma.integracaoPonto.findFirst({where:{id:integracaoId,empresaId:req.user.empresaId}}); if(!integracao)throw new Error('Integração não encontrada nesta empresa.');
     let session:string|undefined;
+    // Marca o começo: batida feita durante a leitura entra na próxima sincronização, em vez de se perder.
+    const inicioDaSincronizacao=new Date();
     try {
       if(!integracao.senhaCriptografada) throw new Error('Credencial da integração não configurada. Reconfigure a integração.'); const senha=decryptSecret(integracao.senhaCriptografada);
       const loginResp=await chamarEquipamento(integracao.url,'/login.fcgi',{login:integracao.usuario,password:senha});
@@ -1146,11 +1157,28 @@ export async function rhRoutes(app: FastifyInstance) {
       const logs:any[]=[]; let offset=0; const ultimaSync=integracao.ultimaSincronizacao?Math.floor(integracao.ultimaSincronizacao.getTime()/1000):null;
       while(true){const body:any={object:'access_logs',fields:['id','time','event','user_id'],limit:1000,offset};if(ultimaSync)body.where=[{object:'access_logs',field:'time',operator:'>',value:ultimaSync}];const logsResp=await chamarEquipamento(integracao.url,`/load_objects.fcgi?session=${encodeURIComponent(session)}`,body);if(!logsResp.ok)throw new Error(`Falha ao carregar access_logs: HTTP ${logsResp.status}`);const logsBody:any=logsResp.json()??{};const page=Array.isArray(logsBody.access_logs)?logsBody.access_logs:[];logs.push(...page);if(page.length<1000)break;offset+=1000;}
       const logsValidos=logs.filter((l:any)=>Number(l.event)===7 && l.user_id!==undefined && l.time!==undefined).sort((a:any,b:any)=>Number(a.time)-Number(b.time));
-      const porFuncionario=new Map<string,any[]>();
-      for(const log of logsValidos){const func=await prisma.funcionario.findFirst({where:{empresaId:req.user.empresaId,idExternoPonto:String(log.user_id)}});if(!func)continue;const dataLog=new Date(Number(log.time)*1000);const dia=new Date(Date.UTC(dataLog.getUTCFullYear(),dataLog.getUTCMonth(),dataLog.getUTCDate()));const key=`${func.id}:${dia.toISOString().slice(0,10)}`;if(!porFuncionario.has(key))porFuncionario.set(key,[]);porFuncionario.get(key)!.push({func,dataLog,log,dia});}
+      // O dia da batida é o do fuso da empresa: às 21h30 em São Paulo já é o dia seguinte em UTC.
+      const fuso=normalizarFuso((await prisma.empresa.findFirst({where:{id:req.user.empresaId},select:{fusoHorario:true}}))?.fusoHorario);
+      const porDia=new Map<string,{funcionarioId:string;dia:Date;batidas:{hora:Date;id:string}[]}>();
+      for(const log of logsValidos){
+        const func=await prisma.funcionario.findFirst({where:{empresaId:req.user.empresaId,idExternoPonto:String(log.user_id)},select:{id:true}});
+        if(!func)continue;
+        const hora=new Date(Number(log.time)*1000);
+        const data=dataNoFuso(hora,fuso); const chave=`${func.id}:${data}`;
+        if(!porDia.has(chave))porDia.set(chave,{funcionarioId:func.id,dia:new Date(`${data}T00:00:00.000Z`),batidas:[]});
+        porDia.get(chave)!.batidas.push({hora,id:String(log.id)});
+      }
       let processados=0;
-      for(const batidas of porFuncionario.values()){const {func,dia}=batidas[0];const ordered=batidas.slice(0,4);const dados:any={entrada:ordered[0]?.dataLog||null,saidaIntervalo:ordered[1]?.dataLog||null,retornoIntervalo:ordered[2]?.dataLog||null,saida:ordered[3]?.dataLog||null,origem:'PONTO'};const ids=ordered.map((b:any)=>String(b.log.id));const inconsistencia=batidas.length>4?'Mais de quatro batidas no dia; somente as quatro primeiras foram vinculadas aos campos disponíveis.':null;await prisma.ponto.upsert({where:{funcionarioId_data:{funcionarioId:func.id,data:dia}},update:{...dados,idExterno:ids[ids.length-1],inconsistencia},create:{empresaId:req.user.empresaId,funcionarioId:func.id,data:dia,...dados,idExterno:ids[ids.length-1],inconsistencia}});processados++;}
-      await prisma.integracaoPonto.update({where:{id:integracao.id},data:{status:'CONECTADO',ultimaSincronizacao:new Date(),qtdRegistros:processados,erros:Prisma.JsonNull}});
+      for(const {funcionarioId,dia,batidas} of porDia.values()){
+        // Junta com o que já está gravado no dia: a sincronização da tarde não apaga a entrada da manhã.
+        const existente=await prisma.ponto.findUnique({where:{funcionarioId_data:{funcionarioId,data:dia}}});
+        const r=juntarBatidas(existente,batidas.map((b)=>b.hora));
+        const idExterno=batidas[batidas.length-1].id;
+        if(!existente)await prisma.ponto.create({data:{empresaId:req.user.empresaId,funcionarioId,data:dia,...r.batidas,origem:'PONTO',idExterno,inconsistencia:r.inconsistencia}});
+        else if(r.mudou)await prisma.ponto.update({where:{id:existente.id},data:{...r.batidas,falta:false,idExterno,inconsistencia:r.inconsistencia}});
+        processados++;
+      }
+      await prisma.integracaoPonto.update({where:{id:integracao.id},data:{status:'CONECTADO',ultimaSincronizacao:inicioDaSincronizacao,qtdRegistros:processados,erros:Prisma.JsonNull}});
       await chamarEquipamento(integracao.url,`/logout.fcgi?session=${encodeURIComponent(session)}`).catch(()=>undefined);
       await registrarAuditoria({usuarioId:req.user.id,empresaId:req.user.empresaId,acao:'SINCRONIZAR',entidade:'IntegracaoPonto',entidadeId:integracao.id,origem:'PONTO',ip:req.ip,contexto:`Control iD: ${processados} registros processados`});
       return {ok:true,processados,status:'CONECTADO',metodoOficial:['POST /login.fcgi','POST /load_objects.fcgi','POST /logout.fcgi']};

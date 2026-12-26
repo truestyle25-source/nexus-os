@@ -4,6 +4,8 @@ import ExcelJS from 'exceljs';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
+import { temPermissao } from '../../lib/permissoes.js';
+import { mascararBancario } from './fornecedor-ficha.service.js';
 import { createRateLimiter } from '../../middlewares/rateLimiter.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import {
@@ -72,6 +74,9 @@ function slugData(): string {
 }
 
 export async function fornecedoresRoutes(app: FastifyInstance): Promise<void> {
+  // Dados bancários só para quem tem `fornecedores.administrar` (mesma regra da ficha).
+  const semBancarioSeNaoPode = async <T extends Record<string, unknown>>(req: FastifyRequest, f: T): Promise<T> =>
+    mascararBancario(f, await temPermissao(req.user.id, 'fornecedores', 'administrar'));
   const iaLimiter = createRateLimiter(20, 60_000);
 
   // POST /api/v1/fornecedores — cria e audita (Seção 11 + 32).
@@ -92,7 +97,7 @@ export async function fornecedoresRoutes(app: FastifyInstance): Promise<void> {
         ip: req.ip,
         contexto: 'Aba Fornecedores (modal ADD) — Seção 11 v2',
       });
-      return reply.send(fornecedor);
+      return reply.send(await semBancarioSeNaoPode(req, fornecedor));
     },
   );
 
@@ -179,7 +184,7 @@ export async function fornecedoresRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate, await permissaoMiddleware('fornecedores', 'visualizar')] },
     async (req: FastifyRequest) => {
       const { id } = req.params as { id: string };
-      return getById(id, req.user.empresaId);
+      return semBancarioSeNaoPode(req, await getById(id, req.user.empresaId));
     },
   );
 
@@ -210,7 +215,7 @@ export async function fornecedoresRoutes(app: FastifyInstance): Promise<void> {
         ip: req.ip,
         contexto: 'Aba Fornecedores — Seção 11 v2',
       });
-      return atualizado;
+      return semBancarioSeNaoPode(req, atualizado);
     },
   );
 }

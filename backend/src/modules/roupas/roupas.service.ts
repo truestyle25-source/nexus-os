@@ -10,7 +10,9 @@ import { randomInt } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
-import { criarEstoqueParaProduto, aplicarMovimento } from '../estoque/estoque.service.js';
+import { comRetryDeConcorrencia } from '../../lib/retry-concorrencia.js';
+import { criarEstoqueParaProduto } from '../estoque/estoque.service.js';
+import { devolverItensAoEstoque } from '../vendas/estoque-da-venda.service.js';
 import { situacaoPixDaVenda } from '../payments/pix-devolucao.js';
 
 type Tx = Prisma.TransactionClient;
@@ -169,6 +171,21 @@ class SimulacaoDevolucao extends Error {
 }
 
 /**
+ * Quanto da venda o cliente pagou de verdade (e ainda não recebeu de volta em dinheiro ou PIX).
+ * Vale-troca e crediário não são dinheiro que entrou: a parte paga assim só volta em vale. No
+ * crediário, contam as parcelas já recebidas.
+ */
+async function pagoADevolver(tx: Tx, empresaId: string, venda: { id: string; total: unknown }): Promise<number> {
+  const [pagamentos, recebido, devolvido] = await Promise.all([
+    tx.vendaPagamento.findMany({ where: { vendaId: venda.id }, select: { forma: true, valor: true, referencia: true } }),
+    tx.crediarioRecebimento.aggregate({ where: { empresaId, estornadoEm: null, parcela: { contrato: { vendaId: venda.id } } }, _sum: { principal: true } }),
+    tx.devolucaoVenda.aggregate({ where: { empresaId, vendaId: venda.id, destino: { in: ['DINHEIRO', 'PIX'] } }, _sum: { valor: true } }),
+  ]);
+  const semDinheiro = pagamentos.filter((x) => x.forma === 'OUTRO' && /^(VT-|CRED-)/i.test(x.referencia?.trim() ?? '')).reduce((s, x) => s + Number(x.valor), 0);
+  return arred2(Math.max(0, Number(venda.total) - semDinheiro + Number(recebido._sum.principal ?? 0) - Number(devolvido._sum.valor ?? 0)));
+}
+
+/**
  * Núcleo da devolução, dentro de uma transação: volta ao estoque (DEVOLUCAO) e entrega o
  * valor pago pelas peças (descontos proporcionais) pelo destino escolhido:
  *  - VALE_TROCA: gera o vale (como sempre foi);
@@ -192,7 +209,11 @@ async function devolverNaTransacao(tx: Tx, p: PedidoDevolucao, simular: boolean)
   const fatorGeral = subtotalVenda > 0 ? Number(venda.total) / subtotalVenda : 1;
   const linhas: Array<{ produtoId: string; nome: string; quantidade: number; valor: number }> = [];
   const nomes = new Map((await tx.produto.findMany({ where: { empresaId: p.empresaId, id: { in: p.itens.map((i) => i.produtoId) } }, select: { id: true, nome: true } })).map((x) => [x.id, x.nome]));
-  for (const pedido of p.itens) {
+  // O mesmo produto pode vir em mais de uma linha: soma antes de conferir o limite.
+  const pedidos = new Map<string, number>();
+  for (const i of p.itens) pedidos.set(i.produtoId, Math.round(((pedidos.get(i.produtoId) ?? 0) + i.quantidade) * 1000) / 1000);
+  const voltas: Array<{ produtoId: string; quantidade: number; vendida: number; jaDevolvida: number }> = [];
+  for (const pedido of [...pedidos].map(([produtoId, quantidade]) => ({ produtoId, quantidade }))) {
     const itensDoProduto = venda.itens.filter((i) => i.produtoId === pedido.produtoId);
     const vendida = itensDoProduto.reduce((s, i) => s + Number(i.quantidade), 0);
     if (!vendida) throw new ErroDeNegocio('Este produto não está nesta venda.', 422);
@@ -201,13 +222,17 @@ async function devolverNaTransacao(tx: Tx, p: PedidoDevolucao, simular: boolean)
     const totalLinha = itensDoProduto.reduce((s, i) => s + Number(i.total), 0);
     const valor = arred2((totalLinha / vendida) * pedido.quantidade * fatorGeral);
     linhas.push({ produtoId: pedido.produtoId, nome: nomes.get(pedido.produtoId) ?? '', quantidade: pedido.quantidade, valor });
-    await aplicarMovimento(tx, {
-      empresaId: p.empresaId, filialId: venda.filialId, produtoId: pedido.produtoId, usuarioId: p.usuarioId, tipo: 'DEVOLUCAO', quantidade: pedido.quantidade,
-      motivo: `Troca/devolução da venda ${venda.id.slice(-8)}: ${p.motivo}`.slice(0, 300), documento: venda.id, origem: 'MANUAL',
-    });
+    voltas.push({ produtoId: pedido.produtoId, quantidade: pedido.quantidade, vendida, jaDevolvida: jaDevolvido.get(pedido.produtoId) ?? 0 });
   }
+  await devolverItensAoEstoque(tx, { venda, usuarioId: p.usuarioId, motivo: `Troca/devolução da venda ${venda.id.slice(-8)}: ${p.motivo}`, itens: voltas });
   const valor = arred2(linhas.reduce((s, l) => s + l.valor, 0));
   if (!(valor > 0)) throw new ErroDeNegocio('Estes itens não têm valor a devolver.', 422);
+  if (destino !== 'VALE_TROCA') {
+    const pago = await pagoADevolver(tx, p.empresaId, venda);
+    if (valor > pago + 0.005) {
+      throw new ErroDeNegocio(`Desta venda, só R$ ${pago.toFixed(2).replace('.', ',')} podem voltar em dinheiro ou PIX: o restante foi pago com crediário ou vale-troca. Devolva em vale-troca.`, 422);
+    }
+  }
 
   let vale: { id: string; codigo: string; saldo: unknown; validade: Date | null } | null = null;
   let caixaId: string | null = null;
@@ -264,7 +289,7 @@ async function devolverNaTransacao(tx: Tx, p: PedidoDevolucao, simular: boolean)
 /** Roda a devolução inteira e desfaz tudo: devolve o valor exato e quantas devoluções a venda já tinha. */
 export async function simularDevolucao(p: PedidoDevolucao): Promise<{ valor: number; anteriores: number }> {
   try {
-    await prisma.$transaction((tx) => devolverNaTransacao(tx, p, true));
+    await comRetryDeConcorrencia(() => prisma.$transaction((tx) => devolverNaTransacao(tx, p, true)));
   } catch (e) {
     if (e instanceof SimulacaoDevolucao) return e.resultado;
     throw e;
@@ -277,7 +302,7 @@ export async function simularDevolucao(p: PedidoDevolucao): Promise<{ valor: num
  * elas em vale-troca, dinheiro (gaveta) ou PIX (já devolvido pelo provedor; ver a rota).
  */
 export async function devolverItens(p: PedidoDevolucao) {
-  return prisma.$transaction((tx) => devolverNaTransacao(tx, p, false));
+  return comRetryDeConcorrencia(() => prisma.$transaction((tx) => devolverNaTransacao(tx, p, false)));
 }
 
 /** O que ainda dá para devolver de uma venda (para a tela de troca). */

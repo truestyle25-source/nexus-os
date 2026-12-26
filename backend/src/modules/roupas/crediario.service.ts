@@ -26,6 +26,7 @@ type Tx = Prisma.TransactionClient;
 type Db = Tx | typeof prisma;
 const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 const DIA = 86_400_000;
+const PREFIXO_BAIXA = 'FIN:';
 export const REF_CREDIARIO = /^CRED-(\d{1,2})$/i;
 
 /** Data (AAAA-MM-DD) em Brasília. */
@@ -59,6 +60,25 @@ export function encargos(saldo: number, vencimento: Date, hoje: Date, multaPct: 
   const dias = Math.max(0, Math.round((Date.parse(`${diaBr(hoje)}T00:00:00Z`) - Date.parse(`${diaBr(vencimento)}T00:00:00Z`)) / DIA));
   if (dias <= 0 || saldo <= 0) return { diasAtraso: 0, multa: 0, juros: 0 };
   return { diasAtraso: dias, multa: r2(saldo * Math.min(multaPct, 2) / 100), juros: r2(saldo * (moraMensalPct / 100 / 30) * dias) };
+}
+
+type RecebimentoDaParcela = { principal: unknown; multa: unknown; juros: unknown; estornadoEm: Date | null; createdAt: Date };
+/**
+ * Multa e juros que a parcela ainda deve hoje. O pagamento cobre primeiro os encargos, então um
+ * pagamento que abateu principal deixou a multa e os juros quitados até aquele dia (ou eles foram
+ * dispensados): dali em diante corre só o juro sobre o que sobrou. Sem isso, cada pagamento
+ * parcial cobrava a multa e os juros inteiros de novo.
+ */
+export function encargosDaParcela(p: { valor: unknown; valorPago: unknown; vencimento: Date; recebimentos: RecebimentoDaParcela[] }, hoje: Date, multaPct: number, moraMensalPct: number) {
+  const saldo = r2(Number(p.valor) - Number(p.valorPago));
+  const cheio = encargos(saldo, p.vencimento, hoje, multaPct, moraMensalPct);
+  if (!cheio.diasAtraso) return cheio;
+  const aposVencer = p.recebimentos.filter((r) => !r.estornadoEm && diaBr(r.createdAt) > diaBr(p.vencimento)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const ultimo = aposVencer.reduce((u, r, i) => (Number(r.principal) > 0 ? i : u), -1);
+  const desdeOUltimo = ultimo >= 0 ? encargos(saldo, aposVencer[ultimo].createdAt, hoje, 0, moraMensalPct) : cheio;
+  const so = aposVencer.slice(ultimo + 1);
+  const pago = (campo: 'multa' | 'juros') => so.reduce((t, r) => t + Number(r[campo]), 0);
+  return { diasAtraso: cheio.diasAtraso, multa: r2(Math.max(0, desdeOUltimo.multa - pago('multa'))), juros: r2(Math.max(0, desdeOUltimo.juros - pago('juros'))) };
 }
 
 async function params(empresaId: string) {
@@ -180,10 +200,13 @@ export async function receberParcela(empresaId: string, usuarioId: string, parce
   return prisma.$transaction(async (tx) => {
     const trava = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "CrediarioParcela" WHERE "id" = ${parcelaId} AND "empresaId" = ${empresaId} FOR UPDATE`;
     if (!trava.length) throw NaoEncontrado('Parcela não encontrada.');
-    const p = await tx.crediarioParcela.findUniqueOrThrow({ where: { id: parcelaId }, include: { contrato: { select: { id: true, numero: true, filialId: true, status: true, clienteId: true } } } });
+    // Quem esperou a trava com a MESMA chave recebe o recebimento que acabou de ser gravado.
+    const repetido = await tx.crediarioRecebimento.findUnique({ where: { empresaId_chave: { empresaId, chave: d.chave } } });
+    if (repetido) return { recebimento: repetido, duplicado: true };
+    const p = await tx.crediarioParcela.findUniqueOrThrow({ where: { id: parcelaId }, include: { recebimentos: true, contrato: { select: { id: true, numero: true, filialId: true, status: true, clienteId: true } } } });
     if (p.status !== 'ABERTA' || p.contrato.status !== 'ABERTO') throw Conflito('Esta parcela não está em aberto.');
     const saldo = r2(Number(p.valor) - Number(p.valorPago));
-    const enc = d.dispensarEncargos ? { diasAtraso: 0, multa: 0, juros: 0 } : encargos(saldo, p.vencimento, hoje, cfg.multa, cfg.mora);
+    const enc = d.dispensarEncargos ? { diasAtraso: 0, multa: 0, juros: 0 } : encargosDaParcela(p, hoje, cfg.multa, cfg.mora);
     const valor = r2(d.valor);
     const devido = r2(saldo + enc.multa + enc.juros);
     if (valor > devido + 0.001) throw new ErroDeNegocio(`Valor acima do devido (R$ ${devido.toFixed(2)}).`, 422);
@@ -197,7 +220,7 @@ export async function receberParcela(empresaId: string, usuarioId: string, parce
       await tx.movimentacaoCaixa.create({ data: { caixaId: cx.id, tipo: 'RECEBIMENTO', valor, motivo: `Crediário ${p.contrato.numero} · parcela ${p.numero}`, usuarioId, origem: 'MANUAL' } });
     }
     const encargosFin = multa + juros > 0 ? await tx.financeiro.create({ data: { empresaId, filialId: p.contrato.filialId, tipo: 'RECEITA', categoria: 'crediario-encargos', descricao: `Multa e juros · crediário ${p.contrato.numero} parcela ${p.numero}`, valor: r2(multa + juros), status: 'PAGO', pagoEm: hoje, origem: 'MANUAL' } }) : null;
-    const rec = await tx.crediarioRecebimento.create({ data: { empresaId, parcelaId, principal, juros, multa, total: valor, forma: d.forma, caixaId, usuarioId, chave: d.chave, encargosFinanceiroId: encargosFin?.id ?? null } });
+    const rec = await tx.crediarioRecebimento.create({ data: { empresaId, parcelaId, principal, juros, multa, total: valor, forma: d.forma, caixaId, usuarioId, chave: d.chave, encargosFinanceiroId: encargosFin?.id ?? null, createdAt: hoje } });
     const pagoAgora = r2(Number(p.valorPago) + principal);
     const quitou = pagoAgora >= Number(p.valor) - 0.001;
     await tx.crediarioParcela.update({ where: { id: p.id }, data: { valorPago: pagoAgora, ...(quitou ? { status: 'PAGA', pagoEm: hoje } : {}) } });
@@ -213,6 +236,32 @@ export async function receberParcela(empresaId: string, usuarioId: string, parce
   });
 }
 
+/**
+ * Parcela baixada pelo Financeiro (à mão ou pela cobrança do provedor): registra o recebimento no
+ * crediário, na mesma transação, para a parcela não continuar em aberto e ser cobrada de novo.
+ * Devolve o principal que faltava, ou null quando o lançamento não é de crediário.
+ */
+export async function quitarParcelaPelaBaixa(tx: Tx, p: { empresaId: string; financeiroId: string; usuarioId?: string | null; pagoEm: Date; chave: string }): Promise<number | null> {
+  const [trava] = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "CrediarioParcela" WHERE "financeiroId" = ${p.financeiroId} AND "empresaId" = ${p.empresaId} FOR UPDATE`;
+  if (!trava) return null;
+  const parcela = await tx.crediarioParcela.findUniqueOrThrow({ where: { id: trava.id } });
+  if (parcela.status !== 'ABERTA') return null;
+  const principal = r2(Number(parcela.valor) - Number(parcela.valorPago));
+  await tx.crediarioRecebimento.create({ data: { empresaId: p.empresaId, parcelaId: parcela.id, principal, total: principal, forma: 'FINANCEIRO', usuarioId: p.usuarioId ?? null, chave: `${PREFIXO_BAIXA}${p.chave}`.slice(0, 200), createdAt: p.pagoEm } });
+  await tx.crediarioParcela.update({ where: { id: parcela.id }, data: { valorPago: parcela.valor, status: 'PAGA', pagoEm: p.pagoEm } });
+  if (!(await tx.crediarioParcela.count({ where: { contratoId: parcela.contratoId, status: 'ABERTA' } }))) await tx.crediarioContrato.updateMany({ where: { id: parcela.contratoId, status: 'ABERTO' }, data: { status: 'QUITADO' } });
+  return principal;
+}
+
+/** O provedor estornou o pagamento que tinha baixado a parcela: ela volta a ficar em aberto. */
+export async function reabrirParcelaPelaBaixa(tx: Tx, p: { empresaId: string; financeiroId: string; chave: string; motivo: string }): Promise<void> {
+  const rec = await tx.crediarioRecebimento.findUnique({ where: { empresaId_chave: { empresaId: p.empresaId, chave: `${PREFIXO_BAIXA}${p.chave}`.slice(0, 200) } }, include: { parcela: true } });
+  if (!rec || rec.estornadoEm || rec.parcela.financeiroId !== p.financeiroId) return;
+  await tx.crediarioRecebimento.update({ where: { id: rec.id }, data: { estornadoEm: new Date(), motivoEstorno: p.motivo.slice(0, 200) } });
+  await tx.crediarioParcela.update({ where: { id: rec.parcelaId }, data: { valorPago: r2(Math.max(0, Number(rec.parcela.valorPago) - Number(rec.principal))), status: 'ABERTA', pagoEm: null } });
+  await tx.crediarioContrato.updateMany({ where: { id: rec.parcela.contratoId, status: 'QUITADO' }, data: { status: 'ABERTO' } });
+}
+
 export async function estornarRecebimento(empresaId: string, usuarioId: string, recebimentoId: string, motivo: string) {
   if (!(motivo && motivo.trim().length >= 5)) throw new ErroDeNegocio('Informe o motivo do estorno.', 422);
   return prisma.$transaction(async (tx) => {
@@ -220,13 +269,22 @@ export async function estornarRecebimento(empresaId: string, usuarioId: string, 
     if (!r) throw NaoEncontrado('Recebimento não encontrado.');
     const marcou = await tx.crediarioRecebimento.updateMany({ where: { id: r.id, estornadoEm: null }, data: { estornadoEm: new Date(), estornadoPorId: usuarioId, motivoEstorno: motivo.trim() } });
     if (marcou.count !== 1) throw Conflito('Este recebimento já foi estornado.');
+    if (r.parcela.financeiroId && r.chave.startsWith(PREFIXO_BAIXA)) {
+      const f = await tx.financeiro.findUnique({ where: { id: r.parcela.financeiroId }, select: { pagamentoExternoId: true } });
+      if (f?.pagamentoExternoId) throw Conflito('Pagamento confirmado pelo provedor da cobrança: estorne no provedor e a parcela reabre sozinha.');
+      const conciliado = await tx.conciliacaoBancaria.findFirst({ where: { empresaId, financeiroId: r.parcela.financeiroId, desfeitaEm: null }, select: { id: true } });
+      if (conciliado) throw Conflito('Lançamento conciliado com o extrato: desfaça a conciliação no Fluxo de Caixa antes.');
+    }
     if (r.caixaId) {
       const cx = await tx.caixa.findFirst({ where: { id: r.caixaId, status: 'ABERTO' }, select: { id: true, saldo: true } });
       if (!cx) throw Conflito('O caixa deste recebimento já foi fechado: devolva o dinheiro por uma sangria e registre o estorno com o gestor.');
       await tx.caixa.update({ where: { id: cx.id }, data: { saldo: { decrement: Number(r.total) } } });
       await tx.movimentacaoCaixa.create({ data: { caixaId: cx.id, tipo: 'ESTORNO', valor: Number(r.total), motivo: `Estorno crediário ${r.parcela.contrato.numero} · parcela ${r.parcela.numero}: ${motivo.trim()}`, usuarioId, origem: 'MANUAL' } });
     }
-    const valorPago = r2(Math.max(0, Number(r.parcela.valorPago) - Number(r.principal)));
+    // Relê sob trava: outro recebimento da mesma parcela pode ter entrado agora.
+    await tx.$queryRaw`SELECT "id" FROM "CrediarioParcela" WHERE "id" = ${r.parcelaId} FOR UPDATE`;
+    const agora = await tx.crediarioParcela.findUniqueOrThrow({ where: { id: r.parcelaId }, select: { valorPago: true } });
+    const valorPago = r2(Math.max(0, Number(agora.valorPago) - Number(r.principal)));
     await tx.crediarioParcela.update({ where: { id: r.parcelaId }, data: { valorPago, status: 'ABERTA', pagoEm: null } });
     await tx.crediarioContrato.updateMany({ where: { id: r.parcela.contrato.id, status: 'QUITADO' }, data: { status: 'ABERTO' } });
     if (r.encargosFinanceiroId) await tx.financeiro.updateMany({ where: { id: r.encargosFinanceiroId, empresaId }, data: { status: 'CANCELADO' } });
@@ -258,16 +316,16 @@ export async function carteira(empresaId: string, f: { filialId?: string | null;
   };
 }
 
-export async function extratoDoCliente(empresaId: string, clienteId: string, hoje = new Date()) {
+export async function extratoDoCliente(empresaId: string, clienteId: string, hoje = new Date(), filialId: string | null = null) {
   const cfg = await params(empresaId);
   const [cad, contratos] = await Promise.all([
     prisma.crediarioCliente.findUnique({ where: { empresaId_clienteId: { empresaId, clienteId } } }),
-    prisma.crediarioContrato.findMany({ where: { empresaId, clienteId }, orderBy: { numero: 'desc' }, include: { itens: { orderBy: { numero: 'asc' }, include: { recebimentos: { orderBy: { createdAt: 'asc' } } } } } }),
+    prisma.crediarioContrato.findMany({ where: { empresaId, clienteId, ...(filialId ? { filialId } : {}) }, orderBy: { numero: 'desc' }, include: { itens: { orderBy: { numero: 'asc' }, include: { recebimentos: { orderBy: { createdAt: 'asc' } } } } } }),
   ]);
   const sit = await situacaoDoCliente(prisma, empresaId, clienteId, hoje);
   return {
     cadastro: cad, ...sit, disponivel: cad ? r2(Number(cad.limite) - sit.saldoDevedor) : 0,
-    contratos: contratos.map((c) => ({ ...c, itens: c.itens.map((p) => { const saldo = r2(Number(p.valor) - Number(p.valorPago)); const e = p.status === 'ABERTA' ? encargos(saldo, p.vencimento, hoje, cfg.multa, cfg.mora) : null; return { ...p, saldo, encargosHoje: e, devidoHoje: e ? r2(saldo + e.multa + e.juros) : 0 }; }) })),
+    contratos: contratos.map((c) => ({ ...c, itens: c.itens.map((p) => { const saldo = r2(Number(p.valor) - Number(p.valorPago)); const e = p.status === 'ABERTA' ? encargosDaParcela(p, hoje, cfg.multa, cfg.mora) : null; return { ...p, saldo, encargosHoje: e, devidoHoje: e ? r2(saldo + e.multa + e.juros) : 0 }; }) })),
   };
 }
 

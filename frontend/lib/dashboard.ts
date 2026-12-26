@@ -156,7 +156,8 @@ export function comFuso(data: string, hora: string): string {
   const abs = Math.abs(offset);
   const hh = String(Math.floor(abs / 60)).padStart(2, '0');
   const mm = String(abs % 60).padStart(2, '0');
-  return `${data}T${hora}:00${sinal}${hh}:${mm}`;
+  // O fim do dia vai até o último instante: com 23:59:00, as vendas do último minuto ficavam de fora.
+  return `${data}T${hora}:${hora === '23:59' ? '59.999' : '00'}${sinal}${hh}:${mm}`;
 }
 
 /** Intervalo do preset, sempre em datas locais do navegador. */

@@ -139,9 +139,8 @@ export async function montarGrafico(
     const p = lerPeriodo(args.de, args.ate);
     const createdAt = filtroCreatedAt(p, p.de || p.ate ? await fusoDaEmpresa(empresaId) : null);
     const lanc = await prisma.financeiro.findMany({
-      where: { empresaId, ...(args.filialId ? { filialId: args.filialId } : {}), ...(createdAt ? { createdAt } : {}) } as never,
+      where: { empresaId, ...(args.filialId ? { filialId: args.filialId } : {}), ...(createdAt ? { createdAt } : {}), status: { not: 'CANCELADO' } } as never,
       select: { createdAt: true, valor: true, tipo: true },
-      take: 2000,
     });
     const dias = agruparPorDia(
       lanc.map((l) => ({

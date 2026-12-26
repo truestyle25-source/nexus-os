@@ -38,8 +38,14 @@ export async function crediarioCondicionalRoutes(app: FastifyInstance) {
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: antes ? 'EDITAR' : 'CRIAR', entidade: 'CrediarioCliente', entidadeId: r.id, valorAnterior: antes ?? undefined, valorNovo: { limite: d.limite, status: r.status, motivoBloqueio: r.motivoBloqueio, aceitaAvisos: r.aceitaAvisos }, origem: 'MANUAL', ip: req.ip, contexto: 'Crediário: limite/situação do cliente' });
     return r;
   });
-  app.get('/crediario/clientes/:id', verCliente, async (req: any) => extratoDoCliente(req.user.empresaId, idParam.parse(req.params).id));
-  app.get('/crediario/contratos/:id/carne', verCliente, async (req: any) => carneDoContrato(req.user.empresaId, idParam.parse(req.params).id));
+  app.get('/crediario/clientes/:id', verCliente, async (req: any) => extratoDoCliente(req.user.empresaId, idParam.parse(req.params).id, undefined, await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS)));
+  app.get('/crediario/contratos/:id/carne', verCliente, async (req: any) => {
+    const id = idParam.parse(req.params).id;
+    const c = await prisma.crediarioContrato.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { filialId: true } });
+    if (!c) throw NaoEncontrado('Contrato não encontrado.');
+    exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS), c.filialId);
+    return carneDoContrato(req.user.empresaId, id);
+  });
   app.post('/crediario/parcelas/:id/receber', receber, async (req: any) => {
     const d = z.object({ valor: z.number().positive().max(1_000_000), forma: z.enum(['DINHEIRO', 'PIX', 'CARTAO_DEBITO', 'CARTAO_CREDITO', 'TRANSFERENCIA']), dispensarEncargos: z.boolean().optional() }).parse(req.body);
     const chave = String(req.headers['x-idempotency-key'] ?? '').trim();
@@ -56,6 +62,9 @@ export async function crediarioCondicionalRoutes(app: FastifyInstance) {
   app.post('/crediario/recebimentos/:id/estornar', estornar, async (req: any) => {
     const id = idParam.parse(req.params).id;
     const { motivo } = z.object({ motivo: z.string().trim().min(5).max(200) }).parse(req.body);
+    const rec = await prisma.crediarioRecebimento.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { parcela: { select: { contrato: { select: { filialId: true } } } } } });
+    if (!rec) throw NaoEncontrado('Recebimento não encontrado.');
+    exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS), rec.parcela.contrato.filialId);
     const r = await estornarRecebimento(req.user.empresaId, req.user.id, id, motivo);
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EDITAR', entidade: 'CrediarioRecebimento', entidadeId: id, valorNovo: { estornado: true, motivo }, origem: 'MANUAL', ip: req.ip, contexto: 'Crediário: recebimento estornado' });
     return r;

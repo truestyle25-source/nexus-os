@@ -49,7 +49,7 @@ import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { chamarML } from './mercadolivre-api.client.js';
 import { adquirirIdempotencia, concluirIdempotencia } from '../../lib/idempotencia.js';
 import { dataOperacionalDate } from '../../lib/fuso.js';
-import { aplicarMovimento } from '../estoque/estoque.service.js';
+import { baixarPedidoOnline, estornarEstoqueDaVenda } from '../vendas/estoque-da-venda.service.js';
 import { falhaIgnorada } from '../../lib/logger.js';
 
 // ---------------------------------------------------------------------------
@@ -761,36 +761,22 @@ async function atualizarDesfechoPedido(
     const atual = await tx.venda.findUnique({ where: { id: venda.id }, include: { itens: true } });
     if (!atual) return 'semAlteracao';
     const documento = `ml:order:${contexto.pedidoId}`;
-    const movimentos = await tx.estoqueMovimentacao.findMany({
-      where: { empresaId: contexto.empresaId, documento, tipo: { in: ['VENDA', 'DEVOLUCAO'] } },
-      select: { tipo: true },
-    });
-    const baixado = movimentos.some((m) => m.tipo === 'VENDA');
-    const devolvido = movimentos.some((m) => m.tipo === 'DEVOLUCAO');
+    const baixado = await tx.estoqueMovimentacao.count({ where: { empresaId: contexto.empresaId, documento, tipo: 'VENDA' } }) > 0;
 
     // Reserva/baixa qualquer pedido ainda ativo para que a próxima publicação
     // automática de estoque não devolva ao anúncio uma unidade já vendida.
-    if (contexto.aplicarEstoque && novoStatus !== 'CANCELADA' && !baixado) {
-      for (const item of atual.itens) {
-        await aplicarMovimento(tx, {
-          empresaId: contexto.empresaId, filialId: contexto.filialId,
-          produtoId: item.produtoId, usuarioId: contexto.usuarioId, tipo: 'VENDA',
-          quantidade: Number(item.quantidade), motivo: `Pedido Mercado Livre ${contexto.pedidoId}`,
-          documento, origem: 'INTEGRACAO',
-        });
-      }
+    // Venda já cancelada no NEXUS não baixa de novo.
+    if (contexto.aplicarEstoque && novoStatus !== 'CANCELADA' && atual.status !== 'CANCELADA' && !baixado) {
+      await baixarPedidoOnline(tx, {
+        empresaId: contexto.empresaId, filialId: atual.filialId, usuarioId: contexto.usuarioId, documento,
+        motivo: `Pedido Mercado Livre ${contexto.pedidoId}`,
+        itens: atual.itens.map((i) => ({ produtoId: i.produtoId, quantidade: Number(i.quantidade) })),
+      });
     }
-    // Cancelamento devolve ao saldo apenas uma vez, na mesma transação da
-    // mudança de estado. Devoluções físicas seguem como fluxo pós-venda.
-    if (novoStatus === 'CANCELADA' && baixado && !devolvido) {
-      for (const item of atual.itens) {
-        await aplicarMovimento(tx, {
-          empresaId: contexto.empresaId, filialId: contexto.filialId,
-          produtoId: item.produtoId, usuarioId: contexto.usuarioId, tipo: 'DEVOLUCAO',
-          quantidade: Number(item.quantidade), motivo: `Cancelamento Mercado Livre ${contexto.pedidoId}`,
-          documento, origem: 'INTEGRACAO',
-        });
-      }
+    // Cancelamento devolve ao saldo só o que ainda não voltou, na filial que baixou e na mesma
+    // transação da mudança de estado. Devoluções físicas seguem como fluxo pós-venda.
+    if (novoStatus === 'CANCELADA') {
+      await estornarEstoqueDaVenda(tx, { venda: atual, usuarioId: contexto.usuarioId, motivo: `Cancelamento Mercado Livre ${contexto.pedidoId}`, origem: 'INTEGRACAO' });
     }
 
     if (novoStatus === atual.status) return 'semAlteracao';
@@ -934,14 +920,7 @@ export async function importarPedidoML(params: {
       if (aplicarEstoque && status !== 'CANCELADA') {
         // O movimento nasce no mesmo commit da venda. A idempotência do pedido
         // impede que webhook/polling retirem estoque duas vezes.
-        for (const item of itens) {
-          await aplicarMovimento(tx, {
-            empresaId, filialId, produtoId: item.produtoId, usuarioId,
-            tipo: 'VENDA', quantidade: item.quantidade,
-            motivo: `Pedido Mercado Livre ${pedidoId}`,
-            documento: key, origem: 'INTEGRACAO',
-          });
-        }
+        await baixarPedidoOnline(tx, { empresaId, filialId, usuarioId, itens, motivo: `Pedido Mercado Livre ${pedidoId}`, documento: key });
       }
     });
     await concluirIdempotencia(aquisicao.id, {

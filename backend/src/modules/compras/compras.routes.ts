@@ -6,6 +6,7 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { temPermissao } from '../../lib/permissoes.js';
+import { comRetryDeConcorrencia } from '../../lib/retry-concorrencia.js';
 import { NaoEncontrado, Conflito, ErroDeNegocio } from '../../lib/erros.js';
 import { clean } from '../../lib/format.js';
 import { formatCpf, isValidCpf } from '../../domain/cpf.js';
@@ -14,7 +15,7 @@ import { aplicarMovimento } from '../estoque/estoque.service.js';
 import { converterParaUnidadeBaseCompra } from '../estoque/conversao.service.js';
 import { recalcularCustoDosKits } from '../produtos/kit.service.js';
 import { FORNECEDOR_NA_COMPRA, STATUS_QUE_RECEBEM_PEDIDO, mascararBancario, proximoCodigo } from '../fornecedores/fornecedor-ficha.service.js';
-import { EDITAVEIS, ROTULO_STATUS, confirmarRecebimento, proximoNumeroCompra } from './compra.service.js';
+import { EDITAVEIS, ROTULO_STATUS, confirmarRecebimento, proximoNumeroCompra, travarCompra } from './compra.service.js';
 import { filialDoUsuario, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 import { exigirCompraVisivel, exigirFilialDeCompra, filialDaListaDeCompras, limiteDeCompras } from './escopo-compras.js';
 
@@ -250,6 +251,20 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
     fornecedorId: z.string().optional(),
   })).min(1);
 
+  // Etapa 5 — converte cada item para a unidade base antes de gravar e guarda o que foi usado
+  // (unidade de compra, fator e quantidade base).
+  // D-01: a tela não manda a unidade da compra; vale a unidade do próprio produto.
+  const converterItens = (empresaId: string, fornecedorId: string, itens: z.infer<typeof itensSchema>) => Promise.all(itens.map(async (i) => {
+    const produto = await prisma.produto.findFirst({ where: { id: i.produtoId, empresaId }, select: { unidade: true, unidadeBaseId: true } });
+    if (!produto) throw NaoEncontrado(`Produto ${i.produtoId} inválido para esta empresa.`);
+    const unidadeCompra = i.unidadeCompra?.trim() || produto.unidade || 'UN';
+    const conversao = await converterParaUnidadeBaseCompra({
+      empresaId, produtoId: i.produtoId, unidadeBaseId: produto.unidadeBaseId ?? undefined,
+      quantidadeCompra: i.quantidade, unidadeCompraSimbolo: unidadeCompra, fornecedorId: i.fornecedorId ?? fornecedorId,
+    });
+    return { produtoId: i.produtoId, quantidade: i.quantidade, unidadeCompra, fatorAplicado: conversao.fator.toNumber(), quantidadeBase: conversao.quantidadeDestino.toNumber(), valorUnit: i.valorUnit };
+  }));
+
   app.post(
     '/compras',
     { preHandler: [app.authenticate, await permissaoMiddleware('compras', 'criar')] },
@@ -278,43 +293,7 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       }
       const valorTotal = data.itens.reduce((soma: number, i: { quantidade: number; valorUnit: number }) => soma + i.quantidade * i.valorUnit, 0);
 
-      // Etapa 5 — converter cada item para a unidade base antes de gravar.
-      // Preserva o snapshot: unidade de compra, fator aplicado e quantidade base.
-      const itensComConversao = await Promise.all(data.itens.map(async (i) => {
-        const produto = await prisma.produto.findFirst({
-          where: { id: i.produtoId, empresaId: req.user.empresaId },
-          select: { id: true, nome: true, unidade: true, unidadeBaseId: true, tipoProdutoId: true },
-        });
-        if (!produto) throw NaoEncontrado(`Produto ${i.produtoId} inválido para esta empresa.`);
-        if (!produto.unidadeBaseId) {
-          // Unidade base não definida explicitamente; usa a unidade do produto como base
-          // O serviço de conversão usará o fatorCanonico do banco de dados
-          // A unidade de destino será a unidade do produto (simbolo)
-        }
-        // Determinar o símbolo da unidade base para conversão
-        // O serviço de conversão usa unidadeBaseId se fornecido,
-        // caso contrário usa a unidade do produto como base
-        // D-01: a tela não manda a unidade da compra. Antes a rota assumia "UN"
-        // e a compra de um produto em KG falhava; agora vale a unidade do
-        // próprio produto (mesma regra da ficha de compra, compra-ficha.routes).
-        const unidadeCompra = i.unidadeCompra?.trim() || produto.unidade || 'UN';
-        const conversao = await converterParaUnidadeBaseCompra({
-          empresaId: req.user.empresaId,
-          produtoId: i.produtoId,
-          unidadeBaseId: produto.unidadeBaseId ?? undefined,
-          quantidadeCompra: i.quantidade,
-          unidadeCompraSimbolo: unidadeCompra,
-          fornecedorId: i.fornecedorId ?? data.fornecedorId,
-        });
-        return {
-          produtoId: i.produtoId,
-          quantidade: i.quantidade,
-          unidadeCompra,
-          fatorAplicado: conversao.fator.toNumber(),
-          quantidadeBase: conversao.quantidadeDestino.toNumber(),
-          valorUnit: i.valorUnit,
-        };
-      }));
+      const itensComConversao = await converterItens(req.user.empresaId, data.fornecedorId, data.itens);
 
       const compra = await prisma.$transaction(async (tx) => tx.compra.create({
         data: {
@@ -366,10 +345,15 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
         }
       }
       const valorTotal = data.itens ? data.itens.reduce((soma: number, i: { quantidade: number; valorUnit: number }) => soma + i.quantidade * i.valorUnit, 0) : Number(anterior.valorTotal);
+      // Sem a unidade no corpo, vale a que o item já tinha (a troca de quantidade não muda a embalagem).
+      const itensConvertidos = data.itens ? await converterItens(req.user.empresaId, anterior.fornecedorId, data.itens.map((i) => ({
+        ...i, unidadeCompra: i.unidadeCompra ?? anterior.itens.find((x) => x.produtoId === i.produtoId)?.unidadeCompra ?? undefined,
+      }))) : null;
       const compra = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        await travarCompra(tx, req.user.empresaId, id, anterior.status);
         if (data.itens) {
           await tx.compraItem.deleteMany({ where: { compraId: id } });
-          await tx.compraItem.createMany({ data: data.itens.map((i: { produtoId: string; quantidade: number; valorUnit: number }) => ({ compraId: id, produtoId: i.produtoId, quantidade: i.quantidade, valorUnit: i.valorUnit })) });
+          await tx.compraItem.createMany({ data: itensConvertidos!.map((i) => ({ ...i, compraId: id })) });
         }
         return tx.compra.update({
           where: { id },
@@ -402,7 +386,10 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       const compra = await prisma.compra.findFirst({ where: { id, empresaId: req.user.empresaId } });
       if (!compra) throw NaoEncontrado('Compra não encontrada.');
       if (!['SOLICITADA', 'APROVADA', 'ENVIADA'].includes(compra.status)) throw new ErroDeNegocio(`Não é possível confirmar uma compra com status ${compra.status}.`, 409);
-      const atualizada = await prisma.compra.update({ where: { id }, data: { status: 'PEDIDO', confirmadoEm: new Date(), atualizadoPorId: req.user.id, atualizadoEm: new Date() } });
+      const atualizada = await prisma.$transaction(async (tx) => {
+        await travarCompra(tx, req.user.empresaId, id, compra.status);
+        return tx.compra.update({ where: { id }, data: { status: 'PEDIDO', confirmadoEm: new Date(), atualizadoPorId: req.user.id, atualizadoEm: new Date() } });
+      });
       await registrarAuditoria({
         usuarioId: req.user.id,
         empresaId: req.user.empresaId,
@@ -434,10 +421,10 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       // dos kits, status e contas a pagar) vive em compra.service.ts e é a mesma do recebimento
       // parcial (POST /api/v1/compras/:id/recebimentos). Chave única por chamada: a proteção contra
       // repetição aqui é o status (compra já RECEBIDA → 409), como antes.
-      const resultado = await prisma.$transaction((tx) => confirmarRecebimento(tx, {
+      const resultado = await comRetryDeConcorrencia(() => prisma.$transaction((tx) => confirmarRecebimento(tx, {
         empresaId: req.user.empresaId, usuarioId: req.user.id, compraId: id, itens: 'TOTAL',
         idempotencyKey: `total-${id}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      }));
+      })));
       const compraAtualizada = resultado.duplicado ? await prisma.compra.findUniqueOrThrow({ where: { id } }) : resultado.compra;
       await registrarAuditoria({
         usuarioId: req.user.id,
@@ -471,7 +458,10 @@ export async function comprasRoutes(app: FastifyInstance): Promise<void> {
       // pendente, use "Concluir" (POST /api/v1/compras/:id/acao { acao: 'CONCLUIR' }).
       if (compra.status === 'PARCIAL') throw new ErroDeNegocio('Compra parcialmente recebida não pode ser cancelada: as entradas no estoque são mantidas. Use "Concluir" para encerrar o saldo pendente.', 409);
       if (compra.status === 'CANCELADA') throw new ErroDeNegocio('Compra já está cancelada.', 409);
-      const atualizada = await prisma.compra.update({ where: { id }, data: { status: 'CANCELADA', motivoCancelamento: motivo ?? null, atualizadoPorId: req.user.id, atualizadoEm: new Date() } });
+      const atualizada = await prisma.$transaction(async (tx) => {
+        await travarCompra(tx, req.user.empresaId, id, compra.status);
+        return tx.compra.update({ where: { id }, data: { status: 'CANCELADA', motivoCancelamento: motivo ?? null, atualizadoPorId: req.user.id, atualizadoEm: new Date() } });
+      });
       await registrarAuditoria({
         usuarioId: req.user.id,
         empresaId: req.user.empresaId,

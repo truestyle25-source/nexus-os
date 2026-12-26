@@ -38,7 +38,7 @@ export async function comandasRoutes(app: FastifyInstance) {
     const q = z.object({ filialId: z.string().optional(), status: z.enum(['ABERTA', 'FECHANDO', 'PAGA', 'CANCELADA', 'ATIVAS']).default('ATIVAS') }).parse(req.query);
     const comandas = await prisma.comanda.findMany({
       where: { empresaId: req.user.empresaId, ...((f) => (f ? { filialId: f } : {}))(filtroDeFilial(await limite(req), q.filialId)), status: q.status === 'ATIVAS' ? { in: ['ABERTA', 'FECHANDO'] } : q.status },
-      include: { itens: { select: { quantidade: true, precoUnit: true, canceladoEm: true, statusCozinha: true, vendaId: true } } },
+      include: { itens: { select: { quantidade: true, precoUnit: true, canceladoEm: true, statusCozinha: true, vendaId: true, acrescimo: true, descontoUnit: true } } },
       orderBy: [{ tipo: 'asc' }, { abertaEm: 'asc' }], take: 300,
     });
     // Auditoria P1 (Mesas): o card mostra quem abriu (garçom) — nome resolvido numa consulta só.

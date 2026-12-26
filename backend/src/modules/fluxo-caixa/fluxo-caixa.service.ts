@@ -117,6 +117,22 @@ function dataBr(v: string): Date | null {
   return null;
 }
 
+/** Separa uma linha de CSV respeitando aspas: `"PIX, Maria";"1.234,56"` são dois campos. */
+function separarCampos(linha: string, sep: string): string[] {
+  if (!linha.includes('"')) return linha.split(sep);
+  const campos: string[] = [];
+  let atual = '';
+  let aspas = false;
+  for (let i = 0; i < linha.length; i++) {
+    const ch = linha[i];
+    if (ch === '"') {
+      if (aspas && linha[i + 1] === '"') { atual += '"'; i++; } else aspas = !aspas;
+    } else if (ch === sep && !aspas) { campos.push(atual); atual = ''; } else atual += ch;
+  }
+  campos.push(atual);
+  return campos;
+}
+
 /**
  * CSV com cabeçalho contendo "data", "descri…" e "valor" (separador ; ou ,).
  * Linhas idênticas no mesmo arquivo recebem um número de ocorrência no hash,
@@ -126,7 +142,7 @@ export function lerCsv(texto: string): LinhaExtrato[] {
   const linhas = texto.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim());
   if (linhas.length < 2) return [];
   const sep = linhas[0].includes(';') ? ';' : ',';
-  const cab = linhas[0].split(sep).map((h) => h.trim().toLowerCase());
+  const cab = separarCampos(linhas[0], sep).map((h) => h.trim().toLowerCase());
   const iData = cab.findIndex((h) => h.startsWith('data'));
   const iDesc = cab.findIndex((h) => h.startsWith('descri') || h.startsWith('hist'));
   const iValor = cab.findIndex((h) => h.startsWith('valor'));
@@ -135,7 +151,7 @@ export function lerCsv(texto: string): LinhaExtrato[] {
   const vistos = new Map<string, number>();
   const out: LinhaExtrato[] = [];
   for (const l of linhas.slice(1)) {
-    const col = l.split(sep);
+    const col = separarCampos(l, sep);
     const data = dataBr(col[iData] ?? '');
     const valor = numeroBr(col[iValor] ?? '');
     if (!data || !Number.isFinite(valor)) continue;

@@ -24,7 +24,7 @@ import { prisma } from '../../../lib/prisma.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../../lib/erros.js';
 import { adquirirIdempotencia, concluirIdempotencia } from '../../../lib/idempotencia.js';
 import { dataOperacionalDate } from '../../../lib/fuso.js';
-import { aplicarMovimento } from '../../estoque/estoque.service.js';
+import { baixarPedidoOnline, estornarEstoqueDaVenda } from '../../vendas/estoque-da-venda.service.js';
 import { resolverUrlHttpsPublica } from '../../../lib/destino-seguro.js';
 import { getLojaWoo } from './adaptadores.js';
 import { credenciaisInternas, registrarEvento } from './central.service.js';
@@ -85,11 +85,8 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
       await tx.$queryRaw`SELECT "id" FROM "Venda" WHERE "id" = ${existente.id} FOR UPDATE`;
       const atual = await tx.venda.findUnique({ where: { id: existente.id }, include: { itens: true } });
       if (!atual) return false;
-      const movs = await tx.estoqueMovimentacao.findMany({ where: { empresaId, documento: key, tipo: { in: ['VENDA', 'DEVOLUCAO'] } }, select: { tipo: true } });
-      const baixado = movs.some((m) => m.tipo === 'VENDA'); const devolvido = movs.some((m) => m.tipo === 'DEVOLUCAO');
-      if (status === 'CANCELADA' && baixado && !devolvido) {
-        for (const i of atual.itens) await aplicarMovimento(tx, { empresaId, filialId, produtoId: i.produtoId, usuarioId, tipo: 'DEVOLUCAO', quantidade: Number(i.quantidade), motivo: `Cancelamento ${canal.nome} ${idPedido}`, documento: key, origem: 'INTEGRACAO' });
-      }
+      // Só o que ainda não voltou (a venda pode ter tido devolução ou cancelamento no NEXUS), na filial que baixou.
+      if (status === 'CANCELADA') await estornarEstoqueDaVenda(tx, { venda: atual, usuarioId, motivo: `Cancelamento ${canal.nome} ${idPedido}`, origem: 'INTEGRACAO' });
       const permitido = status === 'CANCELADA' || (atual.status === 'ABERTA' && status === 'FINALIZADA');
       if (!permitido) return false;
       await tx.venda.update({ where: { id: existente.id }, data: { status } });
@@ -157,7 +154,7 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
         },
       });
       if (aplicarEstoque && status !== 'CANCELADA') {
-        for (const i of itens) await aplicarMovimento(tx, { empresaId, filialId, produtoId: i.produtoId, usuarioId, tipo: 'VENDA', quantidade: i.quantidade, motivo: `Pedido ${canal.nome} ${idPedido}`, documento: key, origem: 'INTEGRACAO' });
+        await baixarPedidoOnline(tx, { empresaId, filialId, usuarioId, itens, motivo: `Pedido ${canal.nome} ${idPedido}`, documento: key });
       }
     });
     await concluirIdempotencia(aquisicao.id, { status: 'CONFIRMADA', vendaId, responseStatus: 201, responseBody: { pedido: idPedido, vendaId } });

@@ -5,9 +5,10 @@ import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { filtroMetas } from '../../lib/escopo-proprio.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
+import { quitarParcelaPelaBaixa } from '../roupas/crediario.service.js';
 import { registrarMovimento } from '../financeiro/financeiro-avancado.service.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
-import { filialDoUsuario, GESTAO_FINANCEIRO } from '../../lib/escopo-filial.js';
+import { exigirFilialPermitida, filialDoUsuario, filtroDeFilial, GESTAO_FINANCEIRO } from '../../lib/escopo-filial.js';
 import { ehSoData, instanteDoDiaLocal } from '../../lib/periodo-relatorio.js';
 import { valoresEfetivos } from '../parametros/parametros.service.js';
 import { zDataOuInstante, zDia } from '../../lib/data-calendario.js';
@@ -42,6 +43,9 @@ const ehDeducao = (categoria: string): boolean =>
   CATEGORIAS_DEDUCAO.includes(chaveCategoria(categoria));
 
 export async function gestaoRoutes(app: FastifyInstance) {
+  /** Filial a que a pessoa está presa no Financeiro (null = todas): vale para ler e para dar baixa. */
+  const limiteDoFinanceiro = (req: any): Promise<string | null> => filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_FINANCEIRO);
+
   // Financeiro completo Seção 15
   //
   // LIMITE E HONESTIDADE DO CORTE
@@ -59,7 +63,11 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const where:any = { empresaId: req.user.empresaId };
     if (tipo) where.tipo = tipo;
     // P8: filtro por filial; `filialId=GERAL` = lançamentos gerais da empresa (sem filial).
-    if (filialId === 'GERAL') where.filialId = null;
+    // Quem está preso a uma filial só vê os lançamentos dela (os gerais são da empresa inteira).
+    const limiteFilial = await limiteDoFinanceiro(req);
+    exigirFilialPermitida(limiteFilial, filialId);
+    if (limiteFilial) where.filialId = limiteFilial;
+    else if (filialId === 'GERAL') where.filialId = null;
     else if (filialId) where.filialId = String(filialId);
     // `VENCIDO` é DERIVADO (abaixo), nunca gravado. Filtrar por ele no banco
     // como `status = 'VENCIDO'` nunca encontraria nada, porque o valor real é
@@ -110,9 +118,12 @@ export async function gestaoRoutes(app: FastifyInstance) {
     // Totais do PERÍODO INTEIRO, somados no banco (aggregate). Somar em JS
     // sobre os 200 truncados daria um número errado silenciosamente sempre que
     // houvesse mais de 200 lançamentos no filtro.
+    // Cancelado não é receita nem despesa: aparece na lista, mas não entra na soma.
+    const ondeSoma = { AND: [where, { status: { not: 'CANCELADO' as const } }] };
+    const somaDe = (t: 'RECEITA' | 'DESPESA') => prisma.financeiro.aggregate({ where: { AND: [ondeSoma, { tipo: t }] }, _sum: { valor: true } });
     const [agReceitas, agDespesas, totalPeriodo] = await Promise.all([
-      prisma.financeiro.aggregate({ where: { ...where, tipo: 'RECEITA' }, _sum: { valor: true } }),
-      prisma.financeiro.aggregate({ where: { ...where, tipo: 'DESPESA' }, _sum: { valor: true } }),
+      somaDe('RECEITA'),
+      somaDe('DESPESA'),
       prisma.financeiro.count({ where }),
     ]);
     const receitas = Number(agReceitas._sum.valor ?? 0);
@@ -131,11 +142,11 @@ export async function gestaoRoutes(app: FastifyInstance) {
     // dela, e um filtro por data de criação esconderia o que está vencido hoje.
     const [abertoPagar, abertoReceber] = await Promise.all([
       prisma.financeiro.aggregate({
-        where: { empresaId: req.user.empresaId, tipo: 'DESPESA', status: { in: ['PENDENTE', 'VENCIDO'] } },
+        where: { empresaId: req.user.empresaId, ...(limiteFilial ? { filialId: limiteFilial } : {}), tipo: 'DESPESA', status: { in: ['PENDENTE', 'VENCIDO'] } },
         _sum: { valor: true },
       }),
       prisma.financeiro.aggregate({
-        where: { empresaId: req.user.empresaId, tipo: 'RECEITA', status: { in: ['PENDENTE', 'VENCIDO'] } },
+        where: { empresaId: req.user.empresaId, ...(limiteFilial ? { filialId: limiteFilial } : {}), tipo: 'RECEITA', status: { in: ['PENDENTE', 'VENCIDO'] } },
         _sum: { valor: true },
       }),
     ]);
@@ -181,7 +192,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     });
     const data = schema.parse(req.body);
     // Escopo do P3: quem está limitado a uma filial lança sempre nela.
-    const limiteFilial = await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_FINANCEIRO);
+    const limiteFilial = await limiteDoFinanceiro(req);
     let filialId: string | null = data.filialId ?? null;
     if (limiteFilial) {
       if (filialId && filialId !== limiteFilial) throw new ErroDeNegocio('Você só pode lançar na sua filial.', 403);
@@ -233,8 +244,9 @@ export async function gestaoRoutes(app: FastifyInstance) {
   // simultâneos não dão baixa duas vezes.
   const cobrancaAtiva = (f: { cobrancaId: string | null; cobrancaStatus: string | null }) =>
     Boolean(f.cobrancaId) && f.cobrancaStatus !== 'CANCELADA';
-  const tituloDaEmpresa = async (id: string, empresaId: string) => {
-    const f = await prisma.financeiro.findFirst({ where: { id, empresaId } });
+  const tituloDaEmpresa = async (req: any, id: string) => {
+    const limite = await limiteDoFinanceiro(req);
+    const f = await prisma.financeiro.findFirst({ where: { id, empresaId: req.user.empresaId, ...(limite ? { filialId: limite } : {}) } });
     if (!f) throw new ErroDeNegocio('Lançamento não encontrado.', 404);
     return f;
   };
@@ -250,7 +262,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
       // Dia do pagamento (AAAA-MM-DD). Sem ele, hoje. Não aceita data futura.
       dataPagamento: zDia('Use a data no formato AAAA-MM-DD.').optional(),
     }).parse(req.body ?? {});
-    const f = await tituloDaEmpresa(id, empresaId);
+    const f = await tituloDaEmpresa(req, id);
     if (f.status !== 'PENDENTE') throw new ErroDeNegocio(`Este lançamento já está ${f.status === 'PAGO' ? 'pago' : 'cancelado'}.`, 409);
     if (cobrancaAtiva(f)) throw new ErroDeNegocio('Este lançamento tem cobrança em andamento no provedor: a baixa acontece quando o provedor confirmar o pagamento.', 409);
     const fuso = (await prisma.empresa.findUnique({ where: { id: empresaId }, select: { fusoHorario: true } }))?.fusoHorario || 'America/Sao_Paulo';
@@ -260,9 +272,15 @@ export async function gestaoRoutes(app: FastifyInstance) {
     if (dia > hojeLocal) throw new ErroDeNegocio('A data do pagamento não pode ser futura.', 400);
     // Meio-dia local do dia informado: o dia não muda ao converter de fuso.
     const pagoEm = body.dataPagamento ? new Date(instanteDoDiaLocal(dia, fuso).getTime() + 12 * 3600_000) : new Date();
-    const r = await prisma.financeiro.updateMany({ where: { id, empresaId, status: 'PENDENTE' }, data: { status: 'PAGO', pagoEm } });
-    if (r.count === 0) throw new ErroDeNegocio('O lançamento mudou enquanto a baixa era feita. Atualize a tela.', 409);
-    await registrarMovimento(prisma, { empresaId, financeiroId: id, tipo: 'BAIXA', valor: Number(f.valor), origem: 'MANUAL', chave: `MANUAL:${id}:BAIXA:${Date.now()}`, usuarioId: req.user.id });
+    const chave = `MANUAL:${id}:BAIXA:${Date.now()}`;
+    await prisma.$transaction(async (tx) => {
+      // Parcela de crediário: quita também no crediário, senão ela continuaria em aberto lá.
+      // Vem antes do título: o recebimento pelo crediário trava a parcela primeiro.
+      const daParcela = await quitarParcelaPelaBaixa(tx, { empresaId, financeiroId: id, usuarioId: req.user.id, pagoEm, chave });
+      const r = await tx.financeiro.updateMany({ where: { id, empresaId, status: 'PENDENTE' }, data: { status: 'PAGO', pagoEm } });
+      if (r.count === 0) throw new ErroDeNegocio('O lançamento mudou enquanto a baixa era feita. Atualize a tela.', 409);
+      await registrarMovimento(tx, { empresaId, financeiroId: id, tipo: 'BAIXA', valor: daParcela ?? Number(f.valor), origem: 'MANUAL', chave, usuarioId: req.user.id });
+    });
     const depois = await prisma.financeiro.findUnique({ where: { id } });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'EDITAR', entidade: 'Financeiro', entidadeId: id, valorAnterior: { status: f.status }, valorNovo: { status: 'PAGO', pagoEm: pagoEm.toISOString(), acao: 'BAIXA' }, origem: 'MANUAL', ip: req.ip, contexto: 'Baixa manual de título (P7)' });
     return resposta(depois);
@@ -272,7 +290,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const empresaId = req.user.empresaId;
     const body = z.object({ motivo: z.string().trim().min(10, 'Explique o estorno (mínimo 10 letras).').max(300) }).parse(req.body ?? {});
-    const f = await tituloDaEmpresa(id, empresaId);
+    const f = await tituloDaEmpresa(req, id);
     if (f.status !== 'PAGO') throw new ErroDeNegocio('Só um lançamento pago pode ter a baixa estornada.', 409);
     if (f.vendaId) throw new ErroDeNegocio('Receita de venda: para desfazer, cancele a venda com estorno do financeiro.', 409);
     if (f.pagamentoExternoId) throw new ErroDeNegocio('Pagamento confirmado pelo provedor da cobrança: não pode ser estornado aqui.', 409);
@@ -290,7 +308,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const empresaId = req.user.empresaId;
     const body = z.object({ motivo: z.string().trim().min(10, 'Explique o cancelamento (mínimo 10 letras).').max(300) }).parse(req.body ?? {});
-    const f = await tituloDaEmpresa(id, empresaId);
+    const f = await tituloDaEmpresa(req, id);
     if (f.status !== 'PENDENTE') throw new ErroDeNegocio(`Só um lançamento em aberto pode ser cancelado (este está ${f.status === 'PAGO' ? 'pago' : 'cancelado'}).`, 409);
     if (f.vendaId) throw new ErroDeNegocio('Receita de venda: cancele pela venda, que estorna o financeiro junto.', 409);
     if (cobrancaAtiva(f)) throw new ErroDeNegocio('Este lançamento tem cobrança em andamento no provedor: cancele a cobrança antes.', 409);
@@ -328,13 +346,15 @@ export async function gestaoRoutes(app: FastifyInstance) {
     if (inicio > fim) {
       return reply.status(400).send({ error: 'O início do período é posterior ao fim.' });
     }
+    const limiteFilial = await limiteDoFinanceiro(req);
+    const daFilial = limiteFilial ? { filialId: limiteFilial } : {};
     const proximos30 = new Date(hoje); proximos30.setDate(proximos30.getDate() + 30);
 
     // A parte da venda paga com vale-troca não é dinheiro novo: sai das entradas.
     const realizados = await descontarValesRecebidos(req.user.empresaId, await prisma.financeiro.findMany({
       // P7: realizado pela DATA DO PAGAMENTO (pagoEm); sem ela (vendas e
       // lançamentos antigos), pela data de criação — a mesma regra da IA.
-      where: { empresaId: req.user.empresaId, status: 'PAGO', OR: [{ pagoEm: { gte: inicio, lte: fim } }, { pagoEm: null, createdAt: { gte: inicio, lte: fim } }] },
+      where: { empresaId: req.user.empresaId, ...daFilial, status: 'PAGO', OR: [{ pagoEm: { gte: inicio, lte: fim } }, { pagoEm: null, createdAt: { gte: inicio, lte: fim } }] },
       orderBy: { createdAt: 'asc' },
     }));
     // Contas em aberto que entram na projeção: PENDENTE com vencimento ATÉ +30 dias.
@@ -344,6 +364,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const pendentes = await prisma.financeiro.findMany({
       where: {
         empresaId: req.user.empresaId,
+        ...daFilial,
         status: 'PENDENTE',
         // `lte: proximos30` e NÃO `gte: hoje`: uma conta JÁ VENCIDA é exatamente
         // o que o gestor precisa ver — o dinheiro não vai cair, e escondê-la da
@@ -416,7 +437,9 @@ export async function gestaoRoutes(app: FastifyInstance) {
       periodoFim: zDataOuInstante('periodoFim inválido. Use uma data real.').optional(),
       filialId: z.string().optional(),
     }).parse(req.query);
-    const { periodoInicio, periodoFim, filialId } = query as any;
+    const { periodoInicio, periodoFim } = query as any;
+    const limiteFilial = await limiteDoFinanceiro(req);
+    const filialId = filtroDeFilial(limiteFilial, query.filialId);
     const inicio = periodoInicio ? new Date(periodoInicio) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     const fim = periodoFim ? new Date(periodoFim) : new Date();
     if (inicio > fim) {
@@ -444,7 +467,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
     // P8: no DRE por filial, os lançamentos SEM filial ("Geral da empresa") não
     // são de nenhuma filial e não são rateados. Saem à parte, informativos,
     // para que soma das filiais + geral = DRE da empresa.
-    const gerais = filialId ? await prisma.financeiro.findMany({ where: { ...whereFin, filialId: null } }) : [];
+    const gerais = filialId && !limiteFilial ? await prisma.financeiro.findMany({ where: { ...whereFin, filialId: null } }) : [];
     const receitas = financeiros.filter((f:any)=>f.tipo==='RECEITA');
     // ── P4: COMPRA DE MERCADORIA NÃO É DESPESA DO DRE ────────────────────
     // A conta a pagar do recebimento de compra (`compraId`) é estoque: vira
@@ -541,12 +564,13 @@ export async function gestaoRoutes(app: FastifyInstance) {
 
   // ROI Seção 17
   app.get('/roi', { preHandler: [(app as any).authenticate, await permissaoMiddleware('financeiro', 'visualizar')] }, async (req:any) => {
-    const { periodoInicio, periodoFim, filialId } = req.query as any;
+    const { periodoInicio, periodoFim } = req.query as any;
+    const filialId = filtroDeFilial(await limiteDoFinanceiro(req), (req.query as any).filialId);
     const inicio=periodoInicio?new Date(periodoInicio):new Date(new Date().getFullYear(),new Date().getMonth(),1); const fim=periodoFim?new Date(periodoFim):new Date();
     const vendas=await prisma.venda.findMany({where:{empresaId:req.user.empresaId,status:'FINALIZADA',createdAt:{gte:inicio,lte:fim},...(filialId?{filialId}:{})},include:{itens:true}});
     const devolvido=totalDevolvido(await devolucoesDoPeriodo(req.user.empresaId,{gte:inicio,lte:fim},filialId?{filialId}:{})).valor;
     const retorno=vendas.reduce((s,v)=>s+Number(v.total),0)-devolvido;
-    const compras=await prisma.compra.findMany({where:{empresaId:req.user.empresaId,status:'RECEBIDA',dataRecebimento:{gte:inicio,lte:fim}}});
+    const compras=await prisma.compra.findMany({where:{empresaId:req.user.empresaId,status:'RECEBIDA',dataRecebimento:{gte:inicio,lte:fim},...(filialId?{filialId}:{})}});
     const investimento=compras.reduce((s,c)=>s+Number(c.valorTotal),0);
     const roi=investimento?((retorno-investimento)/investimento)*100:0;
     return {periodo:{inicio,fim},investimento,retorno,resultado:retorno-investimento,roi,base:'compras recebidas no período x vendas finalizadas no período',limitacao:'O projeto não possui ainda entidade específica de campanha/projeto/investimento; o cálculo usa somente dados financeiros existentes.'};
@@ -554,7 +578,8 @@ export async function gestaoRoutes(app: FastifyInstance) {
 
   // Ticket Médio Seção 18 - por período, setor, funcionário, filial
   app.get('/ticket-medio', { preHandler: [(app as any).authenticate, await permissaoMiddleware('financeiro', 'visualizar')] }, async (req:any) => {
-    const { filialId, setorId, funcionarioId, periodoInicio, periodoFim } = req.query as any;
+    const { setorId, funcionarioId, periodoInicio, periodoFim } = req.query as any;
+    const filialId = filtroDeFilial(await limiteDoFinanceiro(req), (req.query as any).filialId);
     const where:any = { empresaId: req.user.empresaId };
     if (filialId) where.filialId = filialId;
     if (setorId) where.setorId = setorId;

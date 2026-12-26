@@ -28,8 +28,9 @@ export interface DadosMovimentacao {
   autorizadoPorNome?: string | null;
   caixaNumero?: number | null;
   caixaId: string;
-  saldoAntes: number;
-  saldoDepois: number;
+  /** null no fechamento cego: o comprovante não mostra o dinheiro da gaveta. */
+  saldoAntes: number | null;
+  saldoDepois: number | null;
 }
 
 export function renderMovimentacao(m: DadosMovimentacao, loja: string, brl: (v: number) => string): string {
@@ -45,7 +46,9 @@ export function renderMovimentacao(m: DadosMovimentacao, loja: string, brl: (v: 
   if (m.tipo === 'SANGRIA') l.push(par('Autorizou:', (m.autorizadoPorNome ?? 'próprio supervisor').slice(0, 20)));
   l.push(linha, par('VALOR:', brl(m.valor)));
   if (m.motivo) l.push(quebrar(`Motivo: ${m.motivo}`));
-  l.push(linha, par('Gaveta antes:', brl(m.saldoAntes)), par('Gaveta depois:', brl(m.saldoDepois)), '', '', '');
+  l.push(linha);
+  if (m.saldoAntes !== null && m.saldoDepois !== null) l.push(par('Gaveta antes:', brl(m.saldoAntes)), par('Gaveta depois:', brl(m.saldoDepois)));
+  l.push('', '', '');
   l.push('______________  ______________', m.tipo === 'SANGRIA' ? '   Operador       Supervisor' : '   Operador        Conferente');
   return l.join('\n');
 }
