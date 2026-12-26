@@ -72,14 +72,17 @@ export async function roupasRoutes(app: FastifyInstance) {
       // O PIX volta pelo provedor FORA da transação: (1) simula tudo para saber o valor exato,
       // (2) devolve no provedor com uma chave desta devolução, (3) registra de verdade.
       const sim = await simularDevolucao(pedido);
-      const chavePix = `dev:${vendaId}:${sim.anteriores + 1}:${Math.round(sim.valor * 100)}`;
-      await devolverPixDaVenda({ empresaId, vendaId, valor: sim.valor, chaveBase: chavePix, usuarioId: req.user.id, motivo: d.motivo, autorizadoPorId: pedido.autorizadoPorId });
+      const chavePix = `dev:${vendaId}:${sim.anteriores + 1}:${Math.round(sim.aEntregar * 100)}`;
+      // Tudo abatido do crediário: não há PIX a devolver.
+      if (sim.aEntregar > 0) await devolverPixDaVenda({ empresaId, vendaId, valor: sim.aEntregar, chaveBase: chavePix, usuarioId: req.user.id, motivo: d.motivo, autorizadoPorId: pedido.autorizadoPorId });
       r = await devolverItens({ ...pedido, chavePix });
     } else {
       r = await devolverItens(pedido);
     }
-    const comoRecebeu = r.vale ? `vale ${r.vale.codigo}` : r.destino === 'PIX' ? 'PIX devolvido pelo provedor' : 'dinheiro da gaveta';
-    await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: 'DevolucaoVenda', entidadeId: r.devolucaoId, valorNovo: { vendaId, valor: r.valor, destino: r.destino, vale: r.vale?.codigo ?? null }, origem: 'MANUAL', ip: req.ip, contexto: `${d.motivo} (${comoRecebeu}${autorizacao ? `; autorizado por ${autorizacao.supervisorNome}` : ''})` });
+    const abatido = r.abatimento ? `R$ ${r.abatimento.valor.toFixed(2)} abatido do crediário ${r.abatimento.contrato}` : '';
+    const entregue = r.vale ? `vale ${r.vale.codigo}` : r.destino === 'PIX' ? 'PIX devolvido pelo provedor' : r.estorno ? 'dinheiro da gaveta' : '';
+    const comoRecebeu = [abatido, entregue].filter(Boolean).join(' + ');
+    await registrarAuditoria({ usuarioId: req.user.id, empresaId, acao: 'CRIAR', entidade: 'DevolucaoVenda', entidadeId: r.devolucaoId, valorNovo: { vendaId, valor: r.valor, entregue: r.entregue, abatidoDoCrediario: r.abatimento?.valor ?? null, destino: r.destino, vale: r.vale?.codigo ?? null }, origem: 'MANUAL', ip: req.ip, contexto: `${d.motivo} (${comoRecebeu}${autorizacao ? `; autorizado por ${autorizacao.supervisorNome}` : ''})` });
     await emitirAposDevolucao(empresaId, r.devolucaoId, req.user.id);
     return reply.status(201).send(r);
   });

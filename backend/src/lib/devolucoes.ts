@@ -7,7 +7,7 @@
  *
  * Regra única, usada por todas as telas e relatórios:
  *  - a devolução reduz faturamento e custo no DIA EM QUE FOI FEITA, não no dia da venda;
- *  - vale para os três destinos (vale-troca, dinheiro e PIX);
+ *  - vale para qualquer destino (vale-troca, dinheiro, PIX ou abatimento da dívida no crediário);
  *  - quantidade de vendas e ticket médio continuam sobre as vendas feitas, sem desconto.
  * É calculado na leitura, então o histórico já gravado também aparece certo.
  */
@@ -24,6 +24,7 @@ export interface ItemDevolvido {
 export interface DevolucaoApurada {
   createdAt: Date;
   destino: string;
+  valeTrocaId: string | null;
   motivo: string;
   valor: number;
   custo: number;
@@ -45,7 +46,7 @@ export async function devolucoesDoPeriodo(
 ): Promise<DevolucaoApurada[]> {
   const devolucoes = await prisma.devolucaoVenda.findMany({
     where: { empresaId, ...(createdAt ? { createdAt } : {}) },
-    select: { vendaId: true, createdAt: true, destino: true, motivo: true, valor: true, itens: true },
+    select: { vendaId: true, createdAt: true, destino: true, valeTrocaId: true, motivo: true, valor: true, itens: true },
     orderBy: { createdAt: 'asc' },
   });
   if (!devolucoes.length) return [];
@@ -88,6 +89,7 @@ export async function devolucoesDoPeriodo(
     resultado.push({
       createdAt: d.createdAt,
       destino: d.destino,
+      valeTrocaId: d.valeTrocaId,
       motivo: d.motivo,
       valor: Number(d.valor),
       custo: itens.reduce((s, i) => s + i.custo, 0),

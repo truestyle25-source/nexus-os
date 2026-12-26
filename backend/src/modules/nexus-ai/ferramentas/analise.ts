@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { prisma } from '../../../lib/prisma.js';
 import { valorDevolvido } from '../../../lib/devolucoes.js';
 import { temPermissao } from '../../../lib/permissoes.js';
+import { CATEGORIA_ABATIMENTO, descontoDasParcelasAbertas } from '../../../lib/crediario-no-caixa.js';
 import type { Modulo } from '../../../lib/permissoes-catalogo.js';
 import type { ContextoIA, Ferramenta } from '../tipos.js';
 import { calcularReposicao, reposicaoLigada } from '../../compras/reposicao.service.js';
@@ -124,17 +125,19 @@ export const previsaoCaixa: Ferramenta<{ semanas: number; semanasHistorico: numb
   permissao: { modulo: 'financeiro', acao: 'visualizar' },
   async executar(ctx, { semanas, semanasHistorico }) {
     const agora = Date.now(); const fim = new Date(agora + semanas * 7 * DIA); const de = new Date(agora - semanasHistorico * 7 * DIA);
-    const [abertos, vendas, despesas, devolvido] = await Promise.all([
-      prisma.financeiro.findMany({ where: { empresaId: ctx.empresaId, status: { in: ['PENDENTE', 'VENCIDO'] }, vencimento: { lte: fim } }, select: { tipo: true, valor: true, vencimento: true } }),
+    const [abertos, vendas, despesas, devolvido, parcelas] = await Promise.all([
+      prisma.financeiro.findMany({ where: { empresaId: ctx.empresaId, status: { in: ['PENDENTE', 'VENCIDO'] }, vencimento: { lte: fim } }, select: { id: true, tipo: true, valor: true, vencimento: true } }),
       prisma.venda.aggregate({ where: { empresaId: ctx.empresaId, status: 'FINALIZADA', createdAt: { gte: de } }, _sum: { total: true } }),
-      prisma.financeiro.aggregate({ where: { empresaId: ctx.empresaId, tipo: 'DESPESA', status: 'PAGO', OR: [{ pagoEm: { gte: de } }, { pagoEm: null, createdAt: { gte: de } }], NOT: { categoria: 'devolucoes', vendaId: { not: null } } }, _sum: { valor: true } }),
+      prisma.financeiro.aggregate({ where: { empresaId: ctx.empresaId, tipo: 'DESPESA', status: 'PAGO', OR: [{ pagoEm: { gte: de } }, { pagoEm: null, createdAt: { gte: de } }], NOT: { categoria: { in: ['devolucoes', CATEGORIA_ABATIMENTO] }, vendaId: { not: null } } }, _sum: { valor: true } }),
       valorDevolvido(ctx.empresaId, { gte: de }),
+      // Parcela do crediário paga em parte: só o que falta continua a receber.
+      descontoDasParcelasAbertas(ctx.empresaId, { vencimento: { lte: fim } }),
     ]);
     const vendasSemana = (N(vendas._sum.total) - devolvido) / semanasHistorico; const despesasSemana = N(despesas._sum.valor) / semanasHistorico;
     const contas = Array.from({ length: semanas }, () => ({ entradas: 0, saidas: 0 }));
     for (const a of abertos) {
       const i = Math.max(0, Math.min(semanas - 1, Math.floor(((a.vencimento?.getTime() ?? agora) - agora) / (7 * DIA))));
-      if (a.tipo === 'RECEITA') contas[i].entradas += N(a.valor); else contas[i].saidas += N(a.valor);
+      if (a.tipo === 'RECEITA') contas[i].entradas += N(a.valor) - parcelas.quantoFoiPago(a.id); else contas[i].saidas += N(a.valor);
     }
     let acc1 = 0; let acc2 = 0;
     const projecao = contas.map((c, i) => {
@@ -188,7 +191,7 @@ export const detectarAnomalias: Ferramenta<{ dias: number; diasBase: number }> =
 
     // Financeiro é da empresa inteira (sem filial por lançamento): fica de fora para quem vê só uma filial.
     if (!ctx.filialLimite && (await pode(ctx, 'financeiro'))) {
-      const ds = await prisma.financeiro.findMany({ where: { empresaId: ctx.empresaId, tipo: 'DESPESA', status: 'PAGO', OR: [{ pagoEm: { gte: iniBase } }, { pagoEm: null, createdAt: { gte: iniBase } }] }, select: { categoria: true, valor: true, pagoEm: true, createdAt: true } });
+      const ds = await prisma.financeiro.findMany({ where: { empresaId: ctx.empresaId, tipo: 'DESPESA', status: 'PAGO', categoria: { not: CATEGORIA_ABATIMENTO }, OR: [{ pagoEm: { gte: iniBase } }, { pagoEm: null, createdAt: { gte: iniBase } }] }, select: { categoria: true, valor: true, pagoEm: true, createdAt: true } });
       const cat = new Map<string, { rec: number; base: number }>();
       for (const d of ds) { const t = (d.pagoEm ?? d.createdAt).getTime(); const c = cat.get(d.categoria ?? 'sem categoria') ?? { rec: 0, base: 0 }; if (t >= ini.getTime()) c.rec += N(d.valor); else c.base += N(d.valor); cat.set(d.categoria ?? 'sem categoria', c); }
       for (const [c, v] of cat) {

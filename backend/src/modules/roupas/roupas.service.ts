@@ -14,6 +14,8 @@ import { comRetryDeConcorrencia } from '../../lib/retry-concorrencia.js';
 import { criarEstoqueParaProduto } from '../estoque/estoque.service.js';
 import { devolverItensAoEstoque } from '../vendas/estoque-da-venda.service.js';
 import { situacaoPixDaVenda } from '../payments/pix-devolucao.js';
+import { FORMA_ABATIMENTO } from '../../lib/crediario-no-caixa.js';
+import { abaterCrediarioDaVenda } from './crediario.service.js';
 
 type Tx = Prisma.TransactionClient;
 const DIA = 86_400_000;
@@ -152,6 +154,8 @@ async function novoCodigoVale(tx: Tx, empresaId: string) {
 }
 
 export type DestinoDevolucao = 'VALE_TROCA' | 'DINHEIRO' | 'PIX';
+/** Gravado quando a devolução inteira abateu a dívida do crediário e nada foi entregue ao cliente. */
+const SO_CREDIARIO = 'CREDIARIO';
 
 export interface PedidoDevolucao {
   empresaId: string; usuarioId: string; vendaId: string; itens: Array<{ produtoId: string; quantidade: number }>; motivo: string; validadeDias?: number;
@@ -167,7 +171,7 @@ export interface PedidoDevolucao {
 
 /** Erro de propósito para desfazer a simulação (a transação roda inteira e volta atrás). */
 class SimulacaoDevolucao extends Error {
-  constructor(public resultado: { valor: number; anteriores: number }) { super('simulação'); }
+  constructor(public resultado: { valor: number; aEntregar: number; anteriores: number }) { super('simulação'); }
 }
 
 /**
@@ -178,8 +182,9 @@ class SimulacaoDevolucao extends Error {
 async function pagoADevolver(tx: Tx, empresaId: string, venda: { id: string; total: unknown }): Promise<number> {
   const [pagamentos, recebido, devolvido] = await Promise.all([
     tx.vendaPagamento.findMany({ where: { vendaId: venda.id }, select: { forma: true, valor: true, referencia: true } }),
-    tx.crediarioRecebimento.aggregate({ where: { empresaId, estornadoEm: null, parcela: { contrato: { vendaId: venda.id } } }, _sum: { principal: true } }),
-    tx.devolucaoVenda.aggregate({ where: { empresaId, vendaId: venda.id, destino: { in: ['DINHEIRO', 'PIX'] } }, _sum: { valor: true } }),
+    tx.crediarioRecebimento.aggregate({ where: { empresaId, estornadoEm: null, forma: { not: FORMA_ABATIMENTO }, parcela: { contrato: { vendaId: venda.id } } }, _sum: { principal: true } }),
+    // O que já saiu em dinheiro ou PIX (a parte abatida do crediário tem outra categoria).
+    tx.financeiro.aggregate({ where: { empresaId, vendaId: venda.id, tipo: 'DESPESA', categoria: 'devolucoes', status: { not: 'CANCELADO' } }, _sum: { valor: true } }),
   ]);
   const semDinheiro = pagamentos.filter((x) => x.forma === 'OUTRO' && /^(VT-|CRED-)/i.test(x.referencia?.trim() ?? '')).reduce((s, x) => s + Number(x.valor), 0);
   return arred2(Math.max(0, Number(venda.total) - semDinheiro + Number(recebido._sum.principal ?? 0) - Number(devolvido._sum.valor ?? 0)));
@@ -187,7 +192,8 @@ async function pagoADevolver(tx: Tx, empresaId: string, venda: { id: string; tot
 
 /**
  * Núcleo da devolução, dentro de uma transação: volta ao estoque (DEVOLUCAO) e entrega o
- * valor pago pelas peças (descontos proporcionais) pelo destino escolhido:
+ * valor pago pelas peças (descontos proporcionais). Na compra no crediário, o valor abate primeiro
+ * o que o cliente ainda deve desta venda; só o que sobra vai pelo destino escolhido:
  *  - VALE_TROCA: gera o vale (como sempre foi);
  *  - DINHEIRO: sai da gaveta aberta de quem devolve, como ESTORNO (com saldo suficiente);
  *  - PIX: o PIX já foi devolvido pelo provedor antes (fora da transação); aqui só registra.
@@ -195,6 +201,7 @@ async function pagoADevolver(tx: Tx, empresaId: string, venda: { id: string; tot
  */
 async function devolverNaTransacao(tx: Tx, p: PedidoDevolucao, simular: boolean) {
   const destino = p.destino ?? 'VALE_TROCA';
+  const agora = new Date();
   // D4 (SIM-C) — trava a linha da venda: duas trocas simultâneas (ou troca e cancelamento)
   // passam uma de cada vez, e a segunda já enxerga o que a primeira devolveu.
   const trava = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Venda" WHERE "id" = ${p.vendaId} AND "empresaId" = ${p.empresaId} FOR UPDATE`;
@@ -227,51 +234,60 @@ async function devolverNaTransacao(tx: Tx, p: PedidoDevolucao, simular: boolean)
   await devolverItensAoEstoque(tx, { venda, usuarioId: p.usuarioId, motivo: `Troca/devolução da venda ${venda.id.slice(-8)}: ${p.motivo}`, itens: voltas });
   const valor = arred2(linhas.reduce((s, l) => s + l.valor, 0));
   if (!(valor > 0)) throw new ErroDeNegocio('Estes itens não têm valor a devolver.', 422);
-  if (destino !== 'VALE_TROCA') {
+  const vendidoTotal = venda.itens.reduce((s, i) => s + Number(i.quantidade), 0);
+  const devolvidoTotal = [...jaDevolvido.values(), ...pedidos.values()].reduce((s, q) => s + q, 0);
+  const abatimento = await abaterCrediarioDaVenda(tx, {
+    empresaId: p.empresaId, vendaId: venda.id, valor, devolveuTudo: devolvidoTotal >= vendidoTotal - 1e-6, usuarioId: p.usuarioId, chave: `DEV:${venda.id}:${anteriores.length + 1}`,
+  });
+  const aEntregar = arred2(valor - (abatimento?.coberto ?? 0));
+  if (destino !== 'VALE_TROCA' && aEntregar > 0) {
     const pago = await pagoADevolver(tx, p.empresaId, venda);
-    if (valor > pago + 0.005) {
-      throw new ErroDeNegocio(`Desta venda, só R$ ${pago.toFixed(2).replace('.', ',')} podem voltar em dinheiro ou PIX: o restante foi pago com crediário ou vale-troca. Devolva em vale-troca.`, 422);
+    if (aEntregar > pago + 0.005) {
+      throw new ErroDeNegocio(`Desta venda, só R$ ${pago.toFixed(2).replace('.', ',')} podem voltar em dinheiro ou PIX: o restante foi pago com vale-troca ou já foi devolvido. Devolva em vale-troca.`, 422);
     }
   }
 
   let vale: { id: string; codigo: string; saldo: unknown; validade: Date | null } | null = null;
   let caixaId: string | null = null;
-  if (destino === 'VALE_TROCA') {
+  if (!(aEntregar > 0)) {
+    // Tudo abatido da dívida: não há vale, dinheiro nem PIX a entregar.
+  } else if (destino === 'VALE_TROCA') {
     vale = await tx.valeTroca.create({
       data: {
-        empresaId: p.empresaId, codigo: await novoCodigoVale(tx, p.empresaId), clienteId: venda.clienteId, valorOriginal: valor, saldo: valor,
-        validade: p.validadeDias ? new Date(Date.now() + p.validadeDias * DIA) : null, vendaOrigemId: venda.id, criadoPorId: p.usuarioId,
+        empresaId: p.empresaId, codigo: await novoCodigoVale(tx, p.empresaId), clienteId: venda.clienteId, valorOriginal: aEntregar, saldo: aEntregar,
+        validade: p.validadeDias ? new Date(agora.getTime() + p.validadeDias * DIA) : null, vendaOrigemId: venda.id, criadoPorId: p.usuarioId,
       },
     });
   } else if (destino === 'DINHEIRO') {
     const caixa = await tx.caixa.findFirst({ where: { empresaId: p.empresaId, usuarioId: p.usuarioId, status: 'ABERTO' }, select: { id: true, saldo: true } });
     if (!caixa) throw new ErroDeNegocio('Abra o seu caixa para devolver o dinheiro ao cliente.', 422);
     // Trava a gaveta e confere o saldo na hora da saída (dois estornos ao mesmo tempo não passam do que há).
-    const saiu = await tx.caixa.updateMany({ where: { id: caixa.id, status: 'ABERTO', saldo: { gte: valor } }, data: { saldo: { decrement: valor } } });
-    if (!saiu.count) throw new ErroDeNegocio(`Não há dinheiro suficiente na gaveta para devolver R$ ${valor.toFixed(2)}.`, 422);
-    await tx.movimentacaoCaixa.create({ data: { caixaId: caixa.id, vendaId: venda.id, tipo: 'ESTORNO', valor, motivo: `Devolução de itens: ${p.motivo}`.slice(0, 255), usuarioId: p.usuarioId, origem: 'AUTOMATICO', autorizadoPorId: p.autorizadoPorId ?? null } });
+    const saiu = await tx.caixa.updateMany({ where: { id: caixa.id, status: 'ABERTO', saldo: { gte: aEntregar } }, data: { saldo: { decrement: aEntregar } } });
+    if (!saiu.count) throw new ErroDeNegocio(`Não há dinheiro suficiente na gaveta para devolver R$ ${aEntregar.toFixed(2)}.`, 422);
+    await tx.movimentacaoCaixa.create({ data: { caixaId: caixa.id, vendaId: venda.id, tipo: 'ESTORNO', valor: aEntregar, motivo: `Devolução de itens: ${p.motivo}`.slice(0, 255), usuarioId: p.usuarioId, origem: 'AUTOMATICO', autorizadoPorId: p.autorizadoPorId ?? null } });
     caixaId = caixa.id;
   } else if (!simular) {
     // PIX: a devolução já foi aceita pelo provedor com esta chave e este valor.
     if (!p.chavePix) throw new ErroDeNegocio('Devolução de PIX sem confirmação do provedor.', 422);
     const feitas = await tx.pixDevolucao.findMany({ where: { empresaId: p.empresaId, vendaId: venda.id, chave: { startsWith: `${p.empresaId}:${p.chavePix}:` }, status: { in: ['CONCLUIDA', 'EM_PROCESSAMENTO'] } }, select: { valor: true } });
     const devolvido = arred2(feitas.reduce((s, f) => s + Number(f.valor), 0));
-    if (Math.abs(devolvido - valor) > 0.005) throw Conflito('A venda mudou enquanto o PIX era devolvido. Confira as devoluções da venda antes de tentar de novo.');
+    if (Math.abs(devolvido - aEntregar) > 0.005) throw Conflito('A venda mudou enquanto o PIX era devolvido. Confira as devoluções da venda antes de tentar de novo.');
   }
 
-  if (simular) throw new SimulacaoDevolucao({ valor, anteriores: anteriores.length });
+  if (simular) throw new SimulacaoDevolucao({ valor, aEntregar, anteriores: anteriores.length });
 
+  const comoFoi = aEntregar > 0 ? destino : SO_CREDIARIO;
   const dev = await tx.devolucaoVenda.create({
     data: {
-      empresaId: p.empresaId, vendaId: venda.id, itens: linhas as any, valor, motivo: p.motivo.slice(0, 200), destino, valeTrocaId: vale?.id ?? null,
+      empresaId: p.empresaId, vendaId: venda.id, itens: linhas as any, valor, motivo: p.motivo.slice(0, 200), destino: comoFoi, valeTrocaId: vale?.id ?? null,
       usuarioId: p.usuarioId, caixaId, autorizadoPorId: p.autorizadoPorId ?? null,
     },
   });
-  if (destino !== 'VALE_TROCA') {
+  if (destino !== 'VALE_TROCA' && aEntregar > 0) {
     await tx.financeiro.create({
       data: {
         empresaId: p.empresaId, filialId: venda.filialId, tipo: 'DESPESA', categoria: 'devolucoes', descricao: `Devolução da venda ${venda.id} (${destino === 'PIX' ? 'PIX' : 'dinheiro'}): ${p.motivo}`.slice(0, 255),
-        valor, status: 'PAGO', vendaId: venda.id, origem: 'MANUAL', pagoEm: new Date(),
+        valor: aEntregar, status: 'PAGO', vendaId: venda.id, origem: 'MANUAL', pagoEm: agora,
       },
     });
   }
@@ -280,14 +296,15 @@ async function devolverNaTransacao(tx: Tx, p: PedidoDevolucao, simular: boolean)
     await tx.pixDevolucao.updateMany({ where: { empresaId: p.empresaId, chave: { startsWith: `${p.empresaId}:${p.chavePix}:` }, status: { not: 'FALHOU' } }, data: { devolucaoVendaId: dev.id } });
   }
   return {
-    devolucaoId: dev.id, valor, destino, itens: linhas,
+    devolucaoId: dev.id, valor, entregue: aEntregar, destino: comoFoi, itens: linhas,
+    abatimento: abatimento ? { valor: abatimento.valor, saldoRestante: abatimento.saldoRestante, contrato: abatimento.contrato, cobrancaEmAberto: abatimento.cobrancaEmAberto } : null,
     vale: vale ? { codigo: vale.codigo, saldo: Number(vale.saldo), validade: vale.validade } : null,
-    estorno: destino === 'DINHEIRO' ? { dinheiro: valor, caixaId } : null,
+    estorno: caixaId ? { dinheiro: aEntregar, caixaId } : null,
   };
 }
 
 /** Roda a devolução inteira e desfaz tudo: devolve o valor exato e quantas devoluções a venda já tinha. */
-export async function simularDevolucao(p: PedidoDevolucao): Promise<{ valor: number; anteriores: number }> {
+export async function simularDevolucao(p: PedidoDevolucao): Promise<{ valor: number; aEntregar: number; anteriores: number }> {
   try {
     await comRetryDeConcorrencia(() => prisma.$transaction((tx) => devolverNaTransacao(tx, p, true)));
   } catch (e) {
@@ -318,11 +335,16 @@ export async function itensDevolviveis(empresaId: string, vendaId: string) {
     porProduto.set(i.produtoId, { quantidade: a.quantidade + Number(i.quantidade), total: a.total + Number(i.total) });
   }
   const nomes = new Map((await prisma.produto.findMany({ where: { empresaId, id: { in: [...porProduto.keys()] } }, select: { id: true, nome: true } })).map((x) => [x.id, x.nome]));
-  const pix = await situacaoPixDaVenda(empresaId, vendaId);
+  const [pix, noCrediario] = await Promise.all([
+    situacaoPixDaVenda(empresaId, vendaId),
+    prisma.crediarioParcela.aggregate({ where: { empresaId, status: 'ABERTA', contrato: { vendaId, status: 'ABERTO' } }, _sum: { valor: true, valorPago: true } }),
+  ]);
   return {
     id: venda.id, status: venda.status, data: venda.createdAt, total: Number(venda.total), cliente: venda.cliente?.nome ?? null,
     // 10/12: quanto ainda dá para devolver em PIX pelo provedor (destino PIX).
     pix: { recebido: pix.recebido, devolvido: pix.devolvido, devolvivel: pix.devolvivelAutomatico, semProvedor: pix.semProvedor },
+    // Dívida desta venda no crediário: a devolução abate dela primeiro.
+    crediarioEmAberto: arred2(Number(noCrediario._sum.valor ?? 0) - Number(noCrediario._sum.valorPago ?? 0)),
     itens: [...porProduto.entries()].map(([produtoId, v]) => ({
       produtoId, nome: nomes.get(produtoId) ?? 'Produto', vendida: v.quantidade, precoMedio: v.quantidade ? arred2(v.total / v.quantidade) : 0,
       jaDevolvida: ja.get(produtoId) ?? 0, podeDevolver: Math.max(0, v.quantidade - (ja.get(produtoId) ?? 0)),

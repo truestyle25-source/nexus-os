@@ -20,6 +20,7 @@
  */
 import { prisma } from '../../../lib/prisma.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../../lib/erros.js';
+import { saldoDoTitulo } from '../../../lib/crediario-no-caixa.js';
 import { credenciaisInternas, credenciaisPorRegistro, registrarEvento } from './central.service.js';
 import { ASAAS_BASE } from './adaptadores.js';
 import { aplicarAvisoPixPdv } from '../../payments/pix-dinamico.js';
@@ -71,7 +72,8 @@ export async function gerarCobranca(empresaId: string, usuarioId: string, financ
   if (f.tipo !== 'RECEITA') throw new ErroDeNegocio('Só contas a receber podem gerar cobrança.', 400);
   if (f.status === 'PAGO' || f.status === 'CANCELADO') throw new ErroDeNegocio('Este lançamento já está pago ou cancelado.', 409);
   if (f.cobrancaId && f.cobrancaStatus !== 'CANCELADA') throw new ErroDeNegocio('Já existe uma cobrança para este lançamento.', 409);
-  const valor = Number(f.valor);
+  // Parcela do crediário paga ou abatida em parte: cobra só o que falta.
+  const valor = await saldoDoTitulo(prisma, empresaId, f);
   if (!(valor > 0)) throw new ErroDeNegocio('Valor inválido para cobrança.', 400);
   const cred = await credenciaisInternas(empresaId, pedido.provedor);
   if (!cred || cred.status !== 'CONECTADO') throw new ErroDeNegocio(`${pedido.provedor === 'asaas' ? 'Asaas' : 'Mercado Pago'} não está conectado na Central de Integrações.`, 409);
@@ -135,8 +137,11 @@ export async function aplicarPagamento(empresaId: string, financeiroId: string, 
     return { resultado: r ? 'ESTORNADO' as const : 'JA_ESTORNADO' as const };
   }
   if (!pg.pago) return { resultado: 'NAO_PAGO' as const };
-  if (centavos(pg.valor) !== centavos(f.valor)) {
-    await registrarMovimento(prisma, { ...base, tipo: 'VALOR_DIVERGENTE', chave: `${pg.provedor}:${pg.idPagamento}:VALOR`, motivo: `Pago ${Number(pg.valor).toFixed(2)}; o título é de ${Number(f.valor).toFixed(2)}.` });
+  // Aviso repetido do pagamento que já baixou o título: o valor já foi conferido na primeira vez.
+  const jaBaixou = f.status === 'PAGO' && f.pagamentoExternoId === pg.idPagamento.slice(0, 100);
+  const esperado = await saldoDoTitulo(prisma, empresaId, f);
+  if (!jaBaixou && centavos(pg.valor) !== centavos(esperado)) {
+    await registrarMovimento(prisma, { ...base, tipo: 'VALOR_DIVERGENTE', chave: `${pg.provedor}:${pg.idPagamento}:VALOR`, motivo: `Pago ${Number(pg.valor).toFixed(2)}; o título é de ${esperado.toFixed(2)}.` });
     return { resultado: 'VALOR_DIVERGENTE' as const };
   }
   const r = await comRetryDeConcorrencia(() => prisma.$transaction(async (tx) => {

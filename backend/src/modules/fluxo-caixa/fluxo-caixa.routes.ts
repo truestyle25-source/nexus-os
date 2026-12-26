@@ -10,6 +10,7 @@ import {
   lerExtrato, calcularCartao, type StatusAprov,
 } from './fluxo-caixa.service.js';
 import { cargoPresoAFilial } from '../../lib/escopo-filial.js';
+import { CATEGORIA_ABATIMENTO, baixadoPorParcela } from '../../lib/crediario-no-caixa.js';
 import { zDataOuInstante } from '../../lib/data-calendario.js';
 
 /**
@@ -424,11 +425,14 @@ export async function fluxoCaixaRoutes(app: FastifyInstance): Promise<void> {
       // Linha de extrato só tem dia (gravada às 12h UTC): o fim vai até o fim do dia, senão o lançamento de hoje some antes das 9h.
       prisma.extratoLinha.findMany({ where: { empresaId, contaId: id, data: { gte: new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth(), inicio.getUTCDate())), lte: new Date(Date.UTC(fim.getUTCFullYear(), fim.getUTCMonth(), fim.getUTCDate(), 23, 59, 59, 999)) } }, orderBy: { data: 'asc' } }),
       prisma.conciliacaoBancaria.findMany({ where: { empresaId, contaId: id, desfeitaEm: null } }),
-      prisma.financeiro.findMany({ where: { empresaId, status: 'PAGO', ...(conta.filialId ? { filialId: conta.filialId } : {}), OR: [{ pagoEm: { gte: inicio, lte: fim } }, { pagoEm: null, createdAt: { gte: inicio, lte: fim } }] }, orderBy: { createdAt: 'asc' }, select: { id: true, tipo: true, descricao: true, valor: true, pagoEm: true, createdAt: true } }),
+      prisma.financeiro.findMany({ where: { empresaId, status: 'PAGO', categoria: { not: CATEGORIA_ABATIMENTO }, ...(conta.filialId ? { filialId: conta.filialId } : {}), OR: [{ pagoEm: { gte: inicio, lte: fim } }, { pagoEm: null, createdAt: { gte: inicio, lte: fim } }] }, orderBy: { createdAt: 'asc' }, select: { id: true, tipo: true, categoria: true, descricao: true, valor: true, pagoEm: true, createdAt: true } }),
     ]);
     const aprovs = await prisma.aprovacaoCaixa.findMany({ where: { empresaId, id: { in: ativas.map((a) => a.aprovacaoId).filter(Boolean) as string[] } }, select: { id: true, status: true } });
+    // Abatimento por devolução não passou pelo banco: sai do valor da parcela (e, se foi ela toda, da lista).
+    const baixas = await baixadoPorParcela(empresaId, sistema.filter((f) => f.categoria === 'crediario').map((f) => f.id));
+    const recebidoDe = (f: { id: string; valor: unknown }) => Math.round((Number(f.valor) - (baixas.get(f.id)?.abatido ?? 0)) * 100) / 100;
     const usados = new Set(ativas.map((a) => a.financeiroId).filter(Boolean));
-    const sis = sistema.map((f) => ({ id: f.id, data: f.pagoEm ?? f.createdAt, descricao: f.descricao, valor: (f.tipo === 'DESPESA' ? -1 : 1) * Number(f.valor), conciliado: usados.has(f.id) }));
+    const sis = sistema.filter((f) => recebidoDe(f) > 0).map((f) => ({ id: f.id, data: f.pagoEm ?? f.createdAt, descricao: f.descricao, valor: (f.tipo === 'DESPESA' ? -1 : 1) * recebidoDe(f), conciliado: usados.has(f.id) }));
     return {
       conta,
       totalExtrato: Math.round(linhas.reduce((s, l) => s + Number(l.valor) * 100, 0)) / 100,
@@ -452,7 +456,8 @@ export async function fluxoCaixaRoutes(app: FastifyInstance): Promise<void> {
     if (body.financeiroId) {
       const f = await prisma.financeiro.findFirst({ where: { id: body.financeiroId, empresaId, status: 'PAGO' }, select: { tipo: true, valor: true } });
       if (!f) throw NaoEncontrado('Lançamento do sistema não encontrado ou não pago.');
-      diferenca = Math.round((Number(linha.valor) - (f.tipo === 'DESPESA' ? -1 : 1) * Number(f.valor)) * 100) / 100;
+      const abatido = (await baixadoPorParcela(empresaId, [body.financeiroId])).get(body.financeiroId)?.abatido ?? 0;
+      diferenca = Math.round((Number(linha.valor) - (f.tipo === 'DESPESA' ? -1 : 1) * (Number(f.valor) - abatido)) * 100) / 100;
     }
     const ajuste = diferenca !== 0;
     if (ajuste && (!body.justificativa || body.justificativa.length < 10)) throw new ErroDeNegocio('Os valores não batem: explique o ajuste (mínimo 10 letras). Ele vai para aprovação.', 422);

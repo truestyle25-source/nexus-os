@@ -21,6 +21,7 @@ import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 import { registrarMovimento } from '../financeiro/financeiro-avancado.service.js';
 import { falhaIgnorada } from '../../lib/logger.js';
+import { CATEGORIA_ABATIMENTO, FORMA_ABATIMENTO } from '../../lib/crediario-no-caixa.js';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | typeof prisma;
@@ -62,18 +63,19 @@ export function encargos(saldo: number, vencimento: Date, hoje: Date, multaPct: 
   return { diasAtraso: dias, multa: r2(saldo * Math.min(multaPct, 2) / 100), juros: r2(saldo * (moraMensalPct / 100 / 30) * dias) };
 }
 
-type RecebimentoDaParcela = { principal: unknown; multa: unknown; juros: unknown; estornadoEm: Date | null; createdAt: Date };
+type RecebimentoDaParcela = { forma?: string; principal: unknown; multa: unknown; juros: unknown; estornadoEm: Date | null; createdAt: Date };
 /**
  * Multa e juros que a parcela ainda deve hoje. O pagamento cobre primeiro os encargos, então um
  * pagamento que abateu principal deixou a multa e os juros quitados até aquele dia (ou eles foram
  * dispensados): dali em diante corre só o juro sobre o que sobrou. Sem isso, cada pagamento
- * parcial cobrava a multa e os juros inteiros de novo.
+ * parcial cobrava a multa e os juros inteiros de novo. O abatimento por devolução só diminui o
+ * saldo: não é pagamento, então não quita encargo nenhum.
  */
 export function encargosDaParcela(p: { valor: unknown; valorPago: unknown; vencimento: Date; recebimentos: RecebimentoDaParcela[] }, hoje: Date, multaPct: number, moraMensalPct: number) {
   const saldo = r2(Number(p.valor) - Number(p.valorPago));
   const cheio = encargos(saldo, p.vencimento, hoje, multaPct, moraMensalPct);
   if (!cheio.diasAtraso) return cheio;
-  const aposVencer = p.recebimentos.filter((r) => !r.estornadoEm && diaBr(r.createdAt) > diaBr(p.vencimento)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const aposVencer = p.recebimentos.filter((r) => !r.estornadoEm && r.forma !== FORMA_ABATIMENTO && diaBr(r.createdAt) > diaBr(p.vencimento)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   const ultimo = aposVencer.reduce((u, r, i) => (Number(r.principal) > 0 ? i : u), -1);
   const desdeOUltimo = ultimo >= 0 ? encargos(saldo, aposVencer[ultimo].createdAt, hoje, 0, moraMensalPct) : cheio;
   const so = aposVencer.slice(ultimo + 1);
@@ -152,6 +154,64 @@ export async function cancelarCrediarioDaVenda(tx: Tx, empresaId: string, vendaI
   await tx.financeiro.updateMany({ where: { empresaId, id: { in: c.itens.map((p) => p.financeiroId).filter((x): x is string => !!x) } }, data: { status: 'CANCELADO' } });
 }
 
+export interface AbatimentoCrediario {
+  /** Quanto saiu da dívida do cliente (com os juros do parcelamento). */
+  valor: number;
+  /** Quanto da mercadoria devolvida foi coberto pelo abatimento. */
+  coberto: number;
+  /** O que o cliente ainda deve deste contrato. */
+  saldoRestante: number;
+  contrato: number;
+  /** Parcela abatida com boleto ou link ainda aberto no provedor: o valor de lá não muda sozinho. */
+  cobrancaEmAberto: boolean;
+}
+
+/**
+ * Devolução de mercadoria comprada no crediário: o valor devolvido abate primeiro o que o cliente
+ * ainda deve desta venda, da parcela mais antiga para a mais nova. Com juros no parcelamento, a
+ * dívida cai na mesma proporção (devolver tudo zera a dívida, juros incluídos). O abatimento fica no
+ * histórico da parcela e no Financeiro como dedução da receita; não entra nem sai dinheiro.
+ * Chamar com a linha da venda travada. Devolve null quando não há nada em aberto.
+ */
+export async function abaterCrediarioDaVenda(tx: Tx, p: { empresaId: string; vendaId: string; valor: number; devolveuTudo: boolean; usuarioId: string; chave: string }): Promise<AbatimentoCrediario | null> {
+  const c = await tx.crediarioContrato.findFirst({ where: { empresaId: p.empresaId, vendaId: p.vendaId, status: 'ABERTO' } });
+  if (!c) return null;
+  await tx.$queryRaw`SELECT "id" FROM "CrediarioParcela" WHERE "contratoId" = ${c.id} AND "empresaId" = ${p.empresaId} ORDER BY "numero" FOR UPDATE`;
+  const parcelas = await tx.crediarioParcela.findMany({ where: { contratoId: c.id, status: 'ABERTA' }, orderBy: { numero: 'asc' } });
+  const aberto = r2(parcelas.reduce((t, x) => t + Number(x.valor) - Number(x.valorPago), 0));
+  if (!(aberto > 0)) return null;
+  const comJuros = Number(c.valorFinanciado) > 0 ? Number(c.valorTotal) / Number(c.valorFinanciado) : 1;
+  let valor = Math.min(aberto, r2(p.valor * comJuros));
+  // Tudo devolvido: não sobra centavo de arredondamento como dívida.
+  if (p.devolveuTudo && aberto - valor < 0.05) valor = aberto;
+  const coberto = valor >= r2(p.valor * comJuros) ? p.valor : Math.min(p.valor, r2(aberto / comJuros));
+
+  let falta = valor;
+  let cobrancaEmAberto = false;
+  const agora = new Date();
+  for (const parcela of parcelas) {
+    if (falta <= 0) break;
+    const parte = Math.min(falta, r2(Number(parcela.valor) - Number(parcela.valorPago)));
+    if (parte <= 0) continue;
+    falta = r2(falta - parte);
+    const rec = await tx.crediarioRecebimento.create({ data: { empresaId: p.empresaId, parcelaId: parcela.id, principal: parte, total: parte, forma: FORMA_ABATIMENTO, usuarioId: p.usuarioId, chave: `${p.chave}:${parcela.id}`.slice(0, 200), createdAt: agora } });
+    const pago = r2(Number(parcela.valorPago) + parte);
+    const quitou = pago >= Number(parcela.valor) - 0.001;
+    await tx.crediarioParcela.update({ where: { id: parcela.id }, data: { valorPago: pago, ...(quitou ? { status: 'PAGA', pagoEm: agora } : {}) } });
+    if (!parcela.financeiroId) continue;
+    await registrarMovimento(tx, { empresaId: p.empresaId, financeiroId: parcela.financeiroId, tipo: 'BAIXA', valor: parte, origem: 'MANUAL', chave: `CRED:${rec.id}:BAIXA`, motivo: 'Abatido por devolução de mercadoria (sem entrada de dinheiro).', usuarioId: p.usuarioId });
+    const titulo = await tx.financeiro.findUnique({ where: { id: parcela.financeiroId }, select: { cobrancaId: true, cobrancaStatus: true } });
+    if (titulo?.cobrancaId && titulo.cobrancaStatus !== 'CANCELADA') cobrancaEmAberto = true;
+    if (quitou) await tx.financeiro.update({ where: { id: parcela.financeiroId }, data: { status: 'PAGO', pagoEm: agora } });
+  }
+  if (!(await tx.crediarioParcela.count({ where: { contratoId: c.id, status: 'ABERTA' } }))) await tx.crediarioContrato.update({ where: { id: c.id }, data: { status: 'QUITADO' } });
+  await tx.financeiro.create({ data: {
+    empresaId: p.empresaId, filialId: c.filialId, tipo: 'DESPESA', categoria: CATEGORIA_ABATIMENTO, descricao: `Devolução da venda ${p.vendaId} abatida do crediário ${c.numero}`,
+    valor, status: 'PAGO', vendaId: p.vendaId, origem: 'MANUAL', pagoEm: agora,
+  } });
+  return { valor, coberto, saldoRestante: r2(aberto - valor), contrato: c.numero, cobrancaEmAberto };
+}
+
 /** Análise de crédito com critérios financeiros objetivos e explicados. */
 export async function analisarCredito(empresaId: string, clienteId: string, rendaInformada: number | null) {
   const cliente = await prisma.cliente.findFirst({ where: { id: clienteId, empresaId }, select: { id: true, createdAt: true } });
@@ -159,7 +219,7 @@ export async function analisarCredito(empresaId: string, clienteId: string, rend
   const cfg = await params(empresaId);
   const umAno = new Date(Date.now() - 365 * DIA);
   const compras = await prisma.venda.aggregate({ where: { empresaId, clienteId, status: 'FINALIZADA', createdAt: { gte: umAno } }, _sum: { total: true }, _count: true });
-  const pagas = await prisma.crediarioParcela.findMany({ where: { empresaId, status: 'PAGA', contrato: { clienteId } }, select: { vencimento: true, pagoEm: true } });
+  const pagas = await prisma.crediarioParcela.findMany({ where: { empresaId, status: 'PAGA', contrato: { clienteId }, recebimentos: { some: { estornadoEm: null, forma: { not: FORMA_ABATIMENTO } } } }, select: { vencimento: true, pagoEm: true } });
   const emDia = pagas.filter((p) => p.pagoEm && diaBr(p.pagoEm) <= diaBr(p.vencimento)).length;
   const sit = await situacaoDoCliente(prisma, empresaId, clienteId);
   const meses = Math.floor((Date.now() - cliente.createdAt.getTime()) / (30 * DIA));
@@ -267,6 +327,7 @@ export async function estornarRecebimento(empresaId: string, usuarioId: string, 
   return prisma.$transaction(async (tx) => {
     const r = await tx.crediarioRecebimento.findFirst({ where: { id: recebimentoId, empresaId }, include: { parcela: { include: { contrato: { select: { id: true, numero: true } } } } } });
     if (!r) throw NaoEncontrado('Recebimento não encontrado.');
+    if (r.forma === FORMA_ABATIMENTO) throw Conflito('Este valor foi abatido por devolução de mercadoria: não é um recebimento e não pode ser estornado.');
     const marcou = await tx.crediarioRecebimento.updateMany({ where: { id: r.id, estornadoEm: null }, data: { estornadoEm: new Date(), estornadoPorId: usuarioId, motivoEstorno: motivo.trim() } });
     if (marcou.count !== 1) throw Conflito('Este recebimento já foi estornado.');
     if (r.parcela.financeiroId && r.chave.startsWith(PREFIXO_BAIXA)) {
@@ -306,7 +367,7 @@ export async function carteira(empresaId: string, f: { filialId?: string | null;
     const k = d <= 0 ? 'aVencer' : d <= 30 ? '1-30' : d <= 60 ? '31-60' : d <= 90 ? '61-90' : '90+';
     faixas[k] += s;
   }
-  const recebido = await prisma.crediarioRecebimento.aggregate({ where: { empresaId, estornadoEm: null, createdAt: { gte: f.de, lt: f.ate }, ...(f.filialId ? { parcela: { contrato: { filialId: f.filialId } } } : {}) }, _sum: { total: true, juros: true, multa: true } });
+  const recebido = await prisma.crediarioRecebimento.aggregate({ where: { empresaId, estornadoEm: null, forma: { not: FORMA_ABATIMENTO }, createdAt: { gte: f.de, lt: f.ate }, ...(f.filialId ? { parcela: { contrato: { filialId: f.filialId } } } : {}) }, _sum: { total: true, juros: true, multa: true } });
   const aReceber = Object.values(faixas).reduce((t, v) => t + v, 0);
   const vencido = aReceber - faixas.aVencer;
   return {

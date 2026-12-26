@@ -44,6 +44,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { FormaPagamento } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
+import { cancelarLancamentosDoPedido, lancarPedidoOnline } from './financeiro-pedido-online.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { chamarML } from './mercadolivre-api.client.js';
@@ -748,7 +749,8 @@ async function resolverProdutoDoItemPedido(
 /**
  * Pedido já importado + desfecho novo no ML → atualiza SOMENTE o campo
  * `status` da venda (ABERTA→FINALIZADA com evidência, ou →CANCELADA).
- * NÃO cria financeiro, caixa, movimentações nem indicadores aqui.
+ * O pagamento confirmado lança a receita no Financeiro e o cancelamento a cancela
+ * (financeiro-pedido-online.ts). NÃO mexe em caixa nem em indicadores.
  */
 async function atualizarDesfechoPedido(
   venda: { id: string; status: string },
@@ -783,6 +785,8 @@ async function atualizarDesfechoPedido(
     const transicaoPermitida = novoStatus === 'CANCELADA' || (atual.status === 'ABERTA' && novoStatus === 'FINALIZADA');
     if (!transicaoPermitida) return 'semAlteracao';
     await tx.venda.update({ where: { id: venda.id }, data: { status: novoStatus } });
+    if (novoStatus === 'CANCELADA') await cancelarLancamentosDoPedido(tx, contexto.empresaId, atual.id);
+    else if (contexto.aplicarEstoque) await lancarPedidoOnline(tx, { empresaId: contexto.empresaId, canal: 'Mercado Livre', pedidoId: contexto.pedidoId, venda: atual });
     return 'atualizada';
   });
 }
@@ -793,9 +797,8 @@ async function atualizarDesfechoPedido(
  * 2) tabela `IdempotencyKey` (fonte normativa, mesmo mecanismo do PDV PRO:
  *    acquire → transação → CONFIRMADA/REJEITADA; P2002 impede dupla criação).
  *
- * NÃO cria financeiro, movimentação de caixa, baixa de estoque nem indicadores:
- * a importação REGISTRA a venda; efeitos contábeis são decisão do vendedor e a
- * reconciliação de estoque (ETAPA 3) cobre a divergência de saldo.
+ * Pedido pago e posterior ao início da integração também baixa o estoque e lança a receita no
+ * Financeiro (financeiro-pedido-online.ts). NÃO cria movimentação de caixa nem indicadores.
  */
 export async function importarPedidoML(params: {
   empresaId: string;
@@ -883,7 +886,7 @@ export async function importarPedidoML(params: {
 
     const vendaId = randomUUID();
     await prisma.$transaction(async (tx) => {
-      await tx.venda.create({
+      const venda = await tx.venda.create({
         data: {
           id: vendaId,
           empresaId,
@@ -907,7 +910,7 @@ export async function importarPedidoML(params: {
             })),
           },
           // Pagamento gravado SOMENTE com evidência do provedor. A linha
-          // VendaPagamento é histórica: NÃO movimenta caixa nem financeiro.
+          // VendaPagamento é histórica: NÃO movimenta caixa.
           ...(pago
             ? {
                 pagamentos: {
@@ -922,6 +925,7 @@ export async function importarPedidoML(params: {
         // impede que webhook/polling retirem estoque duas vezes.
         await baixarPedidoOnline(tx, { empresaId, filialId, usuarioId, itens, motivo: `Pedido Mercado Livre ${pedidoId}`, documento: key });
       }
+      if (aplicarEstoque && pago) await lancarPedidoOnline(tx, { empresaId, canal: 'Mercado Livre', pedidoId, venda });
     });
     await concluirIdempotencia(aquisicao.id, {
       status: 'CONFIRMADA',

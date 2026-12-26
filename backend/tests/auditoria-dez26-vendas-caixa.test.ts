@@ -62,11 +62,12 @@ test('A2: compra no crediário ou com vale não volta em dinheiro', SEM_BANCO, a
   assert.equal(v.s, 201, JSON.stringify(v.b));
   const antes = await saldoCaixa();
   const r = await devolver(v.b.id, itens, 'DINHEIRO');
-  assert.equal(r.s, 422, JSON.stringify(r.b));
-  assert.match(r.b.error, /50,00/);
-  assert.equal(await saldoCaixa(), antes, 'a gaveta não mudou');
-  assert.equal(await L.saldo(p.id), 8, 'o estoque não mudou');
-  const vale = await devolver(v.b.id, [{ produtoId: p.id, quantidade: 1 }]);
+  // Devolver tudo abate os 150 da dívida; só os 50 pagos voltam em dinheiro.
+  assert.equal(r.s, 201, JSON.stringify(r.b));
+  assert.deepEqual([r.b.valor, r.b.abatimento.valor, r.b.entregue], [200, 150, 50]);
+  assert.equal(await saldoCaixa(), antes - 50, 'da gaveta só sai o que o cliente pagou');
+  const pago = await vender([{ produtoId: p.id, quantidade: 1 }], [{ forma: 'DINHEIRO', valor: 100 }]);
+  const vale = await devolver(pago.b.id, [{ produtoId: p.id, quantidade: 1 }]);
   assert.equal(vale.s, 201);
   const v2 = await vender([{ produtoId: p.id, quantidade: 1 }], [{ forma: 'OUTRO', valor: 100, referencia: vale.b.vale.codigo }]);
   assert.equal(v2.s, 201, JSON.stringify(v2.b));

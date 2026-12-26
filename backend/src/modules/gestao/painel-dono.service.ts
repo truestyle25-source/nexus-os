@@ -14,6 +14,7 @@ import { carteira } from '../roupas/crediario.service.js';
 import { horaLocal } from '../comandas/operacao-restaurante.service.js';
 import { diaLocal, equipeDoDia, linhasDaEquipe } from '../rh/equipe-do-dia.service.js';
 import { falhaIgnorada } from '../../lib/logger.js';
+import { descontoDasParcelasAbertas } from '../../lib/crediario-no-caixa.js';
 import { dataNoFuso, instanteNaHoraLocal } from '../../lib/fuso.js';
 import { fusoDaEmpresa, parametroBooleano } from '../parametros/parametros.service.js';
 import { avisarFalhaPorEmail, CHAVE_RESUMO_CURTO, enviarResumoWhatsApp, resumoCurto } from './resumo-dia.service.js';
@@ -58,11 +59,14 @@ export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; 
   const devolvidoProduto = devolvidoPorProduto(atual.devolucoes);
   const em7 = new Date(hoje.getTime() + 7 * 86_400_000);
   const filtroFin = { empresaId, ...(p.filialId ? { filialId: p.filialId } : {}) };
-  const [receber, pagar, vencidoReceber, vencidoPagar] = await Promise.all([
+  const [receber, pagar, vencidoReceber, vencidoPagar, pagoDasParcelas, pagoDasVencidas] = await Promise.all([
     prisma.financeiro.aggregate({ where: { ...filtroFin, tipo: 'RECEITA', status: 'PENDENTE', vencimento: { gte: hoje, lte: em7 } }, _sum: { valor: true } }),
     prisma.financeiro.aggregate({ where: { ...filtroFin, tipo: 'DESPESA', status: 'PENDENTE', vencimento: { gte: hoje, lte: em7 } }, _sum: { valor: true } }),
     prisma.financeiro.aggregate({ where: { ...filtroFin, tipo: 'RECEITA', status: { in: ['PENDENTE', 'VENCIDO'] }, vencimento: { lt: hoje } }, _sum: { valor: true } }),
     prisma.financeiro.aggregate({ where: { ...filtroFin, tipo: 'DESPESA', status: { in: ['PENDENTE', 'VENCIDO'] }, vencimento: { lt: hoje } }, _sum: { valor: true } }),
+    // Parcela do crediário paga em parte: só o que falta continua a receber.
+    descontoDasParcelasAbertas(empresaId, { filialId: p.filialId, vencimento: { gte: hoje, lte: em7 } }),
+    descontoDasParcelasAbertas(empresaId, { filialId: p.filialId, vencimento: { lt: hoje } }),
   ]);
   const [estoque] = await prisma.$queryRaw<Array<{ valor: number; ruptura: number; abaixo: number }>>(Prisma.sql`
     SELECT COALESCE(SUM(GREATEST(e."quantidade", 0) * p."custo"), 0)::float8 AS valor,
@@ -93,7 +97,7 @@ export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; 
       const volta = devolvidoProduto.get(x.produtoId);
       return { produtoId: x.produtoId, nome: x.nome, quantidade: Number(x.qtd) - (volta?.quantidade ?? 0), total: r2(Number(x.total) - (volta?.valor ?? 0)) };
     }).filter((x) => x.total > 0).sort((a, b) => b.total - a.total).slice(0, 5),
-    financeiro: { receber7dias: r2(Number(receber._sum.valor ?? 0)), pagar7dias: r2(Number(pagar._sum.valor ?? 0)), receberVencido: r2(Number(vencidoReceber._sum.valor ?? 0)), pagarVencido: r2(Number(vencidoPagar._sum.valor ?? 0)) },
+    financeiro: { receber7dias: r2(Number(receber._sum.valor ?? 0) - pagoDasParcelas.total), pagar7dias: r2(Number(pagar._sum.valor ?? 0)), receberVencido: r2(Number(vencidoReceber._sum.valor ?? 0) - pagoDasVencidas.total), pagarVencido: r2(Number(vencidoPagar._sum.valor ?? 0)) },
     estoque: { valorCusto: r2(Number(estoque?.valor ?? 0)), semEstoque: estoque?.ruptura ?? 0, abaixoDoMinimo: estoque?.abaixo ?? 0 },
     perdas: perdas ? { total: perdas.total, percentual: perdas.percentual, acimaDaMeta: perdas.acimaDaMeta } : null,
     crediario: cred ? { aReceber: cred.aReceber, vencido: cred.vencido, inadimplenciaPct: cred.inadimplenciaPct } : null,

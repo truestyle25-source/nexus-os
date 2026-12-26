@@ -16,7 +16,8 @@
  *  - Estoque: baixa (VENDA) na filial escolhida, na MESMA transação da venda, só para pedidos
  *    criados depois da conexão da loja (pedidos antigos já estão no estoque inicial).
  *    Cancelamento posterior devolve (DEVOLUCAO) uma única vez.
- *  - Não cria financeiro nem caixa (igual ao Mercado Livre): a importação REGISTRA a venda.
+ *  - Financeiro: pedido pago lança a receita e o cancelamento a cancela (igual ao Mercado Livre,
+ *    ver financeiro-pedido-online.ts). Não mexe em caixa.
  */
 import { randomUUID } from 'node:crypto';
 import type { FormaPagamento } from '@prisma/client';
@@ -27,6 +28,7 @@ import { dataOperacionalDate } from '../../../lib/fuso.js';
 import { baixarPedidoOnline, estornarEstoqueDaVenda } from '../../vendas/estoque-da-venda.service.js';
 import { resolverUrlHttpsPublica } from '../../../lib/destino-seguro.js';
 import { getLojaWoo } from './adaptadores.js';
+import { cancelarLancamentosDoPedido, lancarPedidoOnline } from '../financeiro-pedido-online.js';
 import { credenciaisInternas, registrarEvento } from './central.service.js';
 import { falhaIgnorada } from '../../../lib/logger.js';
 
@@ -90,6 +92,8 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
       const permitido = status === 'CANCELADA' || (atual.status === 'ABERTA' && status === 'FINALIZADA');
       if (!permitido) return false;
       await tx.venda.update({ where: { id: existente.id }, data: { status } });
+      if (status === 'CANCELADA') await cancelarLancamentosDoPedido(tx, empresaId, atual.id);
+      else if (aplicarEstoque) await lancarPedidoOnline(tx, { empresaId, canal: canal.nome, pedidoId: idPedido, venda: atual });
       return true;
     });
     return { pedido: idPedido, vendaId: existente.id, acao: atualizou ? 'atualizada' : 'duplicada' };
@@ -145,7 +149,7 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
     const instante = criadoEm && !Number.isNaN(criadoEm.getTime()) ? criadoEm : new Date();
     const vendaId = randomUUID();
     await prisma.$transaction(async (tx) => {
-      await tx.venda.create({
+      const venda = await tx.venda.create({
         data: {
           id: vendaId, empresaId, filialId, formaPagamento: forma, status, subtotal, desconto, total, origem: 'INTEGRACAO', idempotencyKey: key,
           dataOperacional: dataOperacionalDate(instante, params.fusoHorario),
@@ -156,6 +160,7 @@ export async function importarPedidoWoo(params: { empresaId: string; filialId: s
       if (aplicarEstoque && status !== 'CANCELADA') {
         await baixarPedidoOnline(tx, { empresaId, filialId, usuarioId, itens, motivo: `Pedido ${canal.nome} ${idPedido}`, documento: key });
       }
+      if (aplicarEstoque && status === 'FINALIZADA') await lancarPedidoOnline(tx, { empresaId, canal: canal.nome, pedidoId: idPedido, venda });
     });
     await concluirIdempotencia(aquisicao.id, { status: 'CONFIRMADA', vendaId, responseStatus: 201, responseBody: { pedido: idPedido, vendaId } });
     return { pedido: idPedido, vendaId, acao: 'importada' };
