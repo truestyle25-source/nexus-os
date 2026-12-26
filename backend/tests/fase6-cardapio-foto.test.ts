@@ -244,6 +244,10 @@ test('chave desligada, plano sem IA, permissões e outra empresa', opcoes, async
   assert.equal((await ler(desligada)).status, 409); assert.equal((await ler(semCriar)).status, 403); assert.equal((await ler(essencial)).status, 403); assert.equal(pedidosIa.length, 0, 'nada foi enviado à IA');
   const situacao = async (l: Loja) => (await app.inject({ method: 'GET', url: '/cardapio/foto/situacao', headers: l.H })).json().ligada;
   assert.deepEqual([await situacao(a), await situacao(desligada), await situacao(essencial)], [true, false, false]);
+  // Produtos e a conversa da IA abrem em todo ramo: lá a consulta responde desligada em vez de recusar.
+  const emProdutos = async (l: Loja) => { const r = await app.inject({ method: 'GET', url: '/produtos/cardapio-foto/situacao', headers: l.H }); return r.statusCode === 200 ? r.json().ligada : r.statusCode; };
+  const mercado = await novaLoja(); await prisma.empresa.update({ where: { id: mercado.id }, data: { ramo: 'MERCADO' } });
+  assert.deepEqual([await emProdutos(a), await emProdutos(desligada), await emProdutos(essencial), await emProdutos(semCriar), await emProdutos(mercado)], [true, false, false, 403, false]);
 
   const r = (await ler(a)).json;
   assert.equal((await pede(b, 'conferir', { leituraId: r.leituraId, itens: r.itens })).status, 404);

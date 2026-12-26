@@ -42,9 +42,18 @@ import EsferaVoz from "@/components/nexus-ai/EsferaVoz";
 import { falhaIgnorada } from '@/lib/falha-ignorada';
 import { ACEITA_NOTA, ehPdf } from "@/lib/arquivo-nota";
 import EntradaFoto from "@/components/compra/EntradaFoto";
+import ReceitaFoto from "@/components/produto/ReceitaFoto";
+import CardapioFoto from "@/components/fases/mesas/CardapioFoto";
+import { resumoDoResultado as resumoDaReceita } from "@/lib/receita-foto";
+import { carregarPermissoes, pode } from "@/lib/permissoes";
 import { estilos as ficha } from "@/components/produto/ui";
 
-type Message = { id: string; role: "user" | "assistant"; text: string; erro?: boolean; detalhes?: ResultadoIA["detalhes"]; execucaoId?: string | null; status?: string; /** Nome do arquivo enviado, não é pergunta. */ anexo?: boolean };
+/** O que a pessoa pode enviar pelo + da conversa; cada tipo abre a conferência que já existe na tela dele. */
+type TipoAnexo = "nota" | "receita" | "cardapio";
+type SituacaoFoto = { ligada: boolean; configurada: boolean; fotosMaximas: number };
+type Anexo = { arquivos: File[]; situacoes: Partial<Record<TipoAnexo, SituacaoFoto>>; permissoes: string[] | null };
+const ROTULO_ANEXO: Record<TipoAnexo, string> = { nota: "Nota de compra", receita: "Receita (ficha técnica)", cardapio: "Cardápio (produtos e preços)" };
+type Message = { id: string; role: "user" | "assistant"; text: string; erro?: boolean; detalhes?: ResultadoIA["detalhes"]; execucaoId?: string | null; status?: string; /** Resultado em várias frases, uma por linha. */ frases?: string[]; /** Nome do arquivo enviado, não é pergunta. */ anexo?: boolean };
 type Painel = null | "historico" | "memoria" | "documentos" | "inteligencia" | "aprovacoes" | "automacoes";
 
 /** Selo de verificação e fontes (NEXUS AI): números conferidos com os dados das ferramentas. */
@@ -501,7 +510,7 @@ export default function Page() {
       window.speechSynthesis.cancel();
     }
     setMessages([]);
-    setNota(null);
+    setAnexo(null);
     setConversaId(null);
     setPainel(null);
     setInput("");
@@ -524,7 +533,7 @@ export default function Page() {
   };
 
   const abrirPainel = (p: Painel) => {
-    setNota(null);
+    setAnexo(null);
     if (isVoiceMode) exitVoiceMode();
     // No celular a barra lateral cobre a tela: fecha para mostrar o painel escolhido.
     if (typeof window !== "undefined" && window.innerWidth <= 768) setSidebarOpen(false);
@@ -569,12 +578,15 @@ export default function Page() {
     }
   };
 
-  // Anexo da conversa (plano da IA, Fase 5): foto, imagem ou PDF da nota do fornecedor. Abre a MESMA
-  // conferência de Compras › Entrada por foto; nada é lançado sem a pessoa conferir.
-  const [nota, setNota] = useState<{ arquivos: File[]; fotosMaximas: number } | null>(null);
+  // Anexo da conversa: foto, imagem ou PDF da nota, da receita ou do cardápio. Abre a MESMA conferência
+  // que existe em Compras e no cardápio; nada é gravado sem a pessoa conferir.
+  const [anexo, setAnexo] = useState<(Anexo & { tipo: TipoAnexo | null }) | null>(null);
   const [menuAnexo, setMenuAnexo] = useState(false);
+  // A pergunta "O que você enviou?" aparece no fim da conversa: rola até ela.
+  useEffect(() => { if (anexo && !anexo.tipo) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" }); }, [anexo]);
   const cameraRef = useRef<HTMLInputElement>(null);
-  const responder = (text: string, erro = false) => setMessages((p) => [...p, { id: `${Date.now()}-anexo-${p.length}`, role: "assistant", text, erro }]);
+  const responder = (text: string, erro = false, frases?: string[]) => setMessages((p) => [...p, { id: `${Date.now()}-anexo-${p.length}`, role: "assistant", text, erro, frases }]);
+  const encerrarAnexo = (frases: string[]) => { setAnexo(null); responder(frases.join(" "), false, frases); };
 
   const handlePlus = () => {
     // No celular a pessoa escolhe entre a câmera e um arquivo; no computador abre direto a escolha do arquivo.
@@ -582,22 +594,38 @@ export default function Page() {
     else fileInputRef.current?.click();
   };
 
+  const abrirAnexo = (a: Anexo, tipo: TipoAnexo) => {
+    const s = a.situacoes[tipo];
+    if (s?.ligada && s.configurada) { setAnexo({ ...a, tipo }); return; }
+    setAnexo(null);
+    if (s?.ligada) responder("A leitura por foto está indisponível agora. Tente de novo em alguns minutos ou use o XML da nota.", true);
+    else responder("A leitura de nota por foto está desligada. Ligue em Configurações › Estoque › Entrada de nota por foto. Para receita e cardápio, ligue em Configurações › IA.", true);
+  };
+
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arquivos = Array.from(e.target.files ?? []);
     e.target.value = ""; // permite reescolher o mesmo arquivo depois
     setMenuAnexo(false);
     if (!arquivos.length) return;
+    setAnexo(null);
     setMessages((p) => [...p, { id: `${Date.now()}-envio`, role: "user", text: arquivos.map((a) => a.name).join(", "), anexo: true }]);
     if (!arquivos.every((a) => ehPdf(a) || a.type.startsWith("image/"))) {
-      responder("Aqui eu recebo a foto, a imagem ou o PDF da nota do fornecedor. O arquivo XML entra em Compras › Entrada por XML.", true);
+      responder("Aqui eu recebo foto, imagem ou PDF. O arquivo XML entra em Compras › Entrada por XML.", true);
       return;
     }
-    try {
-      const { data } = await api.get<{ ligada: boolean; configurada: boolean; fotosMaximas: number }>("/api/v1/compras/foto-situacao");
-      if (!data.ligada) responder("A leitura de nota por foto está desligada. Ligue em Configurações › Estoque › Entrada de nota por foto.", true);
-      else if (!data.configurada) responder("A leitura por foto está indisponível agora. Tente de novo em alguns minutos ou use o XML da nota.", true);
-      else setNota({ arquivos, fotosMaximas: data.fotosMaximas });
-    } catch (err) { responder(mensagemDeErroApi(err, "Não foi possível abrir o arquivo agora. Tente de novo."), true); }
+    const permissoes = await carregarPermissoes();
+    const consultar = (rota: string) => api.get<SituacaoFoto>(rota).then(({ data }) => data);
+    // Receita e cardápio são opções a mais: sem permissão, fora do plano ou desligadas, a conversa segue só com a nota.
+    const extra = (permissao: string, rota: string) => (pode(permissoes, permissao) ? consultar(rota).then((s) => (s.ligada && s.configurada ? s : undefined)).catch(() => undefined) : Promise.resolve(undefined));
+    const [nota, receita, cardapio] = await Promise.all([
+      consultar("/api/v1/compras/foto-situacao").catch((err: unknown) => ({ erro: mensagemDeErroApi(err, "Não foi possível abrir o arquivo agora. Tente de novo.") })),
+      extra("produtos:editar", "/receita/foto/situacao"),
+      extra("produtos:criar", "/produtos/cardapio-foto/situacao"),
+    ]);
+    const situacoes: Anexo["situacoes"] = { ...("erro" in nota ? {} : { nota }), ...(receita && { receita }), ...(cardapio && { cardapio }) };
+    if (receita || cardapio) setAnexo({ arquivos, situacoes, permissoes, tipo: null });
+    else if ("erro" in nota) responder(nota.erro, true);
+    else abrirAnexo({ arquivos, situacoes, permissoes }, "nota");
   };
 
   return (
@@ -887,7 +915,7 @@ export default function Page() {
                 color: isVoiceMode ? "var(--nx-red)" : "var(--nx-accent-ink)",
               }}
               onClick={() => (isVoiceMode ? exitVoiceMode() : enterVoiceMode())}
-              disabled={!!nota}
+              disabled={!!anexo?.tipo}
             >
               <Waves size={14} />
               {isVoiceMode ? "Modo Texto" : "Modo Voz"}
@@ -985,11 +1013,15 @@ export default function Page() {
           </div>
         ) : (
           /* MODO TEXTO (Padrão) */
-          nota ? (
+          anexo?.tipo ? (
             <div className="chat-area" style={{ padding: 0 }}>
               <div className={ficha.ficha} style={{ "--foto-topo": "0px" } as React.CSSProperties}>
-                <EntradaFoto iniciais={nota.arquivos} fotosMaximas={nota.fotosMaximas} aoFechar={() => { setNota(null); responder("A nota não foi lançada."); }}
-                  aoConcluir={(_id, texto) => { setNota(null); responder(texto); }} />
+                {anexo.tipo === "nota" && <EntradaFoto iniciais={anexo.arquivos} fotosMaximas={anexo.situacoes.nota!.fotosMaximas}
+                  aoFechar={() => encerrarAnexo(["A nota não foi lançada."])} aoConcluir={(_id, texto) => encerrarAnexo([texto])} />}
+                {anexo.tipo === "receita" && <ReceitaFoto iniciais={anexo.arquivos} fotosMaximas={anexo.situacoes.receita!.fotosMaximas} podeCriar={pode(anexo.permissoes, "produtos:criar")}
+                  aoFechar={() => encerrarAnexo(["A receita não foi salva."])} aoConcluir={(r) => encerrarAnexo(resumoDaReceita(r))} />}
+                {anexo.tipo === "cardapio" && <CardapioFoto iniciais={anexo.arquivos} fotosMaximas={anexo.situacoes.cardapio!.fotosMaximas} podeMudarPreco={pode(anexo.permissoes, "produtos:editar")}
+                  aoFechar={() => encerrarAnexo(["O cardápio não foi salvo."])} aoConcluir={(frases) => encerrarAnexo(frases)} />}
               </div>
             </div>
           ) : painel ? (
@@ -1019,7 +1051,7 @@ export default function Page() {
                     }}
                   >
                     <div className={m.role === "user" ? "bubble-user" : `bubble-ai${m.erro ? " erro" : ""}`}>
-                      <div style={{ whiteSpace: "pre-wrap" }}>{m.text}</div>
+                      {m.frases ? m.frases.map((f) => <div key={f}>{f}</div>) : <div style={{ whiteSpace: "pre-wrap" }}>{m.text}</div>}
                       {m.role === "assistant" && <Verificacao d={m.detalhes} />}
                       {m.role === "assistant" && m.execucaoId && m.status === "AGUARDANDO_PROVEDOR" && (
                         <button className="pill" style={{ marginTop: 8 }} disabled={retomando === m.id} onClick={() => void retomarMensagem(m)}>
@@ -1030,6 +1062,19 @@ export default function Page() {
                     </div>
                   </div>
                 ))}
+                {anexo && (
+                  <div style={{ display: "flex", justifyContent: "flex-start", marginBottom: 16 }}>
+                    <div className="bubble-ai" role="group" aria-label="O que você enviou?">
+                      <div>O que você enviou?</div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                        {(["nota", "receita", "cardapio"] as const).filter((t) => anexo.situacoes[t]).map((t) => (
+                          <button key={t} className="pill" onClick={() => abrirAnexo(anexo, t)}>{ROTULO_ANEXO[t]}</button>
+                        ))}
+                        <button className="pill" onClick={() => setAnexo(null)}>Cancelar</button>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {isTyping && (
                   <div style={{ display: "flex", justifyContent: "flex-start" }}>
                     <div className="bubble-ai">Consultando os dados da empresa…</div>
@@ -1051,15 +1096,15 @@ export default function Page() {
             <div className="input-wrap">
               {menuAnexo && (
                 <div style={{ maxWidth: 760, margin: "0 auto 10px", display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="pill" onClick={() => cameraRef.current?.click()}><Camera size={16} />Tirar foto da nota</button>
+                  <button className="pill" onClick={() => cameraRef.current?.click()}><Camera size={16} />Tirar foto</button>
                   <button className="pill" onClick={() => fileInputRef.current?.click()}><Paperclip size={16} />Enviar imagem ou PDF</button>
                 </div>
               )}
               <div className="input-pill">
-                <button className="circle-btn circle-plus" onClick={handlePlus} title="Enviar nota do fornecedor (foto, imagem ou PDF)">
+                <button className="circle-btn circle-plus" onClick={handlePlus} title="Enviar foto, imagem ou PDF">
                   <Plus size={18} />
                 </button>
-                <input ref={fileInputRef} type="file" accept={`${ACEITA_NOTA},.xml`} multiple style={{ display: "none" }} onChange={(e) => void handleFile(e)} aria-label="Foto ou PDF da nota" />
+                <input ref={fileInputRef} type="file" accept={`${ACEITA_NOTA},.xml`} multiple style={{ display: "none" }} onChange={(e) => void handleFile(e)} aria-label="Foto, imagem ou PDF" />
                 <input ref={cameraRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={(e) => void handleFile(e)} aria-label="Foto da câmera" />
 
                 {/* Input "Fale ou digite..." -> chama com origem 'texto' */}

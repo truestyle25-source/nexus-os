@@ -13,7 +13,7 @@ test('conversa da IA: PDF da nota → conferência → entrada no estoque', asyn
   nota.lida.itens[0].quantidade = '10,0000';
   const { pdf } = await fotografar(page, nota);
   const compras = () => api<any[]>('/api/v1/compras', { token: loja.token });
-  const anexo = page.getByLabel('Foto ou PDF da nota');
+  const anexo = page.getByLabel('Foto, imagem ou PDF');
 
   await entrar(page, loja);
   await page.goto('/ia');
@@ -63,7 +63,7 @@ test('conversa da IA: PDF longo ou estragado é recusado; fechar não lança nad
   const { foto, pdf } = await fotografar(page, novaNota(), 5);
   await entrar(page, loja);
   await page.goto('/ia');
-  const anexo = page.getByLabel('Foto ou PDF da nota');
+  const anexo = page.getByLabel('Foto, imagem ou PDF');
   await anexo.setInputFiles(pdf);
   await expect(page.getByText(/^Este PDF tem 5 páginas e só cabem mais 4\./)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ler a nota' })).toHaveCount(0);
@@ -86,11 +86,11 @@ test.describe('no celular', () => {
     await preparar(nota.lida);
     await entrar(page, loja);
     await page.goto('/ia');
-    await page.getByTitle(/^Enviar nota do fornecedor/).tap();
+    await page.getByTitle('Enviar foto, imagem ou PDF').tap();
     await expect(page.getByRole('button', { name: 'Enviar imagem ou PDF' })).toBeVisible();
     await evidencia(page, 'ia-4-celular-anexar');
     const escolha = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Tirar foto da nota' }).tap();
+    await page.getByRole('button', { name: 'Tirar foto' }).tap();
     await (await escolha).setFiles([foto]);
     await page.getByRole('button', { name: 'Ler a nota' }).tap();
     await expect(page.getByText('Faltam conferir 3 pontos.')).toBeVisible();

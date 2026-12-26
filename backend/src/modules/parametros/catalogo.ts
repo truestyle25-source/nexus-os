@@ -220,12 +220,12 @@ export const PARAMETROS: DefParametro[] = [
   {
     chave: 'ia.cardapioPorFoto', grupo: 'IA', tipo: 'booleano', padrao: false,
     rotulo: 'Cardápio por foto', ajuda: 'Para quem trabalha com alimentação: a IA lê a foto ou o PDF do cardápio e monta a lista de itens com preço, para você conferir antes de cadastrar. Nada é gravado sem conferência. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.',
-    ondeVale: 'Mesas › Cardápio e custo.', porFilial: false,
+    ondeVale: 'Produtos, e o botão + da conversa da IA.', porFilial: false,
   },
   {
     chave: 'ia.receitaPorFoto', grupo: 'IA', tipo: 'booleano', padrao: false,
     rotulo: 'Receita por foto', ajuda: 'A IA lê a foto ou o PDF da receita e preenche a ficha técnica do produto, para você ligar cada ingrediente ao estoque e dizer quanto a receita rende. Nada é gravado sem conferência. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.',
-    ondeVale: 'Mesas › Cardápio e custo, e aba Ficha técnica do produto.', porFilial: false,
+    ondeVale: 'Mesas › Cardápio e custo, aba Ficha técnica do produto, e o botão + da conversa da IA.', porFilial: false,
   },
 ];
 

@@ -14,6 +14,7 @@ import { mensagemDeErro } from '@/lib/produto-ficha';
 import { mostrarNumero, numeroDigitado } from '@/lib/nota-foto';
 import type { Foto } from '@/lib/arquivo-nota';
 import { formatBRL } from '@/lib/format';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
 import {
   conferido, decidirIguais, faltaConferir, iguaisSemDecisao, itemEmBranco, porGrupo, resumoDoResultado, simples,
   type Conferencia, type Destino, type ItemCardapio, type LeituraCardapio, type Resultado,
@@ -38,7 +39,23 @@ function NomeDoGrupo({ valor, onChange }: { valor: string; onChange: (v: string)
   );
 }
 
-export default function CardapioFoto({ fotosMaximas, podeMudarPreco, aoFechar, aoConcluir }: { fotosMaximas: number; podeMudarPreco: boolean; aoFechar: () => void; aoConcluir: (frases: string[]) => void }) {
+/** Quantas páginas cabem na leitura; 0 = botão escondido (desligada, sem IA, fora do ramo ou sem permissão). */
+export function useCardapioFoto(podeCriar: boolean): number {
+  const [maximas, setMaximas] = useState(0);
+  useEffect(() => {
+    if (!podeCriar) return;
+    let vivo = true;
+    api.get<{ ligada: boolean; configurada: boolean; fotosMaximas: number }>('/produtos/cardapio-foto/situacao')
+      .then(({ data }) => { if (vivo) setMaximas(data.ligada && data.configurada ? data.fotosMaximas : 0); })
+      .catch(falhaIgnorada('cardapio-foto-situacao'));
+    return () => { vivo = false; };
+  }, [podeCriar]);
+  return podeCriar ? maximas : 0;
+}
+
+export default function CardapioFoto({ fotosMaximas, iniciais, podeMudarPreco, aoFechar, aoConcluir }: { fotosMaximas: number; /** Arquivos já escolhidos fora daqui (conversa da IA). */ iniciais?: File[]; podeMudarPreco: boolean; aoFechar: () => void; aoConcluir: (frases: string[]) => void }) {
+  /** Só valem até a primeira leitura: "Usar outra foto" começa sem eles. */
+  const [recebidos, setRecebidos] = useState(iniciais);
   const [fotos, setFotos] = useState<Foto[]>([]);
   const [leituraId, setLeituraId] = useState('');
   const [itens, setItens] = useState<ItemCardapio[] | null>(null);
@@ -74,7 +91,7 @@ export default function CardapioFoto({ fotosMaximas, podeMudarPreco, aoFechar, a
     return (
       <div className={estilos.ficha}>
         <EscolherPaginas papel="cardapio" titulo="Cardápio por foto" descricao="Fotografe o cardápio inteiro, reto e com boa luz, ou envie o PDF. A IA monta a lista e você confere antes de cadastrar."
-          rotulo="Fotos do cardápio" ler="Ler o cardápio" lendo="Lendo o cardápio…" ocupado={ocupado === 'lendo'} erro={erro} fotosMaximas={fotosMaximas} fotos={fotos} aoMudar={setFotos} aoLer={() => void ler()} aoFechar={aoFechar}
+          rotulo="Fotos do cardápio" ler="Ler o cardápio" lendo="Lendo o cardápio…" ocupado={ocupado === 'lendo'} erro={erro} iniciais={recebidos} fotosMaximas={fotosMaximas} fotos={fotos} aoMudar={setFotos} aoLer={() => void ler()} aoFechar={aoFechar}
           rodape={`Até ${fotosMaximas} páginas por vez. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.`} />
       </div>
     );
@@ -142,7 +159,7 @@ export default function CardapioFoto({ fotosMaximas, podeMudarPreco, aoFechar, a
   return (
     <div className={estilos.ficha}>
       <Secao titulo="Confira o cardápio com a foto" descricao="Compare nome e preço com a foto. Só entra no cadastro o que você marcar como conferido."
-        acoes={<><Botao pequeno onClick={() => { setItens(null); setComparados(null); setFotos([]); setErro(''); }}>Usar outra foto</Botao><Botao pequeno onClick={aoFechar}>Fechar</Botao></>}>
+        acoes={<><Botao pequeno onClick={() => { setItens(null); setComparados(null); setRecebidos(undefined); setFotos([]); setErro(''); }}>Usar outra foto</Botao><Botao pequeno onClick={aoFechar}>Fechar</Botao></>}>
         <div className={css.lado}>
           <PainelFoto fotos={fotos} rotulo="Foto do cardápio" />
           <div className={css.campos}>

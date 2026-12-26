@@ -70,10 +70,12 @@ function BuscaProduto({ rotulo, inicial = '', fora, aoEscolher, aoDesistir }: { 
   );
 }
 
-export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar, aoConcluir }: {
-  fotosMaximas: number; /** Aberta pela ficha de um produto: ele já vem escolhido. */ produto?: { id: string; nome: string }; podeCriar: boolean;
+export default function ReceitaFoto({ fotosMaximas, iniciais, produto, podeCriar, aoFechar, aoConcluir }: {
+  fotosMaximas: number; /** Arquivos já escolhidos fora daqui (conversa da IA). */ iniciais?: File[]; /** Aberta pela ficha de um produto: ele já vem escolhido. */ produto?: { id: string; nome: string }; podeCriar: boolean;
   aoFechar: () => void; aoConcluir: (r: Resultado) => void;
 }) {
+  /** Só valem até a primeira leitura: "Usar outra foto" começa sem eles. */
+  const [recebidos, setRecebidos] = useState(iniciais);
   const [fotos, setFotos] = useState<Foto[]>([]);
   const [lida, setLida] = useState<Pick<LeituraReceita, 'leituraId' | 'titulo' | 'rendimentoLido' | 'geral'> | null>(null);
   const [dados, setDados] = useState<{ receita: Receita; itens: Ingrediente[] } | null>(null);
@@ -116,7 +118,7 @@ export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar
     return (
       <div className={estilos.ficha}>
         <EscolherPaginas papel="receita" titulo="Receita por foto" descricao="Fotografe a receita impressa ou escrita à mão, reta e com boa luz. A IA copia os ingredientes e você confere antes de salvar a ficha técnica."
-          rotulo="Fotos da receita" ler="Ler a receita" lendo="Lendo a receita…" ocupado={ocupado === 'lendo'} erro={erro} fotosMaximas={fotosMaximas} fotos={fotos} aoMudar={setFotos} aoLer={() => void ler()} aoFechar={aoFechar}
+          rotulo="Fotos da receita" ler="Ler a receita" lendo="Lendo a receita…" ocupado={ocupado === 'lendo'} erro={erro} iniciais={recebidos} fotosMaximas={fotosMaximas} fotos={fotos} aoMudar={setFotos} aoLer={() => void ler()} aoFechar={aoFechar}
           rodape={`Uma receita por vez, em até ${fotosMaximas} páginas. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.`} />
       </div>
     );
@@ -155,7 +157,7 @@ export default function ReceitaFoto({ fotosMaximas, produto, podeCriar, aoFechar
   return (
     <div className={estilos.ficha}>
       <Secao titulo="Confira a receita com a foto" descricao="A ficha técnica só muda quando você marcar tudo como conferido e salvar."
-        acoes={<><Botao pequeno onClick={() => { setDados(null); setLida(null); setConferencia(null); setFotos([]); setErro(''); }}>Usar outra foto</Botao><Botao pequeno onClick={aoFechar}>Fechar</Botao></>}>
+        acoes={<><Botao pequeno onClick={() => { setDados(null); setLida(null); setConferencia(null); setRecebidos(undefined); setFotos([]); setErro(''); }}>Usar outra foto</Botao><Botao pequeno onClick={aoFechar}>Fechar</Botao></>}>
         <div className={css.lado}>
           <PainelFoto fotos={fotos} rotulo="Foto da receita" />
           <div className={css.campos}>
