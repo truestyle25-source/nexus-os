@@ -658,6 +658,7 @@ async function main() {
     await prisma.idempotencyKey.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.vendaPagamento.deleteMany({ where: { vendaId: { in: vendaIds } } });
     await prisma.vendaItem.deleteMany({ where: { vendaId: { in: vendaIds } } });
+    await prisma.financeiro.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.venda.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.auditoria.deleteMany({ where: { empresaId: { in: todas } } });
     await prisma.importacao.deleteMany({ where: { empresaId: { in: todas } } });

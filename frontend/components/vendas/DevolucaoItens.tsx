@@ -17,6 +17,7 @@ import { formatBRL, formatDate } from '@/lib/format';
 export interface Devolvivel {
   id: string; status: string; data: string; total: number; cliente: string | null;
   itens: Array<{ produtoId: string; nome: string; vendida: number; precoMedio: number; jaDevolvida: number; podeDevolver: number }>;
+  crediarioEmAberto?: number;
   pix?: { recebido: number; devolvido: number; devolvivel: number; semProvedor: number };
 }
 type Destino = 'VALE_TROCA' | 'DINHEIRO' | 'PIX';
@@ -120,6 +121,7 @@ export default function DevolucaoItens({ venda, aoAtualizar, motivoPadrao = 'Tro
         <p className="mt-1.5 text-[11.5px] text-white/45">
           {DESTINOS.find((d) => d.key === destino)!.ajuda}
           {destino === 'PIX' && ` Ainda dá para devolver até ${formatBRL(pixLivre)} em PIX nesta venda.`}
+          {(venda.crediarioEmAberto ?? 0) > 0 && ` Esta venda tem ${formatBRL(venda.crediarioEmAberto!)} em aberto no crediário: a devolução abate primeiro essa dívida, e só o que sobrar vai para o cliente.`}
           {destino !== 'VALE_TROCA' && ' Precisa ser gestor ou ter a autorização do supervisor.'}
         </p>
       </div>
@@ -146,14 +148,22 @@ export default function DevolucaoItens({ venda, aoAtualizar, motivoPadrao = 'Tro
       </div>
       {resultado && (
         <div className="mt-4 rounded-[12px] border border-emerald-400/30 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          {resultado.abatimento && (
+            <div className="w-full text-[13px] text-emerald-100">
+              Abatido do crediário: <strong className="text-white">{formatBRL(resultado.abatimento.valor)}</strong>. Ainda falta pagar: <strong className="text-white">{formatBRL(resultado.abatimento.saldoRestante)}</strong>.
+              {resultado.abatimento.cobrancaEmAberto && ' Há boleto ou link de pagamento aberto com o valor antigo: cancele no provedor.'}
+            </div>
+          )}
           {resultado.vale ? (
             <>
               <div className="text-[13px] text-emerald-100">Vale <strong className="text-white text-[15px]">{resultado.vale.codigo}</strong> de <strong className="text-white">{formatBRL(resultado.vale.saldo)}</strong>. Os itens voltaram ao estoque.</div>
               <button type="button" className={botao2} onClick={() => imprimirVale(resultado)}>Imprimir vale</button>
             </>
+          ) : resultado.entregue === 0 ? (
+            <div className="text-[13px] text-emerald-100">Os itens voltaram ao estoque.</div>
           ) : (
             <div className="text-[13px] text-emerald-100">
-              {resultado.destino === 'PIX' ? 'PIX de ' : 'Entregue em dinheiro: '}<strong className="text-white">{formatBRL(resultado.valor)}</strong>
+              {resultado.destino === 'PIX' ? 'PIX de ' : 'Entregue em dinheiro: '}<strong className="text-white">{formatBRL(resultado.entregue ?? resultado.valor)}</strong>
               {resultado.destino === 'PIX' ? ' devolvido ao cliente pelo provedor.' : ' (saiu da gaveta do seu caixa).'} Os itens voltaram ao estoque.
             </div>
           )}

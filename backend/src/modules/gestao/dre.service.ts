@@ -4,6 +4,7 @@
  */
 import { prisma } from '../../lib/prisma.js';
 import { devolucoesDoPeriodo, totalDevolvido } from '../../lib/devolucoes.js';
+import { CATEGORIA_ABATIMENTO } from '../../lib/crediario-no-caixa.js';
 
 /**
  * Categorias de lançamento que entram como DEDUÇÃO DA RECEITA, e não como
@@ -19,7 +20,7 @@ import { devolucoesDoPeriodo, totalDevolvido } from '../../lib/devolucoes.js';
  * Categoria que não for desta lista é despesa operacional — que é o padrão
  * seguro: um erro de digitação vira despesa, não um ajuste na receita bruta.
  */
-const CATEGORIAS_DEDUCAO = ['deducoes', 'imposto', 'impostos', 'devolucao', 'devolucoes'];
+const CATEGORIAS_DEDUCAO = ['deducoes', 'imposto', 'impostos', 'devolucao', 'devolucoes', CATEGORIA_ABATIMENTO];
 
 /** Normaliza a categoria para comparar (minúsculas, sem acento). */
 const chaveCategoria = (c: string): string =>
@@ -78,7 +79,11 @@ export async function apurarDre(empresaId: string, p: { inicio: Date; fim: Date;
   // vale-troca não tem lançamento, então entra aqui. Sem ela, a venda nova paga
   // com o vale contava o mesmo dinheiro duas vezes na receita.
   const devolucoesPeriodo = await devolucoesDoPeriodo(empresaId, periodo, filialId ? { filialId } : {});
-  const valesC = Math.round(totalDevolvido(devolucoesPeriodo.filter((d) => d.destino === 'VALE_TROCA')).valor * 100);
+  // Conta o valor do vale, não o da devolução: a parte abatida do crediário tem lançamento próprio.
+  const comVale = devolucoesPeriodo.filter((d) => d.destino === 'VALE_TROCA');
+  const idsVale = comVale.map((d) => d.valeTrocaId).filter((v): v is string => Boolean(v));
+  const vales = new Map(idsVale.length ? (await prisma.valeTroca.findMany({ where: { empresaId, id: { in: idsVale } }, select: { id: true, valorOriginal: true } })).map((v) => [v.id, Number(v.valorOriginal)]) : []);
+  const valesC = comVale.reduce((s, d) => s + Math.round((vales.get(d.valeTrocaId ?? '') ?? d.valor) * 100), 0);
   const deducoesC = somaCentavos(despesas.filter((f:any)=>ehDeducao(f.categoria))) + valesC;
   const receitaLiquidaC = receitaBrutaC - deducoesC;
 

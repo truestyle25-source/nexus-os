@@ -10,18 +10,16 @@ import { prisma } from '../../../lib/prisma.js';
 import type { ContextoIA, Ferramenta } from '../tipos.js';
 import { arred } from './geral.js';
 import { janela, pct } from './comercial.js';
-import { descontarValesRecebidos, devolucoesDoPeriodo, totalDevolvido } from '../../../lib/devolucoes.js';
+import { devolucoesDoPeriodo, totalDevolvido } from '../../../lib/devolucoes.js';
+import { descontoDasParcelasAbertas, realizadoNoCaixa } from '../../../lib/crediario-no-caixa.js';
 
 const N = (v: unknown) => Number(v ?? 0);
 const PERM = { modulo: 'financeiro' as const, acao: 'visualizar' as const };
 const diasArg = (padrao: number, max = 365) => ({ dias: { type: 'integer' as const, description: `Período em dias (1 a ${max}). Padrão ${padrao}.` } });
 
 async function pagosNoPeriodo(ctx: ContextoIA, j: { de: Date; ate: Date }) {
-  // Venda paga com vale-troca não é dinheiro que entrou.
-  return descontarValesRecebidos(ctx.empresaId, await prisma.financeiro.findMany({
-    where: { empresaId: ctx.empresaId, status: 'PAGO', OR: [{ pagoEm: { gte: j.de, lte: j.ate } }, { pagoEm: null, createdAt: { gte: j.de, lte: j.ate } }] },
-    select: { tipo: true, categoria: true, valor: true, vendaId: true, createdAt: true },
-  }));
+  // Vale-troca não é dinheiro que entrou; parcela do crediário conta a cada recebimento.
+  return realizadoNoCaixa(ctx.empresaId, j);
 }
 
 export const resumoFinanceiro: Ferramenta<{ dias: number }> = {
@@ -32,8 +30,11 @@ export const resumoFinanceiro: Ferramenta<{ dias: number }> = {
   permissao: PERM,
   async executar(ctx, { dias }) {
     const j = janela(dias); const agora = new Date();
-    const [pagos, abertos] = await Promise.all([
+    // Parcela do crediário paga em parte: só o que falta continua a receber.
+    const [pagos, pagoDasParcelas, pagoDasVencidas, abertos] = await Promise.all([
       pagosNoPeriodo(ctx, j),
+      descontoDasParcelasAbertas(ctx.empresaId),
+      descontoDasParcelasAbertas(ctx.empresaId, { vencimento: { lt: agora } }),
       prisma.financeiro.groupBy({ by: ['tipo'], where: { empresaId: ctx.empresaId, status: { in: ['PENDENTE', 'VENCIDO'] } }, _sum: { valor: true }, _count: { _all: true } }),
     ]);
     const vencidos = await prisma.financeiro.groupBy({ by: ['tipo'], where: { empresaId: ctx.empresaId, status: { in: ['PENDENTE', 'VENCIDO'] }, vencimento: { lt: agora } }, _sum: { valor: true }, _count: { _all: true } });
@@ -44,9 +45,9 @@ export const resumoFinanceiro: Ferramenta<{ dias: number }> = {
       periodo: j.descricao,
       realizado: { receitasPagas: arred(receitas), despesasPagas: arred(despesas), saldo: arred(receitas - despesas) },
       emAberto: {
-        aReceber: arred(N(ab('RECEITA', abertos)?._sum.valor)), contasAReceber: ab('RECEITA', abertos)?._count._all ?? 0,
+        aReceber: arred(N(ab('RECEITA', abertos)?._sum.valor) - pagoDasParcelas.total), contasAReceber: ab('RECEITA', abertos)?._count._all ?? 0,
         aPagar: arred(N(ab('DESPESA', abertos)?._sum.valor)), contasAPagar: ab('DESPESA', abertos)?._count._all ?? 0,
-        receberVencido: arred(N(ab('RECEITA', vencidos)?._sum.valor)), contasReceberVencidas: ab('RECEITA', vencidos)?._count._all ?? 0,
+        receberVencido: arred(N(ab('RECEITA', vencidos)?._sum.valor) - pagoDasVencidas.total), contasReceberVencidas: ab('RECEITA', vencidos)?._count._all ?? 0,
         pagarVencido: arred(N(ab('DESPESA', vencidos)?._sum.valor)), contasPagarVencidas: ab('DESPESA', vencidos)?._count._all ?? 0,
       },
     };
@@ -62,11 +63,12 @@ export const contasVencidas: Ferramenta<{ tipo: 'RECEITA' | 'DESPESA'; limite: n
   async executar(ctx, { tipo, limite }) {
     const agora = new Date();
     const where = { empresaId: ctx.empresaId, tipo, status: { in: ['PENDENTE' as const, 'VENCIDO' as const] }, vencimento: { lt: agora } };
-    const [itens, total] = await Promise.all([
-      prisma.financeiro.findMany({ where, orderBy: { vencimento: 'asc' }, take: limite, select: { descricao: true, categoria: true, valor: true, vencimento: true } }),
+    const [itens, total, parcelas] = await Promise.all([
+      prisma.financeiro.findMany({ where, orderBy: { vencimento: 'asc' }, take: limite, select: { id: true, descricao: true, categoria: true, valor: true, vencimento: true } }),
       prisma.financeiro.aggregate({ where, _sum: { valor: true }, _count: { _all: true } }),
+      descontoDasParcelasAbertas(ctx.empresaId, { vencimento: { lt: agora } }),
     ]);
-    return { tipo: tipo === 'RECEITA' ? 'a receber' : 'a pagar', totalVencido: arred(N(total._sum.valor)), quantidade: total._count._all, itens: itens.map((i) => ({ descricao: i.descricao, categoria: i.categoria, valor: arred(N(i.valor)), vencimento: i.vencimento!.toISOString().slice(0, 10), diasDeAtraso: Math.floor((agora.getTime() - i.vencimento!.getTime()) / 86400_000) })) };
+    return { tipo: tipo === 'RECEITA' ? 'a receber' : 'a pagar', totalVencido: arred(N(total._sum.valor) - (tipo === 'RECEITA' ? parcelas.total : 0)), quantidade: total._count._all, itens: itens.map((i) => ({ descricao: i.descricao, categoria: i.categoria, valor: arred(N(i.valor) - parcelas.quantoFoiPago(i.id)), vencimento: i.vencimento!.toISOString().slice(0, 10), diasDeAtraso: Math.floor((agora.getTime() - i.vencimento!.getTime()) / 86400_000) })) };
   },
 };
 
@@ -78,11 +80,12 @@ export const fluxoCaixaProjetado: Ferramenta<{ semanas: number }> = {
   permissao: PERM,
   async executar(ctx, { semanas }) {
     const inicio = new Date(); const fim = new Date(inicio.getTime() + semanas * 7 * 86400_000);
-    const abertos = await prisma.financeiro.findMany({ where: { empresaId: ctx.empresaId, status: { in: ['PENDENTE', 'VENCIDO'] }, vencimento: { lte: fim } }, select: { tipo: true, valor: true, vencimento: true } });
+    const abertos = await prisma.financeiro.findMany({ where: { empresaId: ctx.empresaId, status: { in: ['PENDENTE', 'VENCIDO'] }, vencimento: { lte: fim } }, select: { id: true, tipo: true, valor: true, vencimento: true } });
+    const parcelas = await descontoDasParcelasAbertas(ctx.empresaId, { vencimento: { lte: fim } });
     const linhas = Array.from({ length: semanas }, (_, i) => ({ semana: i + 1, de: new Date(inicio.getTime() + i * 7 * 86400_000).toISOString().slice(0, 10), entradas: 0, saidas: 0 }));
     for (const a of abertos) {
       const idx = Math.max(0, Math.min(semanas - 1, Math.floor(((a.vencimento?.getTime() ?? inicio.getTime()) - inicio.getTime()) / (7 * 86400_000))));
-      if (a.tipo === 'RECEITA') linhas[idx].entradas += N(a.valor); else linhas[idx].saidas += N(a.valor);
+      if (a.tipo === 'RECEITA') linhas[idx].entradas += N(a.valor) - parcelas.quantoFoiPago(a.id); else linhas[idx].saidas += N(a.valor);
     }
     let acumulado = 0;
     const projecao = linhas.map((l) => { const saldo = l.entradas - l.saidas; acumulado += saldo; return { semana: l.semana, inicio: l.de, entradas: arred(l.entradas), saidas: arred(l.saidas), saldoDaSemana: arred(saldo), saldoAcumulado: arred(acumulado) }; });

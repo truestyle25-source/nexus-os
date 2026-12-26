@@ -173,7 +173,9 @@ function Contrato({ c, aoMudar }: { c: any; aoMudar: () => void }) {
                 <td className="py-2 pr-3"><Badge tone={p.status === 'PAGA' ? 'emerald' : p.status === 'CANCELADA' ? 'neutral' : 'amber'}>{p.status}</Badge></td>
                 <td className="py-2 text-right">
                   {p.status === 'ABERTA' && c.status === 'ABERTO' && <button type="button" className={botao2} onClick={() => { setReceber(p); setValor(String(p.devidoHoje).replace('.', ',')); setDispensar(false); }}>Receber</button>}
-                  {p.recebimentos?.filter((r: any) => !r.estornadoEm).map((r: any) => (
+                  {p.recebimentos?.filter((r: any) => !r.estornadoEm).map((r: any) => r.forma === 'DEVOLUCAO' ? (
+                    <span key={r.id} className="block mt-1 text-[11px] text-white/40">abatido por devolução {formatBRL(Number(r.total))}</span>
+                  ) : (
                     <button key={r.id} type="button" className="block ml-auto mt-1 text-[11px] text-white/40 hover:text-red-300" onClick={() => void estornar(r.id)}>estornar {formatBRL(Number(r.total))}</button>
                   ))}
                 </td>

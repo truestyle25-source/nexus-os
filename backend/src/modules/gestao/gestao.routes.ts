@@ -13,7 +13,8 @@ import { ehSoData, instanteDoDiaLocal } from '../../lib/periodo-relatorio.js';
 import { valoresEfetivos } from '../parametros/parametros.service.js';
 import { zDataOuInstante, zDia } from '../../lib/data-calendario.js';
 import { apurarDre } from './dre.service.js';
-import { descontarValesRecebidos, devolucoesDoPeriodo, totalDevolvido } from '../../lib/devolucoes.js';
+import { devolucoesDoPeriodo, totalDevolvido } from '../../lib/devolucoes.js';
+import { descontoDasParcelasAbertas, realizadoNoCaixa } from '../../lib/crediario-no-caixa.js';
 import { apurarMeta, metasComVendas } from '../../lib/metas-vendas.js';
 
 export async function gestaoRoutes(app: FastifyInstance) {
@@ -114,7 +115,8 @@ export async function gestaoRoutes(app: FastifyInstance) {
     // mesmo nome devolvia duas grandezas diferentes conforme o contexto.
     // Essas duas NÃO são filtradas por período: uma conta a pagar vence na data
     // dela, e um filtro por data de criação esconderia o que está vencido hoje.
-    const [abertoPagar, abertoReceber] = await Promise.all([
+    // Parcela do crediário paga em parte: só o que falta continua a receber.
+    const [abertoPagar, abertoReceber, parcelas] = await Promise.all([
       prisma.financeiro.aggregate({
         where: { empresaId: req.user.empresaId, ...(limiteFilial ? { filialId: limiteFilial } : {}), tipo: 'DESPESA', status: { in: ['PENDENTE', 'VENCIDO'] } },
         _sum: { valor: true },
@@ -123,6 +125,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
         where: { empresaId: req.user.empresaId, ...(limiteFilial ? { filialId: limiteFilial } : {}), tipo: 'RECEITA', status: { in: ['PENDENTE', 'VENCIDO'] } },
         _sum: { valor: true },
       }),
+      descontoDasParcelasAbertas(req.user.empresaId, { filialId: limiteFilial }),
     ]);
 
     return {
@@ -132,7 +135,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
         despesas,
         resultado,
         contasAPagar: Number(abertoPagar._sum.valor ?? 0),
-        contasAReceber: Number(abertoReceber._sum.valor ?? 0),
+        contasAReceber: Math.round((Number(abertoReceber._sum.valor ?? 0) - parcelas.total) * 100) / 100,
       },
     };
   });
@@ -325,13 +328,9 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const daFilial = filialPedida ? { filialId: filialPedida } : {};
     const proximos30 = new Date(hoje); proximos30.setDate(proximos30.getDate() + 30);
 
-    // A parte da venda paga com vale-troca não é dinheiro novo: sai das entradas.
-    const realizados = await descontarValesRecebidos(req.user.empresaId, await prisma.financeiro.findMany({
-      // P7: realizado pela DATA DO PAGAMENTO (pagoEm); sem ela (vendas e
-      // lançamentos antigos), pela data de criação — a mesma regra da IA.
-      where: { empresaId: req.user.empresaId, ...daFilial, status: 'PAGO', OR: [{ pagoEm: { gte: inicio, lte: fim } }, { pagoEm: null, createdAt: { gte: inicio, lte: fim } }] },
-      orderBy: { createdAt: 'asc' },
-    }));
+    // P7: realizado pela DATA DO PAGAMENTO. A parte paga com vale-troca não é dinheiro novo, e a
+    // parcela do crediário entra a cada recebimento (ver lib/crediario-no-caixa.ts).
+    const realizados = await realizadoNoCaixa(req.user.empresaId, { de: inicio, ate: fim, filialId: filialPedida });
     // Contas em aberto que entram na projeção: PENDENTE com vencimento ATÉ +30 dias.
     // `VENCIDO` é DERIVADO na leitura (ver GET /financeiro) — o valor gravado é
     // PENDENTE — e a projeção precisa incluir a conta vencida, porque é
@@ -383,7 +382,8 @@ export async function gestaoRoutes(app: FastifyInstance) {
 
     const totalEntradas = realizados.filter((l:any)=>l.tipo==='RECEITA').reduce((s:number,l:any)=>s+Number(l.valor),0);
     const totalSaidas = realizados.filter((l:any)=>l.tipo==='DESPESA').reduce((s:number,l:any)=>s+Number(l.valor),0);
-    const projecaoEntradas = pendentes.filter((l:any)=>l.tipo==='RECEITA').reduce((s:number,l:any)=>s+Number(l.valor),0);
+    const parcelas = await descontoDasParcelasAbertas(req.user.empresaId, { filialId: filialPedida });
+    const projecaoEntradas = pendentes.filter((l:any)=>l.tipo==='RECEITA').reduce((s:number,l:any)=>s+Number(l.valor)-parcelas.quantoFoiPago(l.id),0);
     const projecaoSaidas = pendentes.filter((l:any)=>l.tipo==='DESPESA').reduce((s:number,l:any)=>s+Number(l.valor),0);
 
     // ── PROJEÇÃO: SOMENTE O QUE VENCE NOS PRÓXIMOS 30 DIAS ───────────────

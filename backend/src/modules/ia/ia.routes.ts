@@ -4,6 +4,7 @@ import { valorDevolvido } from '../../lib/devolucoes.js';
 import { metasComVendas } from '../../lib/metas-vendas.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { temPermissao } from '../../lib/permissoes.js';
+import { CATEGORIA_ABATIMENTO } from '../../lib/crediario-no-caixa.js';
 import { createRateLimiter } from '../../middlewares/rateLimiter.js';
 import { consultarIA } from './ia.service.js';
 import { filialDoUsuario, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
@@ -562,14 +563,14 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
       const hoje = new Date();
       hoje.setHours(0, 0, 0, 0);
       const despesasHoje = await prisma.financeiro.findMany({
-        where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, createdAt: { gte: hoje } },
+        where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, categoria: { not: CATEGORIA_ABATIMENTO }, createdAt: { gte: hoje } },
       });
       const totalDespesasHoje = despesasHoje.reduce((s, f) => s + Number(f.valor), 0);
 
       const seteDiasAtras = new Date();
       seteDiasAtras.setDate(seteDiasAtras.getDate() - 7);
       const despesas7dias = await prisma.financeiro.findMany({
-        where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, createdAt: { gte: seteDiasAtras, lt: hoje } },
+        where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, categoria: { not: CATEGORIA_ABATIMENTO }, createdAt: { gte: seteDiasAtras, lt: hoje } },
       });
       const diasComDados = new Set(despesas7dias.map((f) => new Date(f.createdAt).toISOString().slice(0, 10))).size;
       const media7dias = diasComDados ? despesas7dias.reduce((s, f) => s + Number(f.valor), 0) / diasComDados : 0;

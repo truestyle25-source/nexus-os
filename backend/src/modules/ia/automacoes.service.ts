@@ -5,6 +5,7 @@
 import { prisma } from '../../lib/prisma.js';
 import { metasComVendas } from '../../lib/metas-vendas.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
+import { CATEGORIA_ABATIMENTO } from '../../lib/crediario-no-caixa.js';
 import { GESTAO_ESTOQUE, GESTAO_FINANCEIRO, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
 
 /* ========================================================================= *
@@ -200,10 +201,10 @@ export async function executarRegrasCadastradas(empresaId: string): Promise<{
   let media7dias = 0;
   if (seAtivas.has('despesa_up')) {
     const despesasHoje = await prisma.financeiro.findMany({
-      where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, createdAt: { gte: hoje } },
+      where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, categoria: { not: CATEGORIA_ABATIMENTO }, createdAt: { gte: hoje } },
     });
     const despesas7dias = await prisma.financeiro.findMany({
-      where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, createdAt: { gte: seteDiasAtras, lt: hoje } },
+      where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, categoria: { not: CATEGORIA_ABATIMENTO }, createdAt: { gte: seteDiasAtras, lt: hoje } },
     });
     totalDespesasHoje = despesasHoje.reduce((s, f) => s + Number(f.valor), 0);
     const diasComDados = new Set(
