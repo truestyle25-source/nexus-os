@@ -1,13 +1,15 @@
 ﻿﻿﻿﻿﻿'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, SlidersHorizontal, Upload, Download, Plus, Grid3X3, List as ListIcon, Package, AlertTriangle, TrendingUp, Percent, Layers, CheckSquare, MoreVertical, X, Sparkles, BarChart3, History, Zap, Trash2, Copy, Eye, Tag, Edit3, ShoppingCart } from 'lucide-react';
+import { Camera, Search, SlidersHorizontal, Upload, Download, Plus, Grid3X3, List as ListIcon, Package, AlertTriangle, TrendingUp, Percent, Layers, CheckSquare, MoreVertical, X, Sparkles, BarChart3, History, Zap, Trash2, Copy, Eye, Tag, Edit3, ShoppingCart } from 'lucide-react';
 import api, { createProduct, fetchAllProducts, fetchProductCategories, getToken } from '@/lib/api';
 // Respeita Moeda / Idioma / Formato de hora da aba Configuracoes.
 import { formatBRL } from '@/lib/format';
 import ModuleHeader from '@/components/ModuleHeader';
 import { baixarBase64 } from '@/lib/produto-ficha';
 import { t as traduzir, tMenu } from '@/lib/i18n';
+import CardapioFoto, { useCardapioFoto } from '@/components/fases/mesas/CardapioFoto';
+import { pode, usePermissoes } from '@/lib/permissoes';
 type TabKey = 'Todos'|'Ativos'|'Sem Estoque'|'Inativos'|'Mais Vendidos'|'Promocao'|'Kits';
 type P = { id:string; categoriaId?:string|null; nome:string; variacao:string; categoria:string; marca:string; sku:string; barras:string; unidade:string; precoCusto?:number; margem?:number; precoVenda:number; precoPromocional?:number; promocaoInicio?:string|null; promocaoFim?:string|null; promocaoLimite?:number|null; estoque:number; estoqueMin:number; estoqueMax:number; filialId?:string; estoques?:Array<{filialId:string;filialNome?:string;quantidade:number;local?:string|null}>; local:string; pontoPedido:string; peso:string; ncm:string; descricao:string; status:string; promo: boolean; kit:boolean; vendidos:number; receitaHistorica:number; emoji:string; createdAt:string };
 type Mov = { id:string; data:string; produto:string; tipo:string; qtd:string; resp:string };
@@ -95,6 +97,10 @@ const [showProduction,setShowProduction] = useState(false);
 const [kitComponents,setKitComponents] = useState<Array<{produtoId:string;quantidadePorKit:string}>>([]);
 const [production,setProduction] = useState({filialId:'',quantidade:'1',idempotencyKey:''});
 const [showImport,setShowImport] = useState(false);
+// Cardápio por foto: a mesma conferência de Mesas, também aqui, onde se cadastra o produto.
+const permissoes = usePermissoes();
+const cardapioMaximas = useCardapioFoto(permissoes !== undefined && pode(permissoes, 'produtos:criar'));
+const [cardapioAberto,setCardapioAberto] = useState(false);
 const [showAdv,setShowAdv] = useState(false);
 // Auditoria P1-9: criar categoria sem sair do cadastro do produto.
 const [novaCat,setNovaCat] = useState<string|null>(null);
@@ -315,6 +321,10 @@ const tabCount=(t:TabKey)=>{ if(t==='Todos') return productCounts.total; if(t===
 const categorias=categories.map(c=>c.nome);
 const marcas=brandOptions;
 const kpiData=[{l:'Total SKUs',v:String(kpis.total),d:'produtos',i:Package},{l:'Valor Estoque',v:kpis.valor===null?'Oculto':brl(kpis.valor),d:'custo',i:Layers},{l:'Sem Estoque',v:String(kpis.sem),d:'ruptura',i:AlertTriangle},{l:'Estoque Baixo',v:String(kpis.baixo),d:'até mínimo cadastrado',i:TrendingUp},{l:'Promocoes',v:String(products.filter(p=>p.promo).length),d:'ativas',i:Percent},{l:'Kits / Combos',v:'-',d:'ainda não implementado',i:CheckSquare}];
+if(cardapioAberto) return (<div className="nxm-pad" style={{padding:24,maxWidth:1400,margin:'0 auto'}}>
+<CardapioFoto fotosMaximas={cardapioMaximas} podeMudarPreco={pode(permissoes, 'produtos:editar')} aoFechar={()=>setCardapioAberto(false)}
+ aoConcluir={(frases)=>{ setCardapioAberto(false); frases.forEach(f=>addToast(f)); void carregarProdutos().catch(()=>addToast('Não foi possível atualizar a lista','err')); void fetchProductCategories().then(setCategories).catch(()=>undefined); }} />
+</div>);
 return (<div className="nexus-products-page nxm-pad" style={{padding:24,maxWidth:1400,margin:'0 auto',fontFamily:'Inter,system-ui',color: 'var(--nx-ink)'}}>
 <style>{'.nexus-products-page{--shadow:0 8px 32px rgba(0,0,0,0.28);--shadowPrimary:0 4px 16px rgba(124,92,255,0.3)} @keyframes nxSlide{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}} @keyframes nxShrink{from{width:100%}to{width:0%}} @keyframes nxPulse{0%,100%{opacity:1}50%{opacity:.55}} input:focus,select:focus,textarea:focus{border-color:var(--nx-accent)!important;box-shadow:0 0 0 2px rgba(124,92,255,.2)} ::placeholder{color: var(--nx-ink-3)}'}</style>
 <div className="nxm-col" style={{display:'flex',gap:24,alignItems:'flex-start'}}>
@@ -346,6 +356,7 @@ return (<div className="nexus-products-page nxm-pad" style={{padding:24,maxWidth
 <div style={{position:'relative'}}><Search size={15} style={{position:'absolute',left:12,top:14,color:'var(--nx-ink-3)'}} /><input ref={searchRef} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar ( / )" aria-label="Buscar produtos" style={{width:340,height:44,background:'var(--nx-surface)',border:'1px solid var(--nx-border)',borderRadius:12,padding:'0 14px 0 34px',fontSize:12,color:'var(--nx-ink)',outline:'none'}} /></div>
 <button onClick={()=>setShowImport(true)} style={btnGhost}><Upload size={14}/> Importar / Exportar</button>
 <button onClick={exportCSV} disabled={exportando} style={btnGhost}><Download size={14}/> {exportando?'Exportando…':'Excel'}</button>
+{cardapioMaximas>0&&<button onClick={()=>setCardapioAberto(true)} style={btnGhost}><Camera size={14}/> Cardápio por foto</button>}
 <button onClick={openNew} style={btnPri}><Plus size={14}/> Novo Produto (N)</button>
 </div>
 <div className="rh3-tabs" role="tablist" aria-label="Filtros">

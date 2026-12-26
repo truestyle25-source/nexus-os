@@ -30,6 +30,8 @@ function CampoNumero({ rotulo, valor, casas, obrigatorio, onChange }: { rotulo: 
 }
 
 export default function EntradaFoto({ fotosMaximas, iniciais, aoFechar, aoConcluir }: { fotosMaximas: number; /** Arquivos já escolhidos fora daqui (conversa da IA). */ iniciais?: File[]; aoFechar: () => void; aoConcluir: (compraId: string, texto: string) => void }) {
+  /** Só valem até a primeira leitura: "Usar outra foto" começa sem eles. */
+  const [recebidos, setRecebidos] = useState(iniciais);
   const [fotos, setFotos] = useState<Foto[]>([]);
   const [leituraId, setLeituraId] = useState('');
   const [nota, setNota] = useState<NotaFoto | null>(null);
@@ -48,7 +50,7 @@ export default function EntradaFoto({ fotosMaximas, iniciais, aoFechar, aoConclu
       setLeituraId(data.leituraId); setNota(data.nota); setNotaConferida(data.nota); setDuvidas(data.duvidas); setConferidas(new Set());
     } catch (e) { setErro(mensagemDeErro(e)); } finally { setOcupado(''); }
   }
-  function recomecar() { setNota(null); setNotaConferida(null); setDuvidas([]); setFotos([]); setErro(''); }
+  function recomecar() { setNota(null); setNotaConferida(null); setDuvidas([]); setRecebidos(undefined); setFotos([]); setErro(''); }
 
   // Cada correção volta ao servidor, que refaz as contas e diz o que ainda está em dúvida.
   useEffect(() => {
@@ -109,7 +111,7 @@ export default function EntradaFoto({ fotosMaximas, iniciais, aoFechar, aoConclu
   if (!nota) {
     return (
       <EscolherPaginas papel="nota" titulo="Entrada pela foto da nota" descricao="Fotografe a nota inteira, reta e com boa luz, ou envie o PDF. A IA preenche e você confere antes de lançar."
-        rotulo="Fotos da nota" ler="Ler a nota" lendo="Lendo a nota…" ocupado={!!ocupado} erro={erro} iniciais={iniciais} fotosMaximas={fotosMaximas} fotos={fotos} aoMudar={setFotos} aoLer={() => void ler()} aoFechar={aoFechar}
+        rotulo="Fotos da nota" ler="Ler a nota" lendo="Lendo a nota…" ocupado={!!ocupado} erro={erro} iniciais={recebidos} fotosMaximas={fotosMaximas} fotos={fotos} aoMudar={setFotos} aoLer={() => void ler()} aoFechar={aoFechar}
         rodape={`Até ${fotosMaximas} páginas da mesma nota. Se você tem o arquivo XML, prefira ele: traz todos os impostos, lote e validade. A foto é enviada ao Google Gemini para leitura e não fica guardada no NEXUS.`} />
     );
   }
