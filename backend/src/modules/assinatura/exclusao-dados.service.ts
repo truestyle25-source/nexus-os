@@ -93,7 +93,7 @@ function textoAviso(etapa: 'AVISO_FIM_EXPORTACAO' | 'AVISO_FINAL', nomeEmpresa: 
     motivo === 'ATRASADA'
       ? 'Para manter tudo, basta pagar a mensalidade em aberto antes dessa data, entrando no NEXUS (https://app.nexusos.app.br) e abrindo a tela Assinatura.'
       : 'Para manter tudo, basta reativar a assinatura antes dessa data, entrando no NEXUS (https://app.nexusos.app.br) e abrindo a tela Assinatura.',
-    'Dúvidas: nexusos.app.br@gmail.com',
+    'Dúvidas: nexusosbr@gmail.com',
     '',
     'Equipe NEXUS OS',
   ].join('\n');
