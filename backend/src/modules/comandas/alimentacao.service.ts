@@ -220,9 +220,27 @@ export async function registrarPedidoQr(qr: { id: string; empresaId: string; fil
 }
 
 export async function situacaoPedidoQr(qrId: string, pedidoId: string) {
-  const p = await prisma.pedidoQr.findFirst({ where: { id: pedidoId, cardapioQrId: qrId }, select: { id: true, status: true, motivo: true, createdAt: true } });
+  const p = await prisma.pedidoQr.findFirst({ where: { id: pedidoId, cardapioQrId: qrId }, select: { id: true, empresaId: true, status: true, motivo: true, createdAt: true, itens: true } });
   if (!p) throw NaoEncontrado('Pedido não encontrado.');
-  return p;
+  const pedidos = itensDoPedidoQr(p.itens);
+  const lancados = p.status === 'ACEITO' ? pedidos.map((i) => i?.itemId).filter((x): x is string => typeof x === 'string') : [];
+  const [produtos, naConta] = await Promise.all([
+    prisma.produto.findMany({ where: { empresaId: p.empresaId, id: { in: [...new Set(pedidos.map((i) => String(i?.produtoId ?? '')))] } }, select: { id: true, nome: true } }),
+    lancados.length ? prisma.comandaItem.findMany({ where: { empresaId: p.empresaId, id: { in: lancados } }, select: { id: true, quantidade: true, precoUnit: true, statusCozinha: true, canceladoEm: true, vendaId: true } }) : [],
+  ]);
+  // Só o que este pedido lançou: quem lê o QR não vê o resto da conta da mesa.
+  return {
+    id: p.id, status: p.status, motivo: p.status === 'RECUSADO' ? p.motivo : null, createdAt: p.createdAt,
+    itens: pedidos.map((i) => {
+      const item = naConta.find((x) => x.id === i?.itemId);
+      return {
+        nome: produtos.find((x) => x.id === i?.produtoId)?.nome ?? 'Item', quantidade: item ? Number(item.quantidade) : Number(i?.quantidade ?? 1),
+        escolhas: (Array.isArray(i?.escolhas) ? i.escolhas : []).map((e: { nome?: string }) => String(e?.nome ?? '')),
+        total: item ? Math.round(Number(item.quantidade) * Number(item.precoUnit) * 100) / 100 : null,
+        cozinha: item?.statusCozinha ?? null, cancelado: Boolean(item?.canceladoEm), pago: Boolean(item?.vendaId),
+      };
+    }),
+  };
 }
 
 /** O garçom aceita: abre a mesa se preciso e lança cada item (preço e opções conferidos agora). */
@@ -240,7 +258,8 @@ export async function aceitarPedidoQr(empresaId: string, usuarioId: string, id: 
       lancados.push(item);
       await enfileirarItem(empresaId, item.id);
     }
-    await prisma.pedidoQr.update({ where: { id }, data: { comandaId: comanda.id } });
+    // O item lançado fica anotado no pedido: é por ele que o celular do cliente acompanha o preparo.
+    await prisma.pedidoQr.update({ where: { id }, data: { comandaId: comanda.id, itens: itensDoPedidoQr(p.itens).map((i, k) => ({ ...i, itemId: lancados[k].id })) as Prisma.InputJsonValue } });
     return { comandaId: comanda.id, itens: lancados.length };
   } catch (e) {
     // Nada fica na conta pela metade: tira o que este aceite chegou a lançar (e os tickets dele)

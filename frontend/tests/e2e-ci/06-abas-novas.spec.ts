@@ -82,11 +82,17 @@ test('alimentação: garçom, delivery, setores/QR, couvert e as páginas do cli
   const errosCel = vigiar(cel);
   await cel.goto(`/cardapio/${qr.token}`);
   await expect(cel.getByText('Parmegiana E2E')).toBeVisible();
-  await cel.getByRole('button', { name: 'Adicionar Parmegiana E2E' }).click();
-  await cel.getByRole('button', { name: /Adicionar · / }).click();
+  await cel.getByRole('button', { name: /Parmegiana E2E/ }).click();
+  await cel.getByRole('button', { name: /Adicionar R\$/ }).click();
+  await cel.getByRole('button', { name: /Ver pedido/ }).click();
   if (PRINTS) await cel.screenshot({ path: `${PRINTS}/cliente-cardapio-qr.png` });
-  await cel.getByRole('button', { name: /Enviar pedido/ }).click();
-  await expect(cel.getByText('Esperando o garçom confirmar…')).toBeVisible();
+  await cel.getByRole('button', { name: /Fazer pedido/ }).click();
+  await expect(cel.getByRole('heading', { name: 'Pedido enviado' })).toBeVisible();
+  await cel.reload();
+  await cel.getByRole('button', { name: 'Meus pedidos' }).click();
+  await expect(cel.getByRole('heading', { name: 'Pedido enviado' })).toBeVisible();
+  await cel.getByRole('button', { name: 'Chamar garçom' }).click();
+  await expect(cel.getByText('O garçom já foi avisado.')).toBeVisible();
   await cel.goto(`/acompanhar/${pedido.tokenAcompanhamento}`);
   await expect(cel.getByText(/Pedido #/)).toBeVisible();
   if (PRINTS) await cel.screenshot({ path: `${PRINTS}/cliente-acompanhar-pedido.png` });
@@ -96,6 +102,7 @@ test('alimentação: garçom, delivery, setores/QR, couvert e as páginas do cli
   await abrir(page, '/mesas');
   await aba(page, 'Garçom', 'mesas-garcom-pedido-qr');
   await expect(page.getByText('1× Parmegiana E2E')).toBeVisible();
+  await expect(page.getByText('Mesa 9 está chamando.')).toBeVisible();
   expect([...erros, ...errosCel], [...erros, ...errosCel].join(' | ')).toEqual([]);
 });
 

@@ -57,8 +57,8 @@ export default function Garcom() {
       </Panel>
       {avisos?.ativo && (
         <Panel>
-          <SectionTitle kicker="Monitores das mesas">Chamados e pagamentos com PIX</SectionTitle>
-          {!avisos.chamados.length && !avisos.pagamentos.length && <p className="text-[12.5px] text-white/50">Ninguém chamando agora. Quando uma mesa chamar ou pagar pelo monitor, aparece aqui e no caixa.</p>}
+          <SectionTitle kicker="Chamados das mesas">Chamados e pagamentos com PIX</SectionTitle>
+          {!avisos.chamados.length && !avisos.pagamentos.length && <p className="text-[12.5px] text-white/50">Ninguém chamando agora. Quando uma mesa chamar pelo celular ou pelo monitor, ou pagar com PIX, aparece aqui e no caixa.</p>}
           <LinhasDeAviso chamados={avisos.chamados} pagamentos={avisos.pagamentos} aoMudar={carregar} />
         </Panel>
       )}

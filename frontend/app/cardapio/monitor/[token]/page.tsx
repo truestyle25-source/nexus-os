@@ -10,13 +10,10 @@ import { ConciergeBell, UtensilsCrossed, X } from 'lucide-react';
 import { getApiBaseUrl } from '@/lib/api';
 import { formatBRL } from '@/lib/format';
 import { falhaIgnorada } from '@/lib/falha-ignorada';
+import { DESTAQUES, arred2, juntarNoPedido, junto, porCategoria, precoDaLinha, useMontagem, type Escolha, type Item, type Linha } from '../../comum';
 import s from './monitor.module.css';
 
-type Escolha = { grupo: string; nome: string };
-type Grupo = { grupo: string; obrigatorio: boolean; maximo: number; opcoes: Array<{ nome: string; preco: number }> };
-type Item = { id: string; nome: string; descricao: string | null; grupo: string; preco: number; precoDe: number | null; foto: string | null; fotoGrande: string | null; opcoes: Grupo[] };
 type Cardapio = { loja: string; filial: string; mesa: string; tema: 'ESCURO' | 'CLARO'; pix: boolean; email: boolean; destaques: string[]; itens: Item[] };
-type Linha = { chave: string; item: Item; quantidade: number; escolhas: Escolha[] };
 type ItemConta = { id: string; nome: string; quantidade: number; total: number; escolhas: string[]; observacao: string | null; cozinha: string | null; situacao: 'ABERTO' | 'PAGANDO' | 'PAGO' };
 type Mesa = {
   pedidos: Array<{ id: string; status: string; motivo: string | null; itens: Array<{ nome: string; quantidade: number }> }>;
@@ -29,14 +26,10 @@ type Pagamento = { id: string; tipo: string; status: string; total: number; part
 type Tela = 'espera' | 'cardapio' | 'pedidos' | 'conta' | 'pagar';
 type Divisao = 'TUDO' | 'IGUAL' | 'ITENS';
 
-const DESTAQUES = 'Destaques';
 const PARADO_MS = 3 * 60_000;
 const FASES = ['Enviado', 'Confirmado', 'Preparando', 'Pronto'];
 const FASE_DA_COZINHA: Record<string, number> = { PENDENTE: 2, PREPARANDO: 3, PRONTO: 4, ENTREGUE: 4 };
 const ROTULO_COZINHA: Record<string, string> = { PENDENTE: 'Confirmado', PREPARANDO: 'Preparando', PRONTO: 'Pronto', ENTREGUE: 'Servido' };
-const arred2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-const precoDaLinha = (l: Linha) => l.item.preco + l.escolhas.reduce((t, e) => t + (l.item.opcoes.find((g) => g.grupo === e.grupo)?.opcoes.find((o) => o.nome === e.nome)?.preco ?? 0), 0);
-const junto = (...c: Array<string | false>) => c.filter(Boolean).join(' ');
 
 /** Ajusta o desenho (feito para 1280 x 800) ao tamanho do monitor. */
 function useZoom() {
@@ -153,19 +146,12 @@ export default function MonitorDaMesa({ params }: { params: Promise<{ token: str
   });
 
   const adicionar = (item: Item, quantidade: number, escolhas: Escolha[]) => {
-    const chave = JSON.stringify([item.id, escolhas]);
-    setCarrinho((l) => (l.some((x) => x.chave === chave) ? l.map((x) => (x.chave === chave ? { ...x, quantidade: Math.min(20, x.quantidade + quantidade) } : x)) : [...l, { chave, item, quantidade, escolhas }]));
+    setCarrinho((l) => juntarNoPedido(l, item, quantidade, escolhas));
     setMontando(null);
   };
   const mudar = (chave: string, d: number) => setCarrinho((l) => l.map((x) => (x.chave === chave ? { ...x, quantidade: Math.min(20, x.quantidade + d) } : x)).filter((x) => x.quantidade > 0));
 
-  const categorias = useMemo(() => {
-    const m = new Map<string, Item[]>();
-    const destaques = (c?.destaques ?? []).map((id) => c?.itens.find((i) => i.id === id)).filter((i): i is Item => !!i);
-    if (destaques.length) m.set(DESTAQUES, destaques);
-    for (const i of c?.itens ?? []) m.set(i.grupo, [...(m.get(i.grupo) ?? []), i]);
-    return m;
-  }, [c]);
+  const categorias = useMemo(() => porCategoria(c?.itens ?? [], c?.destaques ?? []), [c]);
 
   const raiz = (conteudo: React.ReactNode) => <div className={junto(s.raiz, c?.tema === 'CLARO' ? s.claro : s.escuro)}><div className={s.palco} style={{ zoom }}>{conteudo}</div></div>;
   if (!c) return raiz(<div className={junto(s.centro, s.pago)}><UtensilsCrossed size={64} aria-hidden /><p style={{ fontSize: 24, margin: 0 }}>{foraDoAr ?? 'Abrindo o cardápio…'}</p></div>);
@@ -298,18 +284,7 @@ function Foto({ src }: { src: string | null }) {
 }
 
 function Montar({ item, fechar, adicionar }: { item: Item; fechar: () => void; adicionar: (i: Item, q: number, e: Escolha[]) => void }) {
-  const [quantidade, setQuantidade] = useState(1);
-  const [marcadas, setMarcadas] = useState<Escolha[]>([]);
-  const marcar = (g: Grupo, nome: string) => setMarcadas((l) => {
-    if (l.some((e) => e.grupo === g.grupo && e.nome === nome)) return l.filter((e) => !(e.grupo === g.grupo && e.nome === nome));
-    const doGrupo = l.filter((e) => e.grupo === g.grupo);
-    if (g.maximo === 1) return [...l.filter((e) => e.grupo !== g.grupo), { grupo: g.grupo, nome }];
-    return doGrupo.length >= g.maximo ? l : [...l, { grupo: g.grupo, nome }];
-  });
-  // Na ordem do cadastro: escolher "Bacon, Queijo" ou "Queijo, Bacon" é o mesmo item no pedido.
-  const escolhas = item.opcoes.flatMap((g) => g.opcoes.filter((o) => marcadas.some((e) => e.grupo === g.grupo && e.nome === o.nome)).map((o) => ({ grupo: g.grupo, nome: o.nome })));
-  const falta = item.opcoes.find((g) => g.obrigatorio && !marcadas.some((e) => e.grupo === g.grupo));
-  const total = arred2(precoDaLinha({ chave: '', item, quantidade, escolhas }) * quantidade);
+  const { quantidade, setQuantidade, escolhas, marcada, marcar, falta, total } = useMontagem(item);
   return (
     <div className={s.veu} onClick={fechar}>
       <section role="dialog" aria-label={`Montar ${item.nome}`} className={s.montar} style={item.opcoes.length ? undefined : { width: 860, height: 560 }} onClick={(e) => e.stopPropagation()}>
@@ -331,7 +306,7 @@ function Montar({ item, fechar, adicionar }: { item: Item; fechar: () => void; a
                 <div style={{ marginBottom: 12 }}><span style={{ fontSize: 20, fontWeight: 700 }}>{g.grupo}</span> <span className={s.mut} style={{ fontSize: 16, marginLeft: 6 }}>{g.obrigatorio ? (g.maximo > 1 ? `obrigatório, até ${g.maximo}` : 'escolha 1') : g.maximo > 1 ? `até ${g.maximo}` : 'se quiser'}</span></div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                   {g.opcoes.map((o) => {
-                    const on = marcadas.some((e) => e.grupo === g.grupo && e.nome === o.nome);
+                    const on = marcada(g, o.nome);
                     return <button key={o.nome} aria-pressed={on} className={junto(s.opcao, on && s.opcaoOn)} onClick={() => marcar(g, o.nome)}>{o.nome}{o.preco > 0 ? ` + ${formatBRL(o.preco)}` : ''}</button>;
                   })}
                 </div>

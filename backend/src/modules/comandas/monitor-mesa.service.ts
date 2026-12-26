@@ -106,6 +106,12 @@ export async function cardapioDoMonitor(qr: Qr) {
   };
 }
 
+/** Cardápio do QR no celular: o mesmo do monitor, sem pagamento (o QR impresso pode ser fotografado por qualquer um). */
+export async function cardapioDoCelular(qr: Qr) {
+  const { pix: _pix, email: _email, ...cardapio } = await cardapioDoMonitor({ ...qr, monitorPix: false });
+  return { ...cardapio, permitePedido: qr.permitePedido && !!qr.mesa };
+}
+
 const comandaDaMesa = (qr: Qr) => prisma.comanda.findFirst({ where: { empresaId: qr.empresaId, filialId: qr.filialId, tipo: 'MESA', identificacao: qr.mesa!, status: { in: ['ABERTA', 'FECHANDO'] } }, include: { itens: { orderBy: { lancadoEm: 'asc' } } } });
 const valorDoItem = (i: { quantidade: unknown; precoUnit: unknown }) => arred2(Number(i.quantidade) * Number(i.precoUnit));
 
@@ -400,7 +406,7 @@ export async function exigirContaLivreDoMonitor(empresaId: string, comandaId: st
 /** O que o caixa e o garçom precisam saber agora: quem chamou e quem pagou. */
 export async function avisosDosMonitores(empresaId: string, usuarioId: string, filialId?: string | null) {
   const onde = { empresaId, ...(filialId ? { filialId } : {}) };
-  const ativo = (await prisma.cardapioQr.count({ where: { ...onde, tokenMonitor: { not: null } } })) > 0;
+  const ativo = (await prisma.cardapioQr.count({ where: { ...onde, ativo: true, mesa: { not: null } } })) > 0;
   const recentes = { gt: new Date(Date.now() - JANELA_PIX_TARDIO_MS) };
   // O caixa é avisado mesmo que o monitor tenha sido desligado logo depois de pagar.
   const aConferir = await prisma.pagamentoMesa.findMany({ where: { ...onde, vendaId: null, OR: [{ status: 'AGUARDANDO' }, { status: 'CANCELADO', createdAt: recentes }] }, select: { id: true }, take: 30 });

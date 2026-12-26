@@ -16,6 +16,7 @@ import { generateRandomValidCnpj } from '../src/domain/cnpj.js';
 import { MODULOS, ACOES } from '../src/lib/permissoes-catalogo.js';
 import { comandasRoutes } from '../src/modules/comandas/comandas.routes.js';
 import { alimentacaoRoutes } from '../src/modules/comandas/alimentacao.routes.js';
+import { monitorMesaRoutes } from '../src/modules/comandas/monitor-mesa.routes.js';
 import { escposDoTexto, textoDoTicket } from '../src/modules/comandas/alimentacao.service.js';
 
 const BANCO_DE_TESTE = /@(localhost|127\.0\.0\.1):5432\/nexus_os_test/.test(process.env.DATABASE_URL ?? '');
@@ -34,7 +35,7 @@ test('Fase 5 com banco: setores, impressão, garçom e QR', { skip: !BANCO_DE_TE
   app.setErrorHandler((error, request, reply) => { const r = classificarErro(error, request.id); return reply.status(r.status).send(r.corpo); });
   await app.register(jwt, { secret: process.env.JWT_SECRET || randomBytes(32).toString('hex') });
   await registerAuthentication(app);
-  for (const r of [comandasRoutes, alimentacaoRoutes]) await app.register(r);
+  for (const r of [comandasRoutes, alimentacaoRoutes, monitorMesaRoutes]) await app.register(r);
   await app.ready();
 
   const suf = randomUUID().slice(0, 8);
@@ -117,7 +118,17 @@ test('Fase 5 com banco: setores, impressão, garçom e QR', { skip: !BANCO_DE_TE
     assert.equal(conta9.identificacao, '9'); assert.equal(Number(conta9.itens[0].quantidade), 2); assert.equal(Number(conta9.itens[0].precoUnit), 59.9);
     assert.equal(conta9.itens[0].setorProducaoId, cozinha.id, 'pedido do QR também vai para o setor');
     assert.equal((await app.inject({ method: 'POST', url: `/garcom/pedidos-qr/${ped.json().id}/aceitar`, headers: h(gerente) })).statusCode, 409, 'não aceita duas vezes');
-    assert.equal((await app.inject({ method: 'GET', url: `/publico/cardapio/${qr.token}/pedidos/${ped.json().id}` })).json().status, 'ACEITO');
+    const visto = (await app.inject({ method: 'GET', url: `/publico/cardapio/${qr.token}/pedidos/${ped.json().id}` })).json();
+    assert.equal(visto.status, 'ACEITO');
+    assert.equal(visto.itens.length, 1, 'o celular vê só o que ele pediu');
+    assert.equal(visto.itens[0].nome, prato.nome); assert.equal(visto.itens[0].quantidade, 2); assert.equal(visto.itens[0].total, 119.8);
+    assert.ok(visto.itens[0].cozinha, 'com o andamento da cozinha');
+    // Chamar o garçom pelo celular: um aviso só por motivo, e só em QR de mesa.
+    const chamarPeloQr = (token: string) => app.inject({ method: 'POST', url: `/publico/cardapio/${token}/chamar`, payload: { motivo: 'MAQUININHA' } });
+    assert.equal((await chamarPeloQr(qr.token)).statusCode, 200); await chamarPeloQr(qr.token);
+    assert.equal((await chamarPeloQr(qrVer.token)).statusCode, 422, 'cardápio sem mesa não chama');
+    const avisos = (await app.inject({ method: 'GET', url: `/garcom/avisos?filialId=${filial.id}`, headers: h(gerente) })).json();
+    assert.equal(avisos.ativo, true); assert.deepEqual(avisos.chamados.map((c: { mesa: string; motivo: string }) => [c.mesa, c.motivo]), [['9', 'MAQUININHA']]);
     const ped2 = (await app.inject({ method: 'POST', url: `/publico/cardapio/${qr.token}/pedidos`, payload: { itens: [{ produtoId: prato.id, quantidade: 1 }] } })).json();
     assert.equal((await app.inject({ method: 'POST', url: `/garcom/pedidos-qr/${ped2.id}/recusar`, headers: h(gerente), payload: { motivo: 'Cozinha fechada' } })).statusCode, 200);
     await app.inject({ method: 'POST', url: `/cardapio/qr/${qr.id}/desativar`, headers: h(gerente) });
@@ -126,7 +137,7 @@ test('Fase 5 com banco: setores, impressão, garçom e QR', { skip: !BANCO_DE_TE
     await app.close();
     for (const empresaId of empresas) {
       for (const del of [
-        () => prisma.pedidoQr.deleteMany({ where: { empresaId } }), () => prisma.cardapioQr.deleteMany({ where: { empresaId } }),
+        () => prisma.chamadoMesa.deleteMany({ where: { empresaId } }), () => prisma.pedidoQr.deleteMany({ where: { empresaId } }), () => prisma.cardapioQr.deleteMany({ where: { empresaId } }),
         () => prisma.impressaoCozinha.deleteMany({ where: { empresaId } }), () => prisma.setorProducao.deleteMany({ where: { empresaId } }),
         () => prisma.comanda.deleteMany({ where: { empresaId } }), () => prisma.produto.deleteMany({ where: { empresaId } }),
         () => prisma.categoria.deleteMany({ where: { empresaId } }), () => prisma.auditoria.deleteMany({ where: { empresaId } }),
