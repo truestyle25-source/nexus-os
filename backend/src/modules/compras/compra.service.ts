@@ -112,6 +112,19 @@ export function cronogramaDaNota(duplicatas: DuplicataNota[], total: number, jaL
   });
 }
 
+/**
+ * Trava a compra e confere que ela continua na situação que foi validada. Sem isso, cancelar ou
+ * editar no mesmo instante de um recebimento passava por cima dele (compra cancelada com o estoque
+ * lançado). Devolve a compra lida já sob a trava.
+ */
+export async function travarCompra(tx: Tx, empresaId: string, compraId: string, situacaoValidada: string) {
+  await tx.$queryRaw`SELECT "id" FROM "Compra" WHERE "id" = ${compraId} AND "empresaId" = ${empresaId} FOR UPDATE`;
+  const compra = await tx.compra.findFirst({ where: { id: compraId, empresaId }, include: { itens: true } });
+  if (!compra) throw NaoEncontrado('Compra não encontrada nesta empresa.');
+  if (compra.status !== situacaoValidada) throw Conflito(`A compra mudou para "${ROTULO_STATUS[compra.status] ?? compra.status}" enquanto você salvava. Atualize a tela e confira.`);
+  return compra;
+}
+
 export interface ItemRecebido { compraItemId: string; quantidadeRecebida: number; quantidadeAvariada?: number; quantidadeRecusada?: number; divergencia?: string | null }
 
 /**
@@ -126,12 +139,13 @@ export async function confirmarRecebimento(tx: Tx, p: {
   /** Nota do fornecedor recebida dentro do pedido: a conta a pagar é o total dela, nos boletos dela. */
   contaDaNota?: { numero: string; valorTotal: number; duplicatas: DuplicataNota[] | null };
 }) {
+  // Trava primeiro: o mesmo recebimento enviado duas vezes juntas espera aqui e volta como repetido.
+  await tx.$queryRaw`SELECT "id" FROM "Compra" WHERE "id" = ${p.compraId} AND "empresaId" = ${p.empresaId} FOR UPDATE`;
   const repetido = await tx.compraRecebimento.findFirst({ where: { empresaId: p.empresaId, idempotencyKey: p.idempotencyKey } });
   if (repetido) {
     if (repetido.compraId !== p.compraId) throw Conflito('Esta chave de idempotência já foi usada em outro recebimento.');
     return { recebimento: repetido, duplicado: true as const };
   }
-  await tx.$queryRaw`SELECT "id" FROM "Compra" WHERE "id" = ${p.compraId} AND "empresaId" = ${p.empresaId} FOR UPDATE`;
   const compra = await tx.compra.findFirst({ where: { id: p.compraId, empresaId: p.empresaId }, include: { itens: true } });
   if (!compra) throw NaoEncontrado('Compra não encontrada.');
   if (compra.status === 'RECEBIDA' || compra.status === 'CONCLUIDA') throw new ErroDeNegocio('Compra já recebida.', 409);

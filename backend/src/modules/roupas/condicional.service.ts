@@ -11,7 +11,8 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
-import { aplicarMovimento } from '../estoque/estoque.service.js';
+import { aplicarMovimento, travarEstoquesEmOrdem } from '../estoque/estoque.service.js';
+import { comRetryDeConcorrencia } from '../../lib/retry-concorrencia.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -44,12 +45,13 @@ export async function abrirCondicional(empresaId: string, usuarioId: string, d: 
   if (cliente.status !== 'ATIVO') throw new ErroDeNegocio('Cliente inativo não leva condicional.', 422);
   const atrasada = await prisma.condicional.findFirst({ where: { empresaId, clienteId: d.clienteId, status: 'ABERTA', prazo: { lt: new Date() } }, select: { numero: true } });
   if (atrasada) throw Conflito(`O cliente tem a condicional ${doc(atrasada.numero)} com prazo vencido. Resolva antes de abrir outra.`);
-  return prisma.$transaction(async (tx) => {
+  return comRetryDeConcorrencia(() => prisma.$transaction(async (tx) => {
     // Numeração em sequência sem repetir quando duas vendedoras abrem condicional ao mesmo tempo.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`condicional:${empresaId}`}, 0)) IS NULL AS "ok"`;
     const ult = await tx.condicional.findFirst({ where: { empresaId }, orderBy: { numero: 'desc' }, select: { numero: true } });
     const numero = (ult?.numero ?? 0) + 1;
     const itens = [];
+    await travarEstoquesEmOrdem(tx, d.itens.map((i) => ({ filialId: d.filialId, produtoId: i.produtoId })));
     for (const i of d.itens) {
       const preco = await precoNaFilial(tx, empresaId, d.filialId, i.produtoId);
       await aplicarMovimento(tx, { empresaId, filialId: d.filialId, produtoId: i.produtoId, usuarioId, tipo: 'SAIDA', quantidade: i.quantidade, motivo: `Condicional ${doc(numero)} (com o cliente)`, documento: doc(numero), origem: 'MANUAL' });
@@ -59,7 +61,7 @@ export async function abrirCondicional(empresaId: string, usuarioId: string, d: 
       data: { empresaId, filialId: d.filialId, clienteId: d.clienteId, numero, prazo: new Date(Date.now() + d.prazoDias * DIA), responsavelId: d.responsavelId ?? usuarioId, observacoes: d.observacoes ?? null, termoAceito: true, criadoPorId: usuarioId, itens: { create: itens } },
       include: { itens: true },
     });
-  });
+  }));
 }
 
 /** Lê a condicional travada (FOR UPDATE) e confere se está aberta. */
@@ -73,6 +75,13 @@ async function travar(tx: Tx, empresaId: string, id: string) {
 
 const pendente = (i: { quantidade: unknown; devolvida: unknown; vendida: unknown }) => r3(Number(i.quantidade) - Number(i.devolvida) - Number(i.vendida));
 
+/** A mesma peça pode vir em mais de uma linha do pedido: soma antes de conferir o que está com o cliente. */
+function somarPorItem(linhas: Array<{ itemId: string; quantidade: number }>) {
+  const soma = new Map<string, number>();
+  for (const l of linhas) soma.set(l.itemId, r3((soma.get(l.itemId) ?? 0) + l.quantidade));
+  return [...soma].map(([itemId, quantidade]) => ({ itemId, quantidade }));
+}
+
 async function encerrarSeAcabou(tx: Tx, id: string) {
   const c = await tx.condicional.findUniqueOrThrow({ where: { id }, include: { itens: true } });
   if (c.itens.every((i) => pendente(i) <= 0)) await tx.condicional.update({ where: { id }, data: { status: 'ENCERRADA', encerradaEm: new Date() } });
@@ -80,9 +89,12 @@ async function encerrarSeAcabou(tx: Tx, id: string) {
 
 /** Devolução de peças (parcial ou total). Opcionalmente inclui peças novas (troca dentro da condicional). */
 export async function devolverPecas(empresaId: string, usuarioId: string, id: string, d: { devolver: Array<{ itemId: string; quantidade: number }>; incluir?: Array<{ produtoId: string; quantidade: number }> }) {
-  return prisma.$transaction(async (tx) => {
+  const devolver = somarPorItem(d.devolver);
+  return comRetryDeConcorrencia(() => prisma.$transaction(async (tx) => {
     const c = await travar(tx, empresaId, id);
-    for (const dv of d.devolver) {
+    const produtos = [...c.itens.filter((i) => devolver.some((dv) => dv.itemId === i.id)), ...(d.incluir ?? [])];
+    await travarEstoquesEmOrdem(tx, produtos.map((i) => ({ filialId: c.filialId, produtoId: i.produtoId })));
+    for (const dv of devolver) {
       const item = c.itens.find((i) => i.id === dv.itemId);
       if (!item) throw NaoEncontrado('Peça não faz parte desta condicional.');
       if (dv.quantidade > pendente(item) + 1e-9) throw new ErroDeNegocio('Quantidade devolvida maior que a que está com o cliente.', 422);
@@ -96,7 +108,7 @@ export async function devolverPecas(empresaId: string, usuarioId: string, id: st
     }
     await encerrarSeAcabou(tx, c.id);
     return tx.condicional.findUniqueOrThrow({ where: { id: c.id }, include: { itens: true } });
-  });
+  }));
 }
 
 /**
@@ -104,10 +116,12 @@ export async function devolverPecas(empresaId: string, usuarioId: string, id: st
  * reservadas na condicional como "vendida". Devolve as linhas para o POST /vendas.
  */
 export async function prepararCompra(empresaId: string, usuarioId: string, id: string, itens: Array<{ itemId: string; quantidade: number }>) {
-  return prisma.$transaction(async (tx) => {
+  const pedidos = somarPorItem(itens);
+  return comRetryDeConcorrencia(() => prisma.$transaction(async (tx) => {
     const c = await travar(tx, empresaId, id);
     const linhas = [];
-    for (const v of itens) {
+    await travarEstoquesEmOrdem(tx, c.itens.filter((i) => pedidos.some((v) => v.itemId === i.id)).map((i) => ({ filialId: c.filialId, produtoId: i.produtoId })));
+    for (const v of pedidos) {
       const item = c.itens.find((i) => i.id === v.itemId);
       if (!item) throw NaoEncontrado('Peça não faz parte desta condicional.');
       if (v.quantidade > pendente(item) + 1e-9) throw new ErroDeNegocio('Quantidade comprada maior que a que está com o cliente.', 422);
@@ -116,14 +130,16 @@ export async function prepararCompra(empresaId: string, usuarioId: string, id: s
       linhas.push({ itemId: item.id, produtoId: item.produtoId, quantidade: v.quantidade, preco: Number(item.preco) });
     }
     return { condicional: c, linhas };
-  });
+  }));
 }
 
 /** Passo 2: a venda deu certo (liga a venda e encerra se não sobrou peça) ou falhou (desfaz o passo 1). */
 export async function concluirCompra(empresaId: string, usuarioId: string, id: string, linhas: Array<{ itemId: string; produtoId: string; quantidade: number }>, vendaId: string | null) {
-  return prisma.$transaction(async (tx) => {
+  return comRetryDeConcorrencia(() => prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Condicional" WHERE "id" = ${id} AND "empresaId" = ${empresaId} FOR UPDATE`;
     const c = await tx.condicional.findFirstOrThrow({ where: { id, empresaId } });
-    if (vendaId) {
+    // Venda que já está ligada = a mesma compra enviada duas vezes: a segunda separação é desfeita.
+    if (vendaId && !c.vendaIds.includes(vendaId)) {
       await tx.condicional.update({ where: { id }, data: { vendaIds: { push: vendaId } } });
       await encerrarSeAcabou(tx, id);
       return;
@@ -132,7 +148,7 @@ export async function concluirCompra(empresaId: string, usuarioId: string, id: s
       await aplicarMovimento(tx, { empresaId, filialId: c.filialId, produtoId: l.produtoId, usuarioId, tipo: 'SAIDA', quantidade: l.quantidade, motivo: `Venda da condicional ${doc(c.numero)} não concluída: peça segue com o cliente`, documento: doc(c.numero), origem: 'MANUAL' });
       await tx.condicionalItem.update({ where: { id: l.itemId }, data: { vendida: { decrement: l.quantidade } } });
     }
-  });
+  }));
 }
 
 export async function listarCondicionais(empresaId: string, f: { status?: string; filialId?: string | null; vencidas?: boolean }) {

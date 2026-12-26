@@ -15,7 +15,7 @@ import { prisma } from '../../lib/prisma.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
-import { ACOES, CARGOS, MODULOS, PERMISSOES_ESPECIAIS, ROTULO_CARGO, permissoesDoCargo } from '../../lib/permissoes-catalogo.js';
+import { ACOES, CARGOS, MODULOS, PERMISSOES_ESCOPO, PERMISSOES_ESPECIAIS, ROTULO_CARGO, permissoesDoCargo } from '../../lib/permissoes-catalogo.js';
 
 type Perm = { modulo: string; acao: string };
 const chave = (p: Perm) => `${p.modulo}:${p.acao}`;
@@ -49,6 +49,29 @@ export function permissoesQueFaltam(pedidas: Perm[], minhas: Perm[]): string[] {
 
 async function minhasPermissoes(usuarioId: string): Promise<Perm[]> {
   return prisma.permissao.findMany({ where: { usuarioId, permitido: true }, select: { modulo: true, acao: true } });
+}
+
+/** Escopos restritos ("só o próprio", "minha equipe") estão contidos em ver o módulo inteiro. */
+const ESCOPO_RESTRITO = new Set(PERMISSOES_ESCOPO.map(chave));
+
+/** Conta antiga do dono, de antes de existir cargo: administra a empresa inteira. */
+const DONO_SEM_CARGO = ['empresa', 'usuarios', 'assinatura', 'financeiro'];
+
+/**
+ * Ninguém dá a outra pessoa um acesso que não tem. Vale para lista avulsa, cargo e
+ * alçada; os perfis de acesso seguem com a conferência própria, permissão por permissão.
+ * O Gestor é o dono do acesso da empresa e pode conceder tudo, inclusive módulos novos; quem
+ * administra um módulo pode conceder tudo o que é daquele módulo (alçadas incluídas).
+ */
+export async function exigirPoderConceder(usuarioId: string, pedidas: Perm[]): Promise<void> {
+  const eu = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { cargo: true, perfilAcessoId: true } });
+  const minhas = await minhasPermissoes(usuarioId);
+  const administro = new Set(minhas.filter((p) => p.acao === 'administrar').map((p) => p.modulo));
+  if (!eu?.perfilAcessoId && (eu?.cargo === 'GESTOR' || (!eu?.cargo && DONO_SEM_CARGO.every((m) => administro.has(m))))) return;
+  const vejo = new Set(minhas.filter((p) => p.acao === 'visualizar').map((p) => p.modulo));
+  const exigidas = pedidas.filter((p) => !administro.has(p.modulo) && !(ESCOPO_RESTRITO.has(chave(p)) && vejo.has(p.modulo)));
+  const faltam = permissoesQueFaltam(exigidas, minhas);
+  if (faltam.length) throw new ErroDeNegocio(`Você não pode dar permissões que não tem: ${faltam.slice(0, 5).join(', ')}${faltam.length > 5 ? '…' : ''}.`, 403);
 }
 
 async function aplicarPerfil(tx: Prisma.TransactionClient, usuarioId: string, perfilId: string, permissoes: Perm[]) {

@@ -200,10 +200,10 @@ export async function executarRegrasCadastradas(empresaId: string): Promise<{
   let media7dias = 0;
   if (seAtivas.has('despesa_up')) {
     const despesasHoje = await prisma.financeiro.findMany({
-      where: { empresaId, tipo: 'DESPESA', createdAt: { gte: hoje } },
+      where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, createdAt: { gte: hoje } },
     });
     const despesas7dias = await prisma.financeiro.findMany({
-      where: { empresaId, tipo: 'DESPESA', createdAt: { gte: seteDiasAtras, lt: hoje } },
+      where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, createdAt: { gte: seteDiasAtras, lt: hoje } },
     });
     totalDespesasHoje = despesasHoje.reduce((s, f) => s + Number(f.valor), 0);
     const diasComDados = new Set(

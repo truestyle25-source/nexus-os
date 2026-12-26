@@ -252,12 +252,18 @@ export async function pdvRoutes(app: FastifyInstance) {
 
   // ===================== Seção 14 PDV — Caixa (turno de balcão) =====================
 
+  /** Fechamento cego ligado e quem pede não é supervisor: não pode ver quanto a gaveta deveria ter. */
+  const caixaCego = async (req: any, filialId: string): Promise<boolean> =>
+    (await parametroBooleano(req.user.empresaId, 'pdv.fechamentoCego', filialId)) && !(await ehSupervisorDeCaixa(req.user.id));
+
   app.get('/pdv/caixa/atual', { preHandler: [(app as any).authenticate, await permissaoMiddleware('pdv', 'visualizar')] }, async (req:any) => {
     const caixa = await prisma.caixa.findFirst({
       where: { empresaId: req.user.empresaId, usuarioId: req.user.id, status: 'ABERTO' },
       include: { filial: { select: { nome: true } }, usuario: { select: { nome: true } } },
       orderBy: { abertoEm: 'desc' },
     });
+    // Fechamento cego: o saldo gravado é o próprio valor esperado na gaveta.
+    if (caixa && await caixaCego(req, caixa.filialId)) return { ...caixa, saldo: null };
     return caixa;
   });
 
@@ -316,8 +322,9 @@ export async function pdvRoutes(app: FastifyInstance) {
     const resumo = resumoDoCaixa(caixa, vendas, movimentacoes);
     // Fase 3 · caixa rápido: fechamento cego (Configurações › PDV). O operador conta a gaveta sem
     // ver o esperado; o supervisor continua vendo. Desligado = resposta igual à de antes.
-    if (await parametroBooleano(req.user.empresaId, 'pdv.fechamentoCego', caixa.filialId) && !(await ehSupervisorDeCaixa(req.user.id))) {
-      return { ...resumo, dinheiroEsperado: null, saldoRegistrado: null, dinheiroVendas: null, fechamentoCego: true };
+    if (await caixaCego(req, caixa.filialId)) {
+      const { DINHEIRO: _dinheiro, ...porForma } = resumo.porForma;
+      return { ...resumo, porForma, dinheiroEsperado: null, saldoRegistrado: null, dinheiroVendas: null, fechamentoCego: true };
     }
     return resumo;
   });
@@ -397,8 +404,9 @@ export async function pdvRoutes(app: FastifyInstance) {
       if (idemId) await concluirIdempotencia(idemId, { status: 'REJEITADA', responseStatus: 422, responseBody: { error: 'Nenhum caixa aberto para movimentar.' } });
       throw new ErroDeNegocio('Nenhum caixa aberto para movimentar.', 422);
     }
+    const cego = await caixaCego(req, caixa.filialId);
     if (data.tipo === 'SANGRIA' && data.valor > Number(caixa.saldo)) {
-      const corpo = { error: `Sangria de R$ ${data.valor.toFixed(2)} supera o dinheiro em gaveta (R$ ${Number(caixa.saldo).toFixed(2)}).` };
+      const corpo = { error: `Sangria de R$ ${data.valor.toFixed(2)} supera o dinheiro em gaveta${cego ? '.' : ` (R$ ${Number(caixa.saldo).toFixed(2)}).`}` };
       if (idemId) await concluirIdempotencia(idemId, { status: 'REJEITADA', responseStatus: 422, responseBody: corpo });
       throw new ErroDeNegocio(corpo.error, 422);
     }
@@ -432,8 +440,8 @@ export async function pdvRoutes(app: FastifyInstance) {
       // Dados do comprovante impresso (gaveta antes/depois, quem fez e quem autorizou).
       const mov = {
         ...criada,
-        saldoAntes: data.tipo === 'SANGRIA' ? saldoDepois + data.valor : saldoDepois - data.valor,
-        saldoDepois,
+        saldoAntes: cego ? null : data.tipo === 'SANGRIA' ? saldoDepois + data.valor : saldoDepois - data.valor,
+        saldoDepois: cego ? null : saldoDepois,
         operadorNome: operador?.nome ?? null,
         autorizadoPorNome: autorizacaoSangria?.supervisorNome ?? null,
         caixaNumero: caixa.numero ?? null,
@@ -464,6 +472,7 @@ export async function pdvRoutes(app: FastifyInstance) {
       valorContado: z.number().min(0),
       observacao: z.string().trim().max(300).optional(),
     }).parse(req.body ?? {});
+    const supervisor = await ehSupervisorDeCaixa(req.user.id);
     const fechamento = await prisma.$transaction(async (tx) => {
       // O mesmo row lock é usado por POST /vendas quando recebe caixaId:
       // venda primeiro => ela entra no resumo; fechamento primeiro => venda
@@ -492,8 +501,10 @@ export async function pdvRoutes(app: FastifyInstance) {
       const acimaDoLimite = Math.abs(diferencaC) > LIMITE_DIVERGENCIA_CENTAVOS;
       const justificativa = data.observacao || null;
       if (acimaDoLimite && (!justificativa || justificativa.length < JUSTIFICATIVA_MINIMA)) {
+        // No fechamento cego a mensagem não pode dizer o valor: bastaria chutar um número para descobri-lo.
+        const cego = !supervisor && await parametroBooleano(req.user.empresaId, 'pdv.fechamentoCego', caixa.filialId);
         throw new ErroDeNegocio(
-          `Diferença de R$ ${diferenca.toFixed(2)} entre o contado e o esperado (R$ ${resumo.dinheiroEsperado.toFixed(2)}). Escreva uma justificativa (mínimo ${JUSTIFICATIVA_MINIMA} caracteres) para fechar o caixa.`,
+          `${cego ? 'O valor contado não confere com o esperado.' : `Diferença de R$ ${diferenca.toFixed(2)} entre o contado e o esperado (R$ ${resumo.dinheiroEsperado.toFixed(2)}).`} Escreva uma justificativa (mínimo ${JUSTIFICATIVA_MINIMA} caracteres) para fechar o caixa.`,
           422,
         );
       }
@@ -583,7 +594,12 @@ export async function pdvRoutes(app: FastifyInstance) {
     if (caixa.usuarioId !== req.user.id && !(await ehSupervisorDeCaixa(req.user.id))) throw new ErroDeNegocio('Só o operador do caixa ou um supervisor veem este relatório.', 403);
     // P3 — supervisor limitado à filial só vê caixa da própria filial.
     if (caixa.usuarioId !== req.user.id) exigirFilialPermitida(await filialDoUsuario(req.user.id, req.user.empresaId, GESTAO_PDV_VENDAS), caixa.filialId);
-    return relatorioDoCaixa(req.user.empresaId, id);
+    const relatorio = await relatorioDoCaixa(req.user.empresaId, id);
+    if (relatorio.status === 'ABERTO' && await caixaCego(req, caixa.filialId)) {
+      const { DINHEIRO: _dinheiro, ...porForma } = relatorio.porForma;
+      return { ...relatorio, porForma, dinheiroEsperado: null, saldoRegistrado: null, dinheiroVendas: null, fechamentoCego: true };
+    }
+    return relatorio;
   });
 }
 

@@ -27,8 +27,8 @@ export async function registrarMovimento(db: Db, m: { empresaId: string; finance
   }
 }
 
-export async function historicoDoLancamento(empresaId: string, financeiroId: string) {
-  const f = await prisma.financeiro.findFirst({ where: { id: financeiroId, empresaId }, select: { id: true } });
+export async function historicoDoLancamento(empresaId: string, financeiroId: string, filialId?: string | null) {
+  const f = await prisma.financeiro.findFirst({ where: { id: financeiroId, empresaId, ...(filialId ? { filialId } : {}) }, select: { id: true } });
   if (!f) throw NaoEncontrado('Lançamento não encontrado.');
   const lista = await prisma.financeiroMovimento.findMany({ where: { empresaId, financeiroId }, orderBy: { createdAt: 'asc' } });
   const ids = [...new Set(lista.map((l) => l.usuarioId).filter(Boolean))] as string[];
@@ -147,13 +147,21 @@ export async function conciliacaoCartao(empresaId: string, p: { de: Date; ate: D
 
 /* ------------------------------------------------------------------ Divergências */
 
-export async function relatorioDivergencias(empresaId: string, p: { de: Date; ate: Date }) {
-  const movimentos = await prisma.financeiroMovimento.findMany({ where: { empresaId, tipo: { in: ['DUPLICADO', 'VALOR_DIVERGENTE'] }, createdAt: { gte: p.de, lte: p.ate } }, orderBy: { createdAt: 'desc' }, take: 500 });
+/** Lançamentos da filial que têm algum movimento registrado (o movimento não guarda a filial). */
+async function idsDaFilial(empresaId: string, filialId: string): Promise<string[]> {
+  const comMovimento = await prisma.financeiroMovimento.findMany({ where: { empresaId, tipo: { in: ['DUPLICADO', 'VALOR_DIVERGENTE'] } }, select: { financeiroId: true }, distinct: ['financeiroId'] });
+  const daFilial = await prisma.financeiro.findMany({ where: { empresaId, filialId, id: { in: comMovimento.map((m) => m.financeiroId) } }, select: { id: true } });
+  return daFilial.map((f) => f.id);
+}
+
+export async function relatorioDivergencias(empresaId: string, p: { de: Date; ate: Date; filialId?: string | null }) {
+  const daFilial = p.filialId ? { filialId: p.filialId } : {};
+  const movimentos = await prisma.financeiroMovimento.findMany({ where: { empresaId, ...(p.filialId ? { financeiroId: { in: await idsDaFilial(empresaId, p.filialId) } } : {}), tipo: { in: ['DUPLICADO', 'VALOR_DIVERGENTE'] }, createdAt: { gte: p.de, lte: p.ate } }, orderBy: { createdAt: 'desc' }, take: 500 });
   const ids = [...new Set(movimentos.map((m) => m.financeiroId))];
   const titulos = ids.length ? await prisma.financeiro.findMany({ where: { empresaId, id: { in: ids } }, select: { id: true, descricao: true, valor: true, status: true } }) : [];
   // Cobrança paga no provedor e lançamento ainda em aberto (aviso perdido).
   const pagosNoProvedor = await prisma.financeiro.findMany({
-    where: { empresaId, status: { in: ['PENDENTE', 'VENCIDO'] }, cobrancaStatus: { in: ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH', 'approved'] } },
+    where: { empresaId, ...daFilial, status: { in: ['PENDENTE', 'VENCIDO'] }, cobrancaStatus: { in: ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH', 'approved'] } },
     select: { id: true, descricao: true, valor: true, cobrancaProvedor: true, cobrancaStatus: true }, take: 200,
   });
   const cartao = await conciliacaoCartao(empresaId, p);

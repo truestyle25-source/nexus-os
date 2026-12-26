@@ -158,9 +158,11 @@ export async function fluxoCaixaRoutes(app: FastifyInstance): Promise<void> {
       esperadoPorForma: ocultarEsperado ? null : esperadoPorForma(resumo),
       movimentacoes: movimentacoes.map((m) => ({ id: m.id, tipo: m.tipo, valor: Number(m.valor), motivo: m.motivo, origem: m.origem, usuario: nomes[m.usuarioId] ?? null, vendaId: m.vendaId, createdAt: m.createdAt })),
       vendas: vendas.map((v) => ({ id: v.id, total: Number(v.total), status: v.status, createdAt: v.createdAt, formas: (v.pagamentos.length ? v.pagamentos : [{ forma: v.formaPagamento, valor: v.total }]).map((p) => ({ forma: p.forma, valor: Number(p.valor) })) })),
-      conferencias: conferencias.map((c) => ({ id: c.id, cega: c.cega, responsavel: nomes[c.responsavelId] ?? null, createdAt: c.createdAt, justificativa: c.justificativa, totalEsperado: Number(c.totalEsperado), totalContado: Number(c.totalContado), diferenca: Number(c.diferenca), aprovacaoId: c.aprovacaoId, itens: c.itens.map((i) => ({ forma: i.forma, esperado: Number(i.esperado), contado: Number(i.contado), diferenca: Number(i.diferenca) })) })),
+      // Conferência de outra pessoa também traz o esperado: só aparece depois que o operador registra a dele.
+      conferencias: (ocultarEsperado ? [] : conferencias).map((c) => ({ id: c.id, cega: c.cega, responsavel: nomes[c.responsavelId] ?? null, createdAt: c.createdAt, justificativa: c.justificativa, totalEsperado: Number(c.totalEsperado), totalContado: Number(c.totalContado), diferenca: Number(c.diferenca), aprovacaoId: c.aprovacaoId, itens: c.itens.map((i) => ({ forma: i.forma, esperado: Number(i.esperado), contado: Number(i.contado), diferenca: Number(i.diferenca) })) })),
       turnos: turnos.map((t) => ({ ...serTurno(t), operador: nomes[t.operadorId] ?? null, recebidoPor: t.recebidoPorId ? nomes[t.recebidoPorId] ?? null : null })),
-      aprovacoes: aprovacoes.map(serAprovacao),
+      // O texto da solicitação traz a diferença encontrada por quem já conferiu.
+      aprovacoes: ocultarEsperado ? [] : aprovacoes.map(serAprovacao),
     };
   });
 
@@ -221,8 +223,9 @@ export async function fluxoCaixaRoutes(app: FastifyInstance): Promise<void> {
     const { inicio, fim } = janela(q, 7);
     const entidades = ['Caixa', 'ConfiguracaoFluxoCaixa', 'MovimentacaoCaixa', 'Venda', 'ConferenciaCaixa', 'AprovacaoCaixa', 'TurnoCaixa', 'ConciliacaoBancaria', 'ExtratoImportacao', 'Adquirente', 'ContaBancaria', 'DivergenciaCaixa'];
     let ids: string[] | undefined;
+    const daFilial = escopoFilial(ctx);
     if (q.caixaId) {
-      const c = await prisma.caixa.findFirst({ where: { id: q.caixaId, empresaId: ctx.empresaId }, select: { id: true } });
+      const c = await prisma.caixa.findFirst({ where: { id: q.caixaId, empresaId: ctx.empresaId, filialId: daFilial }, select: { id: true } });
       if (!c) throw NaoEncontrado('Caixa não encontrado.');
       const [m, conf, ap, t] = await Promise.all([
         prisma.movimentacaoCaixa.findMany({ where: { caixaId: c.id }, select: { id: true } }),
@@ -231,6 +234,20 @@ export async function fluxoCaixaRoutes(app: FastifyInstance): Promise<void> {
         prisma.turnoCaixa.findMany({ where: { caixaId: c.id }, select: { id: true } }),
       ]);
       ids = [c.id, ...m, ...conf, ...ap, ...t].map((x: any) => (typeof x === 'string' ? x : x.id));
+    } else if (daFilial) {
+      // A trilha não guarda a filial: quem está preso a uma vê só os registros ligados a ela no período.
+      const noPeriodo = { gte: inicio, lte: fim };
+      const [caixas, mov, conf, ap, tur, div, ven] = await Promise.all([
+        prisma.caixa.findMany({ where: { empresaId: ctx.empresaId, filialId: daFilial, OR: [{ status: 'ABERTO' }, { abertoEm: noPeriodo }, { fechadoEm: noPeriodo }] }, select: { id: true } }),
+        prisma.movimentacaoCaixa.findMany({ where: { caixa: { empresaId: ctx.empresaId, filialId: daFilial }, createdAt: noPeriodo }, select: { id: true } }),
+        prisma.conferenciaCaixa.findMany({ where: { empresaId: ctx.empresaId, filialId: daFilial, createdAt: noPeriodo }, select: { id: true } }),
+        prisma.aprovacaoCaixa.findMany({ where: { empresaId: ctx.empresaId, filialId: daFilial }, orderBy: { createdAt: 'desc' }, take: 1000, select: { id: true } }),
+        prisma.turnoCaixa.findMany({ where: { empresaId: ctx.empresaId, filialId: daFilial, OR: [{ saidaEm: null }, { saidaEm: noPeriodo }, { entradaEm: noPeriodo }] }, select: { id: true } }),
+        prisma.divergenciaCaixa.findMany({ where: { empresaId: ctx.empresaId, caixa: { filialId: daFilial } }, orderBy: { createdAt: 'desc' }, take: 1000, select: { id: true } }),
+        // A lista mostra no máximo 300 registros: as vendas mais recentes bastam.
+        prisma.venda.findMany({ where: { empresaId: ctx.empresaId, filialId: daFilial, OR: [{ createdAt: noPeriodo }, { updatedAt: noPeriodo }] }, orderBy: { createdAt: 'desc' }, take: 2000, select: { id: true } }),
+      ]);
+      ids = [caixas, mov, conf, ap, tur, div, ven].flat().map((x) => x.id);
     }
     const registros = await prisma.auditoria.findMany({
       where: { empresaId: ctx.empresaId, entidade: { in: entidades }, createdAt: { gte: inicio, lte: fim }, ...(ids ? { entidadeId: { in: ids } } : {}) },
@@ -332,7 +349,7 @@ export async function fluxoCaixaRoutes(app: FastifyInstance): Promise<void> {
     const ctx = await contexto(req);
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
     const body = z.object({ valorConferido: z.number().min(0).max(10_000_000), recebidoPorId: z.string().min(1).optional(), observacao: z.string().trim().max(500).optional() }).parse(req.body);
-    const turno = await prisma.turnoCaixa.findFirst({ where: { id, empresaId: ctx.empresaId }, include: { caixa: true } });
+    const turno = await prisma.turnoCaixa.findFirst({ where: { id, empresaId: ctx.empresaId, filialId: escopoFilial(ctx) }, include: { caixa: true } });
     if (!turno) throw NaoEncontrado('Turno não encontrado.');
     if (turno.operadorId !== ctx.id && !ctx.supervisor) throw new ErroDeNegocio('Só o operador do turno ou um supervisor faz a passagem.', 403);
     if (body.recebidoPorId === turno.operadorId) throw new ErroDeNegocio('A pessoa que recebe precisa ser diferente de quem entrega.', 422);

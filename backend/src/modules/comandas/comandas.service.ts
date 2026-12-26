@@ -57,10 +57,15 @@ export async function abrirComanda(p: { empresaId: string; usuarioId: string; fi
   const filial = await prisma.filial.findFirst({ where: { id: p.filialId, empresaId: p.empresaId }, select: { id: true } });
   if (!filial) throw NaoEncontrado('Filial inválida.');
   const ident = p.identificacao.trim().slice(0, 30);
-  const aberta = await prisma.comanda.findFirst({ where: { empresaId: p.empresaId, filialId: p.filialId, tipo: p.tipo, identificacao: ident, status: { in: ['ABERTA', 'FECHANDO'] } }, select: { id: true } });
-  if (aberta) throw Conflito(`${p.tipo === 'MESA' ? 'A mesa' : 'A comanda'} ${ident} já está aberta.`);
-  return prisma.comanda.create({
-    data: { empresaId: p.empresaId, filialId: p.filialId, tipo: p.tipo, identificacao: ident, pessoas: p.pessoas ?? null, clienteNome: p.clienteNome?.slice(0, 80) ?? null, taxaServicoPct: p.taxaServicoPct ?? 0, abertaPorId: p.usuarioId },
+  return prisma.$transaction(async (tx) => {
+    // Dois garçons abrindo a mesma mesa juntos: o segundo espera aqui e recebe "já está aberta".
+    const trava = `comanda:${p.filialId}:${p.tipo}:${ident}`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${trava}, 0)) IS NULL AS "locked"`;
+    const aberta = await tx.comanda.findFirst({ where: { empresaId: p.empresaId, filialId: p.filialId, tipo: p.tipo, identificacao: ident, status: { in: ['ABERTA', 'FECHANDO'] } }, select: { id: true } });
+    if (aberta) throw Conflito(`${p.tipo === 'MESA' ? 'A mesa' : 'A comanda'} ${ident} já está aberta.`);
+    return tx.comanda.create({
+      data: { empresaId: p.empresaId, filialId: p.filialId, tipo: p.tipo, identificacao: ident, pessoas: p.pessoas ?? null, clienteNome: p.clienteNome?.slice(0, 80) ?? null, taxaServicoPct: p.taxaServicoPct ?? 0, abertaPorId: p.usuarioId },
+    });
   });
 }
 

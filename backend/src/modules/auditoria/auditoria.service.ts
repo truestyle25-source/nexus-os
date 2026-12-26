@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { protegerParaAuditoria } from '../../lib/dados-sensiveis.js';
 import type { AcaoAuditoria, Origem, Prisma } from '@prisma/client';
 
 export interface DadosAuditoria {
@@ -27,8 +28,8 @@ export async function registrarAuditoria(dados: DadosAuditoria) {
       acao: dados.acao,
       entidade: dados.entidade,
       entidadeId: dados.entidadeId,
-      valorAnterior: dados.valorAnterior,
-      valorNovo: dados.valorNovo,
+      valorAnterior: protegerParaAuditoria(dados.entidade, dados.valorAnterior),
+      valorNovo: protegerParaAuditoria(dados.entidade, dados.valorNovo),
       origem: dados.origem,
       ip: dados.ip,
       contexto: dados.contexto,

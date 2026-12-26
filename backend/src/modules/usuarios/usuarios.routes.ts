@@ -10,7 +10,9 @@ import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { MODULOS, ACOES } from '../../lib/permissoes.js';
 import { PERMISSOES_ESPECIAIS, ehPermissaoEspecial, CARGOS, permissoesDoCargo, ROTULO_CARGO } from '../../lib/permissoes-catalogo.js';
 import { Conflito, ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
+import { protegerParaAuditoria } from '../../lib/dados-sensiveis.js';
 import { comoSistema, esquecerPermissoesDaRequisicao } from '../../lib/tenant-context.js';
+import { exigirPoderConceder } from './acesso.routes.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 
 const origemSchema = z.enum(['MANUAL', 'IMPORTADO', 'API', 'AUTOMATICO']);
@@ -23,6 +25,10 @@ const permissaoSchema = z.union([
   z.object({ modulo: z.enum(MODULOS), acao: z.enum(ACOES), permitido: z.boolean() }),
   especialSchema,
 ]);
+type PermissaoMarcada = { modulo: string; acao: string; permitido: boolean };
+/** Só o que está sendo concedido agora: manter o que a pessoa já tinha não é dar acesso novo. */
+const soAsNovas = (pedidas: PermissaoMarcada[], atuais: PermissaoMarcada[]) =>
+  pedidas.filter((p) => p.permitido && !atuais.some((a) => a.permitido && a.modulo === p.modulo && a.acao === p.acao));
 const filtroEspeciais = PERMISSOES_ESPECIAIS.map((p) => ({ modulo: p.modulo, acao: p.acao }));
 
 export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
@@ -57,6 +63,8 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
       const data = schema.parse(req.body);
       // Gerente de filial sem filial veria todas: a filial é obrigatória para esse cargo.
       if (data.cargo === 'GERENTE' && !data.filialId) throw new ErroDeNegocio('Escolha a filial do gerente.', 422);
+      const pedidas = data.cargo ? permissoesDoCargo(data.cargo) : (data.permissoes ?? []).filter((p) => p.permitido);
+      if (pedidas.length) await exigirPoderConceder(req.user.id, pedidas);
       // D8 (SIM-C), 04/12 — limite de usuários do plano; acima dele, confirma o valor do usuário extra.
       const depoisCobranca = await exigirLimiteDoPlano(req.user.empresaId, 'usuarios', valorExtraConfirmado(req as any));
       if (data.filialId) {
@@ -116,6 +124,7 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
       if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
       if (cargo === 'GERENTE' && !alvo.filialId) throw new ErroDeNegocio('Defina antes a filial do usuário: o gerente de filial vê só a filial dele.', 422);
       const anterior = await prisma.permissao.findMany({ where: { usuarioId: id }, select: { modulo: true, acao: true, permitido: true } });
+      await exigirPoderConceder(req.user.id, permissoesDoCargo(cargo));
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         esquecerPermissoesDaRequisicao(); // permissões mudaram: checagens seguintes desta requisição voltam ao banco
         await tx.permissao.deleteMany({ where: { usuarioId: id } });
@@ -263,6 +272,7 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
       const alvo = await prisma.usuario.findFirst({ where: { id, empresaId: req.user.empresaId }, select: { id: true } });
       if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
       const anterior = await prisma.permissao.findMany({ where: { usuarioId: id, OR: filtroEspeciais }, select: { modulo: true, acao: true, permitido: true } });
+      await exigirPoderConceder(req.user.id, soAsNovas(permissoes, anterior));
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         for (const p of permissoes) {
           esquecerPermissoesDaRequisicao(); // permissões mudaram: checagens seguintes desta requisição voltam ao banco
@@ -295,6 +305,7 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
       const alvo = await prisma.usuario.findFirst({ where: { id, empresaId: req.user.empresaId } });
       if (!alvo) throw NaoEncontrado('Usuário não encontrado nesta empresa.');
       const anterior = await prisma.permissao.findMany({ where: { usuarioId: id } });
+      await exigirPoderConceder(req.user.id, soAsNovas(permissoes, anterior));
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         esquecerPermissoesDaRequisicao(); // permissões mudaram: checagens seguintes desta requisição voltam ao banco
         await tx.permissao.deleteMany({ where: { usuarioId: id } });
@@ -322,12 +333,14 @@ export async function usuariosRoutes(app: FastifyInstance): Promise<void> {
     '/auditoria',
     { preHandler: [app.authenticate, await permissaoMiddleware('auditoria', 'visualizar')] },
     async (req: FastifyRequest) => {
-      return prisma.auditoria.findMany({
+      const lista = await prisma.auditoria.findMany({
         where: { empresaId: req.user.empresaId },
         orderBy: { createdAt: 'desc' },
         take: 100,
         include: { usuario: { select: { nome: true, email: true } } },
       });
+      // Registros antigos podem ter dados bancários de fornecedor gravados por inteiro.
+      return lista.map((a) => ({ ...a, valorAnterior: protegerParaAuditoria(a.entidade, a.valorAnterior), valorNovo: protegerParaAuditoria(a.entidade, a.valorNovo) }));
     },
   );
 }

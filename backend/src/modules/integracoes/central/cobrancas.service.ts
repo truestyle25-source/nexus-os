@@ -23,6 +23,8 @@ import { ErroDeNegocio, NaoEncontrado } from '../../../lib/erros.js';
 import { credenciaisInternas, credenciaisPorRegistro, registrarEvento } from './central.service.js';
 import { ASAAS_BASE } from './adaptadores.js';
 import { aplicarAvisoPixPdv } from '../../payments/pix-dinamico.js';
+import { comRetryDeConcorrencia } from '../../../lib/retry-concorrencia.js';
+import { quitarParcelaPelaBaixa, reabrirParcelaPelaBaixa } from '../../roupas/crediario.service.js';
 import { registrarMovimento } from '../../financeiro/financeiro-avancado.service.js';
 
 const UA = 'NexusOS/1.0';
@@ -127,6 +129,7 @@ export async function aplicarPagamento(empresaId: string, financeiroId: string, 
     const r = await prisma.$transaction(async (tx) => {
       const u = await tx.financeiro.updateMany({ where: { id: f.id, empresaId, status: 'PAGO', pagamentoExternoId: f.pagamentoExternoId }, data: { status: 'PENDENTE', pagoEm: null, pagamentoExternoId: null } });
       if (u.count) await registrarMovimento(tx, { ...base, tipo: 'ESTORNO', chave: `${pg.provedor}:${pg.idPagamento}:ESTORNO`, motivo: `Estornado no provedor (${pg.statusProvedor}).` });
+      if (u.count) await reabrirParcelaPelaBaixa(tx, { empresaId, financeiroId: f.id, chave: `${pg.provedor}:${pg.idPagamento}`, motivo: `Estornado no provedor (${pg.statusProvedor}).` });
       return u.count;
     });
     return { resultado: r ? 'ESTORNADO' as const : 'JA_ESTORNADO' as const };
@@ -136,14 +139,15 @@ export async function aplicarPagamento(empresaId: string, financeiroId: string, 
     await registrarMovimento(prisma, { ...base, tipo: 'VALOR_DIVERGENTE', chave: `${pg.provedor}:${pg.idPagamento}:VALOR`, motivo: `Pago ${Number(pg.valor).toFixed(2)}; o título é de ${Number(f.valor).toFixed(2)}.` });
     return { resultado: 'VALOR_DIVERGENTE' as const };
   }
-  const r = await prisma.$transaction(async (tx) => {
+  const r = await comRetryDeConcorrencia(() => prisma.$transaction(async (tx) => {
     const u = await tx.financeiro.updateMany({
       where: { id: f.id, empresaId, status: { in: ['PENDENTE', 'VENCIDO'] } },
       data: { status: 'PAGO', pagoEm: pg.pagoEm ?? new Date(), pagamentoExternoId: pg.idPagamento.slice(0, 100), cobrancaProvedor: pg.provedor },
     });
     if (u.count) await registrarMovimento(tx, { ...base, tipo: 'BAIXA', chave: `${pg.provedor}:${pg.idPagamento}:BAIXA` });
+    if (u.count) await quitarParcelaPelaBaixa(tx, { empresaId, financeiroId: f.id, pagoEm: pg.pagoEm ?? new Date(), chave: `${pg.provedor}:${pg.idPagamento}` });
     return u.count;
-  });
+  }));
   if (r) return { resultado: 'BAIXADO' as const };
   // Já pago: o mesmo pagamento de novo é só aviso repetido; outro pagamento é cobrança paga duas vezes.
   const atual = await prisma.financeiro.findFirst({ where: { id: f.id, empresaId }, select: { pagamentoExternoId: true } });

@@ -146,7 +146,7 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
           include: { produto: { select: { nome: true, estoqueMinimo: true, estoqueMaximo: true } }, filial: { select: { nome: true } } },
         }),
         limite ? Promise.resolve([]) : prisma.financeiro.findMany({
-          where: { empresaId, createdAt: { gte: hoje, lt: amanha } },
+          where: { empresaId, status: { not: 'CANCELADO' }, createdAt: { gte: hoje, lt: amanha } },
         }),
         prisma.meta.findMany({
           where: { empresaId, ...doLimite },
@@ -562,14 +562,14 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
       const hoje = new Date();
       hoje.setHours(0, 0, 0, 0);
       const despesasHoje = await prisma.financeiro.findMany({
-        where: { empresaId, tipo: 'DESPESA', createdAt: { gte: hoje } },
+        where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, createdAt: { gte: hoje } },
       });
       const totalDespesasHoje = despesasHoje.reduce((s, f) => s + Number(f.valor), 0);
 
       const seteDiasAtras = new Date();
       seteDiasAtras.setDate(seteDiasAtras.getDate() - 7);
       const despesas7dias = await prisma.financeiro.findMany({
-        where: { empresaId, tipo: 'DESPESA', createdAt: { gte: seteDiasAtras, lt: hoje } },
+        where: { empresaId, tipo: 'DESPESA', status: { not: 'CANCELADO' }, createdAt: { gte: seteDiasAtras, lt: hoje } },
       });
       const diasComDados = new Set(despesas7dias.map((f) => new Date(f.createdAt).toISOString().slice(0, 10))).size;
       const media7dias = diasComDados ? despesas7dias.reduce((s, f) => s + Number(f.valor), 0) / diasComDados : 0;

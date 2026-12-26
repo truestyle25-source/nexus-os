@@ -1,7 +1,9 @@
 import { FastifyInstance, FastifyRequest } from 'fastify';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
+import { anonimizarCampos } from '../../lib/dados-sensiveis.js';
 import { NaoEncontrado, ErroDeNegocio } from '../../lib/erros.js';
 
 /**
@@ -22,6 +24,30 @@ import { NaoEncontrado, ErroDeNegocio } from '../../lib/erros.js';
  * histórico numérico/transacional permanece para obrigações legais e
  * para as métricas do sistema não ficarem incoerentes.
  */
+const CLIENTE_PESSOAIS = ['nome', 'documento', 'telefone', 'email', 'endereco', 'inscricaoEstadual', 'cep', 'logradouro', 'numeroEndereco', 'complemento', 'bairro'] as const;
+const FUNCIONARIO_PESSOAIS = ['nome', 'cpf', 'rg', 'email', 'telefone', 'dataNascimento', 'cep', 'endereco', 'fotoUrl', 'pis', 're', 'matricula', 'biometriaId', 'idExternoPonto', 'observacoes'] as const;
+
+/** Todos os campos pessoais vazios, menos o nome, que vira a marca de anonimizado. */
+const semDados = <C extends string>(campos: readonly C[]) =>
+  Object.fromEntries(campos.filter((c) => c !== 'nome').map((c) => [c, null])) as Record<Exclude<C, 'nome'>, null>;
+
+/**
+ * A trilha de auditoria continua (quem fez, quando e o quê), mas os dados da pessoa dentro dela
+ * também saem: senão o nome e o telefone apagados do cadastro seguiriam legíveis na auditoria.
+ */
+async function anonimizarTrilha(empresaId: string, entidade: string, entidadeId: string, campos: readonly string[]) {
+  const linhas = await prisma.auditoria.findMany({ where: { empresaId, entidade, entidadeId }, select: { id: true, valorAnterior: true, valorNovo: true } });
+  for (const l of linhas) {
+    await prisma.auditoria.update({
+      where: { id: l.id },
+      data: {
+        ...(l.valorAnterior === null ? {} : { valorAnterior: anonimizarCampos(l.valorAnterior, campos) as Prisma.InputJsonValue }),
+        ...(l.valorNovo === null ? {} : { valorNovo: anonimizarCampos(l.valorNovo, campos) as Prisma.InputJsonValue }),
+      },
+    });
+  }
+}
+
 export async function lgpdRoutes(app: FastifyInstance): Promise<void> {
   // ------------------------- Cliente -------------------------
   app.get(
@@ -60,21 +86,18 @@ export async function lgpdRoutes(app: FastifyInstance): Promise<void> {
         where: { id },
         data: {
           nome: `[Titular anonimizado ${new Date().toISOString().slice(0, 10)}]`,
-          documento: null,
-          telefone: null,
-          email: null,
-          endereco: null,
+          ...semDados(CLIENTE_PESSOAIS),
           status: 'ARQUIVADO',
         },
       });
+      await anonimizarTrilha(user.empresaId, 'Cliente', id, CLIENTE_PESSOAIS);
       await registrarAuditoria({
         usuarioId: user.id,
         empresaId: user.empresaId,
         acao: 'EXCLUIR',
         entidade: 'Cliente',
         entidadeId: id,
-        valorAnterior: { nome: anterior.nome, documento: anterior.documento, telefone: anterior.telefone, email: anterior.email, endereco: anterior.endereco },
-        valorNovo: { anonimizado: true },
+        valorNovo: { anonimizado: true, camposApagados: [...CLIENTE_PESSOAIS] },
         origem: 'MANUAL',
         ip: req.ip,
         contexto: 'Anonimização LGPD — histórico de vendas preservado para obrigações fiscais.',
@@ -117,16 +140,16 @@ export async function lgpdRoutes(app: FastifyInstance): Promise<void> {
       if (anterior.nome.startsWith('[Titular anonimizado')) throw new ErroDeNegocio('Este funcionário já foi anonimizado.', 409);
       const funcionario = await prisma.funcionario.update({
         where: { id },
-        data: { nome: `[Titular anonimizado ${new Date().toISOString().slice(0, 10)}]`, cpf: null, idExternoPonto: null },
+        data: { nome: `[Titular anonimizado ${new Date().toISOString().slice(0, 10)}]`, ...semDados(FUNCIONARIO_PESSOAIS) },
       });
+      await anonimizarTrilha(user.empresaId, 'Funcionario', id, FUNCIONARIO_PESSOAIS);
       await registrarAuditoria({
         usuarioId: user.id,
         empresaId: user.empresaId,
         acao: 'EXCLUIR',
         entidade: 'Funcionario',
         entidadeId: id,
-        valorAnterior: { nome: anterior.nome, cpf: anterior.cpf },
-        valorNovo: { anonimizado: true },
+        valorNovo: { anonimizado: true, camposApagados: [...FUNCIONARIO_PESSOAIS] },
         origem: 'MANUAL',
         ip: req.ip,
         contexto: 'Anonimização LGPD — pontos/advertências/férias preservados para obrigações trabalhistas.',
