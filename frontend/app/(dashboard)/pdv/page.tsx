@@ -946,7 +946,7 @@ export default function PDV() {
       await imprimirComprovante(tipoMov === 'SANGRIA' ? 'Comprovante de sangria' : 'Comprovante de suprimento', renderMovimentacao({
         tipo: tipoMov, valor: Number(data.valor), motivo: data.motivo, createdAt: data.createdAt, operadorNome: data.operadorNome,
         autorizadoPorNome: data.autorizadoPorNome, caixaNumero: data.caixaNumero, caixaId: data.caixaId,
-        saldoAntes: Number(data.saldoAntes), saldoDepois: Number(data.saldoDepois),
+        saldoAntes: data.saldoAntes == null ? null : Number(data.saldoAntes), saldoDepois: data.saldoDepois == null ? null : Number(data.saldoDepois),
       }, nomeLoja(), brl));
     } catch (err: any) { setError(err?.response?.data?.error || err?.message || 'Não foi possível registrar a movimentação.'); }
     finally { movimentandoRef.current = false; setMovimentando(false); }

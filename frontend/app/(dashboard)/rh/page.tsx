@@ -1179,7 +1179,8 @@ export default function RH() {
     // diz se o benefício existe, e o valor só é lido quando ele está ligado.
     const body = {
       ...f,
-      salario: f.salario === '' ? undefined : Number(f.salario),
+      // Salário apagado na edição vai como null: o servidor só muda o campo que chega.
+      salario: f.salario === '' ? (editId ? null : undefined) : Number(f.salario),
       valorValeAlimentacao: f.valeAlimentacao ? Number(f.valorValeAlimentacao || 0) : 0,
       valorValeRefeicao: f.valeRefeicao ? Number(f.valorValeRefeicao || 0) : 0,
     };
