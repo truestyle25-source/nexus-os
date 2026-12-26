@@ -19,6 +19,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma.js';
+import { valorDevolvido } from '../../../lib/devolucoes.js';
 import type { EventoDetectado, Severidade } from './regras.js';
 import { diaLocal } from '../../rh/equipe-do-dia.service.js';
 
@@ -42,7 +43,7 @@ type Achado = { tipo: string; assunto: string; chave: string; severidade: Severi
 
 async function faturamento(empresaId: string, de: Date, ate: Date): Promise<number> {
   const a = await prisma.venda.aggregate({ where: { empresaId, status: 'FINALIZADA', createdAt: { gte: de, lt: ate } }, _sum: { total: true } });
-  return Number(a._sum.total ?? 0);
+  return Number(a._sum.total ?? 0) - await valorDevolvido(empresaId, { gte: de, lt: ate });
 }
 
 /** 1. Venda de hoje até agora x mesma janela do mesmo dia da semana nas semanas anteriores. */

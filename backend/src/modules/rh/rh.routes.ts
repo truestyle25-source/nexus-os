@@ -54,6 +54,7 @@ import { apurarFgtsDaFolha, apurarFgtsRescisao, enquadrarFgts, estimarDepositosF
 import { parametroNumero } from '../parametros/parametros.service.js';
 import { ehDataOuInstanteValido, zDataOuInstante, zDia } from '../../lib/data-calendario.js';
 import { falhaIgnorada } from '../../lib/logger.js';
+import { rotatividadeDoPeriodo } from './rotatividade.service.js';
 
 /**
  * Gerador de PDF mínimo, sem dependência externa.
@@ -813,9 +814,10 @@ export async function rhRoutes(app: FastifyInstance) {
     // Taxa de absenteísmo DO DIA: quem faltou dividido pelo quadro. É a mesma
     // base do numerador, então o número significa "metade da empresa faltou".
     const absenteismo = total ? (faltas/total)*100 : 0;
-    // Turnover simplificado: desligados no mês / total
-    const desligadosMes = await prisma.funcionario.count({ where: { empresaId: req.user.empresaId, dataDesligamento: { gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1) } } });
-    const turnover = total ? (desligadosMes/total)*100 : 0;
+    // Rotatividade do mês corrente: mesma conta do relatório pronto e do Radar.
+    const rotatividade = await rotatividadeDoPeriodo(req.user.empresaId, { inicio: new Date(new Date().getFullYear(), new Date().getMonth(), 1), fim: new Date() });
+    const desligadosMes = rotatividade.desligamentos;
+    const turnover = rotatividade.percentual ?? 0;
     // Série real dos últimos 6 meses para o gráfico do painel de Desempenho.
     // absenteismoMes = (faltas no mês ÷ funcionários ativos) × 100 — não é um
     // número decorativo: sai de Ponto.falta e do headcount ativo da empresa.

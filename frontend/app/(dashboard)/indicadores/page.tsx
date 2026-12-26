@@ -173,8 +173,8 @@ const fluxo1Nodes: IndicadorNode[] = [
     value: 'R$ 231 mil',
     icon: TrendingUp,
     formula: 'Soma do total de todas as vendas finalizadas',
-    what: 'Todo o valor vendido antes de descontar impostos, devoluções, abatimentos e custo.',
-    calc: 'SUM(venda.total) para vendas finalizadas no período',
+    what: 'Todo o valor vendido, já sem os itens devolvidos, antes de descontar impostos, abatimentos e custo.',
+    calc: 'Total das vendas finalizadas − itens devolvidos no período',
     example: '1.240 × R$ 187 ≈ R$ 231 mil.',
     impact: 'É o topo da receita, mas não é lucro: para chegar nele ainda falta deduzir custos e despesas.',
     next: 'Deduções',
@@ -187,9 +187,9 @@ const fluxo1Nodes: IndicadorNode[] = [
     label: 'Deduções',
     value: '-R$ 28 mil',
     icon: Percent,
-    formula: 'Impostos + devoluções + abatimentos + descontos',
-    what: 'A parcela do faturamento que nunca chega ao caixa: impostos sobre a venda, devoluções e abatimentos concedidos.',
-    calc: 'Impostos + devoluções + abatimentos + descontos do período',
+    formula: 'Impostos + abatimentos + descontos',
+    what: 'A parcela do faturamento que nunca chega ao caixa: impostos sobre a venda e abatimentos concedidos.',
+    calc: 'Impostos + abatimentos + descontos do período (as devoluções já saíram do faturamento)',
     example: 'R$ 28 mil de deduções sobre R$ 231 mil = 12,1% do faturamento.',
     impact: 'Dedução alta encolhe a base de todo o fluxo. Cada ponto percentual aqui vale 1 ponto de margem no fim.',
     next: 'Receita Líquida',
@@ -617,7 +617,9 @@ function mapearReais(
   if (d) {
     // Deduções zero é um dado (R$ 0,00), não ausência de fonte: só some da
     // tela quando `/dre` nem respondeu (`d === null`).
-    out.deducoes = d.deducoes ? `-${formatBRL(d.deducoes)}` : formatBRL(0);
+    // As devoluções do DRE já saíram do faturamento mostrado antes: não repete aqui.
+    const deducoes = Math.max(0, Math.round((d.deducoes - (t?.devolucoes ?? 0)) * 100) / 100);
+    out.deducoes = deducoes ? `-${formatBRL(deducoes)}` : formatBRL(0);
     out.receita = brl(d.receitaLiquida);
     out.despesas = brl(d.despesas);
     out.resultado = brl(d.resultadoOperacional);

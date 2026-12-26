@@ -21,7 +21,10 @@ export interface SeriePonto {
 }
 
 export interface SerieTotais {
+  /** Vendas do período menos os itens devolvidos nele. */
   faturamento: number;
+  /** Valor dos itens devolvidos no período (já descontado do faturamento). */
+  devolucoes?: number;
   cmv: number | null;
   lucroBruto: number | null;
   margemBruta: number | null;

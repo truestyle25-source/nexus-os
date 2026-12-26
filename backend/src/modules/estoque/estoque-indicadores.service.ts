@@ -80,6 +80,12 @@ export async function calcularGiroPorProduto(
   const consumoPorProduto = new Map<string, number>(
     saidas.map((s) => [s.produtoId, Math.abs(Number(s._sum.quantidade ?? 0))]),
   );
+  // Peça vendida que voltou (troca, devolução ou venda cancelada) não foi consumida.
+  const voltas = await prisma.estoqueMovimentacao.groupBy({ by: ['produtoId'], where: { ...whereSaida, tipo: 'DEVOLUCAO' }, _sum: { quantidade: true } });
+  for (const v of voltas) {
+    const consumo = consumoPorProduto.get(v.produtoId);
+    if (consumo !== undefined) consumoPorProduto.set(v.produtoId, Math.max(0, consumo - Math.abs(Number(v._sum.quantidade ?? 0))));
+  }
 
   const whereSnapshot: Prisma.EstoqueSnapshotDiarioWhereInput = {
     empresaId,

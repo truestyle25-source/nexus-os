@@ -1,7 +1,7 @@
 // NEXUS OS — dicionário de fórmulas dos KPIs (fiel ao Layout Mestre V2.1)
 // Cada card de indicador mostra a fórmula/métrica ao passar o mouse.
 export const KPI_FORMULAS: Record<string, string> = {
-  'Faturamento Bruto': 'Total de vendas antes das deduções.',
+  'Faturamento Bruto': 'Total de vendas, já sem os itens devolvidos e antes de impostos.',
   'Receita Líquida': 'Receita após impostos, devoluções e abatimentos.',
   'Número de Vendas': 'Quantidade total de vendas no período.',
   'Ticket Médio': 'Faturamento Total ÷ Número de Vendas',

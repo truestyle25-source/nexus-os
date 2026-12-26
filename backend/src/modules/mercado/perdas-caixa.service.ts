@@ -6,6 +6,7 @@
  * Nada é estimado: valor = quantidade × custo gravado na movimentação (ou custo atual se a linha é antiga).
  */
 import { prisma } from '../../lib/prisma.js';
+import { valorDevolvido } from '../../lib/devolucoes.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 
 const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -37,7 +38,8 @@ export async function painelPerdas(empresaId: string, f: PeriodoFiltro) {
     take: 50_000,
   });
   const vendas = await prisma.venda.aggregate({ where: { empresaId, status: 'FINALIZADA', createdAt: { gte: f.de, lt: f.ate }, ...(f.filialId ? { filialId: f.filialId } : {}) }, _sum: { total: true } });
-  const faturamento = Number(vendas._sum.total ?? 0);
+  const devolvido = await valorDevolvido(empresaId, { gte: f.de, lt: f.ate }, f.filialId ? { filialId: f.filialId } : {});
+  const faturamento = Number(vendas._sum.total ?? 0) - devolvido;
   const porGrupo = new Map<string, { categoriaId: string | null; grupo: string; valor: number; quantidade: number }>();
   const porTipo = new Map<string, number>();
   const porProduto = new Map<string, { produtoId: string; nome: string; valor: number; quantidade: number }>();

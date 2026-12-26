@@ -267,7 +267,8 @@ async function main() {
   ok('POST /vendas criada com sucesso', resVenda.statusCode === 200 || resVenda.statusCode === 201,
     `status=${resVenda.statusCode} corpo=${resVenda.body.slice(0, 200)}`);
 
-  const metaVendasApos = await prisma.meta.findUnique({ where: { id: metaVendas.id } });
+  // O realizado das metas de venda é somado na leitura (lib/metas-vendas.ts), não gravado pela venda.
+  const metaVendasApos = (await req('GET', '/metas')).json().metas.find((m: any) => m.id === metaVendas.id);
   ok('meta VENDAS atualizou realizado automaticamente para 20000', Number(metaVendasApos?.realizado) === 20000);
   ok('meta VENDAS calculou percentual = 40%', Number(metaVendasApos?.percentual) === 40);
 

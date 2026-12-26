@@ -5,6 +5,7 @@
  */
 import { Prisma, type PainelEnvio } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
+import { devolucoesDoPeriodo, devolvidoPor, devolvidoPorProduto, totalDevolvido } from '../../lib/devolucoes.js';
 import { ErroDeNegocio, NaoEncontrado } from '../../lib/erros.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
 import { comTenant, comoSistema } from '../../lib/tenant-context.js';
@@ -30,7 +31,11 @@ async function vendasDoPeriodo(empresaId: string, de: Date, ate: Date, filialId?
         ${filialId ? Prisma.sql`AND v2."filialId" = ${filialId}` : Prisma.empty}), 0)::float8 AS custo
     FROM "Venda" v
     WHERE v."empresaId" = ${empresaId} AND v."status" = 'FINALIZADA' AND v."createdAt" >= ${de} AND v."createdAt" < ${ate} ${f}`);
-  return { vendas: t?.vendas ?? 0, total: r2(Number(t?.total ?? 0)), custo: r2(Number(t?.custo ?? 0)) };
+  // Troca e devolução feitas no período saem do faturamento e do custo.
+  const devolucoes = await devolucoesDoPeriodo(empresaId, { gte: de, lt: ate }, filialId ? { filialId } : {});
+  const volta = totalDevolvido(devolucoes);
+  const vendido = r2(Number(t?.total ?? 0));
+  return { vendas: t?.vendas ?? 0, vendido, total: r2(vendido - volta.valor), custo: r2(Number(t?.custo ?? 0) - volta.custo), devolucoes };
 }
 
 export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; filialId?: string | null }, hoje = new Date()) {
@@ -48,7 +53,9 @@ export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; 
     FROM "VendaItem" vi JOIN "Venda" v ON v."id" = vi."vendaId" JOIN "Produto" p ON p."id" = vi."produtoId"
     WHERE v."empresaId" = ${empresaId} AND v."status" = 'FINALIZADA' AND v."createdAt" >= ${p.de} AND v."createdAt" < ${p.ate}
       AND COALESCE(p."sku", '') NOT LIKE 'NXC-%' ${p.filialId ? Prisma.sql`AND v."filialId" = ${p.filialId}` : Prisma.empty}
-    GROUP BY 1, 2 ORDER BY 4 DESC LIMIT 5`);
+    GROUP BY 1, 2 ORDER BY 4 DESC`);
+  const devolvidoFilial = devolvidoPor(atual.devolucoes, (d) => d.filialId);
+  const devolvidoProduto = devolvidoPorProduto(atual.devolucoes);
   const em7 = new Date(hoje.getTime() + 7 * 86_400_000);
   const filtroFin = { empresaId, ...(p.filialId ? { filialId: p.filialId } : {}) };
   const [receber, pagar, vencidoReceber, vencidoPagar] = await Promise.all([
@@ -60,7 +67,7 @@ export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; 
   const [estoque] = await prisma.$queryRaw<Array<{ valor: number; ruptura: number; abaixo: number }>>(Prisma.sql`
     SELECT COALESCE(SUM(GREATEST(e."quantidade", 0) * p."custo"), 0)::float8 AS valor,
       COUNT(*) FILTER (WHERE e."quantidade" <= 0 AND p."status" = 'ATIVO' AND p."controlaEstoque")::int AS ruptura,
-      COUNT(*) FILTER (WHERE e."quantidade" > 0 AND e."quantidade" < p."estoqueMinimo" AND p."status" = 'ATIVO' AND p."controlaEstoque")::int AS abaixo
+      COUNT(*) FILTER (WHERE e."quantidade" > 0 AND e."quantidade" <= p."estoqueMinimo" AND p."status" = 'ATIVO' AND p."controlaEstoque")::int AS abaixo
     FROM "Estoque" e JOIN "Produto" p ON p."id" = e."produtoId"
     WHERE e."empresaId" = ${empresaId} ${p.filialId ? Prisma.sql`AND e."filialId" = ${p.filialId}` : Prisma.empty}`);
   const [perdas, cred, delivery, equipe] = await Promise.all([
@@ -80,9 +87,12 @@ export async function painelDoDono(empresaId: string, p: { de: Date; ate: Date; 
   if (cred && cred.inadimplenciaPct >= 10) alertas.push(`Inadimplência do crediário em ${String(cred.inadimplenciaPct).replace('.', ',')}%.`);
   return {
     periodo: { de: p.de, ate: p.ate }, filialId: p.filialId ?? null,
-    vendas: { total: atual.total, quantidade: atual.vendas, ticketMedio: atual.vendas ? r2(atual.total / atual.vendas) : 0, anterior: anterior.total, variacaoPct: v, margemBruta: margem, margemPct: atual.total ? r2((margem / atual.total) * 100) : null },
-    porFilial: porFilial.map((x) => ({ filialId: x.filialId, nome: filiais.get(x.filialId) ?? '—', total: r2(Number(x.total)), vendas: x.vendas })),
-    topProdutos: topProdutos.map((x) => ({ produtoId: x.produtoId, nome: x.nome, quantidade: Number(x.qtd), total: r2(Number(x.total)) })),
+    vendas: { total: atual.total, quantidade: atual.vendas, ticketMedio: atual.vendas ? r2(atual.vendido / atual.vendas) : 0, anterior: anterior.total, variacaoPct: v, margemBruta: margem, margemPct: atual.total ? r2((margem / atual.total) * 100) : null },
+    porFilial: porFilial.map((x) => ({ filialId: x.filialId, nome: filiais.get(x.filialId) ?? '—', total: r2(Number(x.total) - (devolvidoFilial.get(x.filialId) ?? 0)), vendas: x.vendas })).sort((a, b) => b.total - a.total),
+    topProdutos: topProdutos.map((x) => {
+      const volta = devolvidoProduto.get(x.produtoId);
+      return { produtoId: x.produtoId, nome: x.nome, quantidade: Number(x.qtd) - (volta?.quantidade ?? 0), total: r2(Number(x.total) - (volta?.valor ?? 0)) };
+    }).filter((x) => x.total > 0).sort((a, b) => b.total - a.total).slice(0, 5),
     financeiro: { receber7dias: r2(Number(receber._sum.valor ?? 0)), pagar7dias: r2(Number(pagar._sum.valor ?? 0)), receberVencido: r2(Number(vencidoReceber._sum.valor ?? 0)), pagarVencido: r2(Number(vencidoPagar._sum.valor ?? 0)) },
     estoque: { valorCusto: r2(Number(estoque?.valor ?? 0)), semEstoque: estoque?.ruptura ?? 0, abaixoDoMinimo: estoque?.abaixo ?? 0 },
     perdas: perdas ? { total: perdas.total, percentual: perdas.percentual, acimaDaMeta: perdas.acimaDaMeta } : null,

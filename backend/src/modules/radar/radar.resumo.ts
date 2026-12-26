@@ -123,8 +123,7 @@ export async function montarResumo(empresaId: string, janela: Janela) {
   const vendasTotal = arred([...coleta.vendasPorUsuario.values()].reduce((s, v) => s + v.total, 0), 2);
   const vendasQtd = [...coleta.vendasPorUsuario.values()].reduce((s, v) => s + v.qtd, 0);
 
-  const quadroInicio = headcount + coleta.desligamentos.length;
-  const turnover = quadroInicio > 0 ? arred(pct(coleta.desligamentos.length, quadroInicio)) : null;  // ═════════════════════════════════════════════════════════════════════
+  const turnover = coleta.rotatividade;  // ═════════════════════════════════════════════════════════════════════
   // ── 3. Áreas de risco ───────────────────────────────────────────────────
   //
   // REGRA DE AGREGAÇÃO: MÉDIA, nunca soma.

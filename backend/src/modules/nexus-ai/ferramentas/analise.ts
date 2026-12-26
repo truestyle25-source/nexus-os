@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import { prisma } from '../../../lib/prisma.js';
+import { valorDevolvido } from '../../../lib/devolucoes.js';
 import { temPermissao } from '../../../lib/permissoes.js';
 import type { Modulo } from '../../../lib/permissoes-catalogo.js';
 import type { ContextoIA, Ferramenta } from '../tipos.js';
@@ -123,12 +124,13 @@ export const previsaoCaixa: Ferramenta<{ semanas: number; semanasHistorico: numb
   permissao: { modulo: 'financeiro', acao: 'visualizar' },
   async executar(ctx, { semanas, semanasHistorico }) {
     const agora = Date.now(); const fim = new Date(agora + semanas * 7 * DIA); const de = new Date(agora - semanasHistorico * 7 * DIA);
-    const [abertos, vendas, despesas] = await Promise.all([
+    const [abertos, vendas, despesas, devolvido] = await Promise.all([
       prisma.financeiro.findMany({ where: { empresaId: ctx.empresaId, status: { in: ['PENDENTE', 'VENCIDO'] }, vencimento: { lte: fim } }, select: { tipo: true, valor: true, vencimento: true } }),
       prisma.venda.aggregate({ where: { empresaId: ctx.empresaId, status: 'FINALIZADA', createdAt: { gte: de } }, _sum: { total: true } }),
-      prisma.financeiro.aggregate({ where: { empresaId: ctx.empresaId, tipo: 'DESPESA', status: 'PAGO', OR: [{ pagoEm: { gte: de } }, { pagoEm: null, createdAt: { gte: de } }] }, _sum: { valor: true } }),
+      prisma.financeiro.aggregate({ where: { empresaId: ctx.empresaId, tipo: 'DESPESA', status: 'PAGO', OR: [{ pagoEm: { gte: de } }, { pagoEm: null, createdAt: { gte: de } }], NOT: { categoria: 'devolucoes', vendaId: { not: null } } }, _sum: { valor: true } }),
+      valorDevolvido(ctx.empresaId, { gte: de }),
     ]);
-    const vendasSemana = N(vendas._sum.total) / semanasHistorico; const despesasSemana = N(despesas._sum.valor) / semanasHistorico;
+    const vendasSemana = (N(vendas._sum.total) - devolvido) / semanasHistorico; const despesasSemana = N(despesas._sum.valor) / semanasHistorico;
     const contas = Array.from({ length: semanas }, () => ({ entradas: 0, saidas: 0 }));
     for (const a of abertos) {
       const i = Math.max(0, Math.min(semanas - 1, Math.floor(((a.vencimento?.getTime() ?? agora) - agora) / (7 * DIA))));

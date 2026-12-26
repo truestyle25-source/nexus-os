@@ -3,6 +3,7 @@ import { prisma } from "../../lib/prisma.js"
 import { permissaoMiddleware } from "../../middlewares/auth.js"
 import { filialDoUsuario, GESTAO_RELATORIOS } from "../../lib/escopo-filial.js"
 import { temPermissao } from "../../lib/permissoes.js"
+import { devolucoesDoPeriodo, totalDevolvido, valorDevolvido } from "../../lib/devolucoes.js"
 
 // ───────────────────────────────────────────────────────────────────────────
 // Helpers de período — sempre em horário local do servidor, nunca por
@@ -109,7 +110,7 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
         inicioAmanha.setDate(inicioAmanha.getDate() + 1)
 
         // Performance (09/12/2026): as 4 contagens são independentes; rodam em paralelo.
-        const [faturamentoMes, vendasHoje, produtosAtivos, usuariosAtivos] = await Promise.all([prisma.venda.aggregate({
+        const [faturamentoMes, vendasHoje, produtosAtivos, usuariosAtivos, devolvidoMes] = await Promise.all([prisma.venda.aggregate({
           _sum: {
             total: true
           },
@@ -145,11 +146,12 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
             ...daFilial,
             status: "ATIVO"
           }
-        })
+        }),
+        valorDevolvido(empresaId, { gte: inicioMes }, daFilial)
         ])
 
         return {
-          faturamentoMes: Number(faturamentoMes._sum.total ?? 0),
+          faturamentoMes: arredondar(Number(faturamentoMes._sum.total ?? 0) - devolvidoMes),
           vendasHoje,
           produtosAtivos,
           usuariosAtivos
@@ -282,6 +284,21 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
           }
         }
 
+        // Troca e devolução tiram faturamento e custo no dia em que aconteceram.
+        // Quantidade e ticket médio seguem sobre as vendas feitas.
+        const faturamentoVendido = faturamentoTotal
+        const devolucoes = await devolucoesDoPeriodo(empresaId, { gte: inicio, lte: fim }, filialId ? { filialId } : {})
+        for (const d of devolucoes) {
+          faturamentoTotal -= d.valor
+          cmvTotal -= d.custo
+          const bucket = buckets.get(chaveDe(d.createdAt))
+          if (bucket) {
+            bucket.faturamento -= d.valor
+            bucket.cmv -= d.custo
+            bucket.lucro -= d.valor - d.custo
+          }
+        }
+
         const pontos = Array.from(buckets.values()).map((b) => ({
           periodo: b.periodo,
           faturamento: arredondar(b.faturamento),
@@ -296,19 +313,20 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
 
         const lucroBrutoTotal = faturamentoTotal - cmvTotal
         const margemTotal = faturamentoTotal > 0 ? (lucroBrutoTotal / faturamentoTotal) * 100 : null
-        const ticketMedio = qtdVendas > 0 ? faturamentoTotal / qtdVendas : null
+        const ticketMedio = qtdVendas > 0 ? faturamentoVendido / qtdVendas : null
         const diasNoPeriodo = Math.max(
           1,
           Math.round((fim.getTime() - inicio.getTime()) / 86400000)
         )
 
-        // LTV realizado: faturamento FINALIZADO histórico ÷ clientes distintos
+        // LTV realizado: faturamento FINALIZADO histórico menos devoluções ÷ clientes distintos
         // que já compraram. Não é projeção nem estimativa.
-        const [historico, clientesComHistorico] = await Promise.all([
+        const [historico, devolvidoHistorico, clientesComHistorico] = await Promise.all([
           prisma.venda.aggregate({
             where: { empresaId, ...(filialId ? { filialId } : {}), status: "FINALIZADA" },
             _sum: { total: true }
           }),
+          valorDevolvido(empresaId, undefined, filialId ? { filialId } : {}),
           // count(DISTINCT) no banco (o `distinct` do Prisma carregava todas as vendas do histórico na memória).
           filialId
             ? prisma.$queryRaw<{ n: number }[]>`SELECT count(DISTINCT "clienteId")::int AS n FROM "Venda" WHERE "empresaId" = ${empresaId} AND "filialId" = ${filialId} AND status = 'FINALIZADA' AND "clienteId" IS NOT NULL`
@@ -316,7 +334,7 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
         ])
 
         const clientesDistintosHistorico = Number(clientesComHistorico[0]?.n ?? 0)
-        const faturamentoHistorico = Number(historico._sum.total ?? 0)
+        const faturamentoHistorico = Number(historico._sum.total ?? 0) - devolvidoHistorico
         const ltvRealizado =
           clientesDistintosHistorico > 0 ? faturamentoHistorico / clientesDistintosHistorico : null
 
@@ -329,6 +347,7 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
           pontos,
           totais: {
             faturamento: arredondar(faturamentoTotal),
+            devolucoes: arredondar(totalDevolvido(devolucoes).valor),
             cmv: podeVerCusto ? arredondar(cmvTotal) : null,
             lucroBruto: podeVerCusto ? arredondar(lucroBrutoTotal) : null,
             margemBruta: podeVerCusto && margemTotal !== null ? arredondar(margemTotal) : null,
@@ -345,7 +364,7 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
             clientesComHistorico: clientesDistintosHistorico,
             faturamentoHistorico: arredondar(faturamentoHistorico),
             observacao:
-              "LTV realizado = faturamento FINALIZADO histórico ÷ clientes distintos que já compraram. CAC não é calculado: o sistema não registra investimento em aquisição/marketing."
+              "LTV realizado = faturamento FINALIZADO histórico menos devoluções ÷ clientes distintos que já compraram. CAC não é calculado: o sistema não registra investimento em aquisição/marketing."
           }
         }
       } catch (error) {
