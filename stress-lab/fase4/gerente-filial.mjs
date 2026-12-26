@@ -62,7 +62,9 @@ anotar('G4', g.email, 'gerente tenta se promover a Gestor', auto, auto.status ==
 // ---------- G5: painel do início
 const agora = new Date();
 const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1);
-const somaMes = async (filial) => Number((await q(`select coalesce(sum(total),0)::float s from "Venda" where "empresaId"=$1 and status='FINALIZADA' and "createdAt">=$2 ${filial ? 'and "filialId"=$3' : ''}`, filial ? [R.empresaId, inicioMes, filial] : [R.empresaId, inicioMes]))[0].s);
+// O painel desconta as devoluções do mês (PR 159): a conferência faz a mesma conta.
+const somaMes = async (filial) => Number((await q(`select (select coalesce(sum(total),0) from "Venda" where "empresaId"=$1 and status='FINALIZADA' and "createdAt">=$2 ${filial ? 'and "filialId"=$3' : ''})::float
+  - (select coalesce(sum(d.valor),0) from "DevolucaoVenda" d join "Venda" v on v.id=d."vendaId" where d."empresaId"=$1 and v.status='FINALIZADA' and d."createdAt">=$2 ${filial ? 'and v."filialId"=$3' : ''})::float s`, filial ? [R.empresaId, inicioMes, filial] : [R.empresaId, inicioMes]))[0].s);
 const usuariosAtivos = async (filial) => Number((await q(`select count(*)::int n from "Usuario" where "empresaId"=$1 and status='ATIVO' ${filial ? 'and "filialId"=$2' : ''}`, filial ? [R.empresaId, filial] : [R.empresaId]))[0].n);
 const quase = (a, b) => Math.abs(Number(a) - Number(b)) < 0.01;
 const dg = await c(g, 'GET', '/dashboard/stats');
