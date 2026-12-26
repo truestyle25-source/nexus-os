@@ -29,6 +29,9 @@ test('Usuários: alçadas do caixa (supervisor e descontos)', { skip: process.en
       { usuarioId: adminId, modulo: 'usuarios', acao: 'visualizar', permitido: true },
       { usuarioId: adminId, modulo: 'usuarios', acao: 'editar', permitido: true },
       { usuarioId: alvoId, modulo: 'pdv', acao: 'criar', permitido: true },
+      // Só dá alçada quem a tem: o administrador precisa administrar o caixa e as vendas.
+      { usuarioId: adminId, modulo: 'pdv', acao: 'administrar', permitido: true },
+      { usuarioId: adminId, modulo: 'vendas', acao: 'administrar', permitido: true },
     ] as any });
     const token = app.jwt.sign({ id: adminId, empresaId, email: `${adminId}@nexus.test` }, { expiresIn: '1h' });
     const req = (method: 'GET' | 'PATCH', id: string, payload?: unknown) =>
