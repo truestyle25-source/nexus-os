@@ -12,7 +12,7 @@ import Garcom from '@/components/fases/mesas/Garcom';
 import Operacao from '@/components/fases/mesas/Operacao';
 import ReceitaFoto, { useReceitaFoto } from '@/components/produto/ReceitaFoto';
 import { resumoDoResultado as resumoDaReceita } from '@/lib/receita-foto';
-import CardapioFoto from '@/components/fases/mesas/CardapioFoto';
+import CardapioFoto, { useCardapioFoto } from '@/components/fases/mesas/CardapioFoto';
 import SetoresQr from '@/components/fases/mesas/SetoresQr';
 import { pode, usePermissoes } from '@/lib/permissoes';
 import { falhaIgnorada } from '@/lib/falha-ignorada';
@@ -360,21 +360,13 @@ function Cardapio() {
   // Cardápio por foto (plano da IA, Fase 6): o botão só aparece com a chave ligada, a IA configurada e no plano.
   const permissoes = usePermissoes();
   const podeCriar = permissoes !== undefined && pode(permissoes, 'produtos:criar');
-  const [fotosMaximas, setFotosMaximas] = useState(0);
+  const fotosMaximas = useCardapioFoto(podeCriar);
   const [porFoto, setPorFoto] = useState(false);
   const [salvo, setSalvo] = useState<string[]>([]);
   // Receita por foto (Fase 7): chave própria.
   const receitasMaximas = useReceitaFoto(permissoes !== undefined && pode(permissoes, 'produtos:editar'));
   const [receitaAberta, setReceitaAberta] = useState(false);
   const [fichaSalva, setFichaSalva] = useState('');
-  useEffect(() => {
-    if (!podeCriar) return;
-    let vivo = true;
-    api.get<{ ligada: boolean; configurada: boolean; fotosMaximas: number }>('/cardapio/foto/situacao')
-      .then(({ data }) => { if (vivo) setFotosMaximas(data.ligada && data.configurada ? data.fotosMaximas : 0); })
-      .catch(falhaIgnorada('cardapio-foto-situacao'));
-    return () => { vivo = false; };
-  }, [podeCriar]);
   useEffect(() => {
     if (busca.trim().length < 2) { setOpcoes([]); return; }
     const t = setTimeout(() => { api.get('/produtos', { params: { search: busca.trim() } }).then(({ data }) => setOpcoes((data?.produtos ?? []).slice(0, 8))).catch(() => setOpcoes([])); }, 250);

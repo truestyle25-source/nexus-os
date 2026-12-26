@@ -32,7 +32,7 @@ async function situacao(empresaId: string) {
   const [ligada, p] = await Promise.all([parametroBooleano(empresaId, CHAVE_CARDAPIO), planoDaEmpresa(empresaId)]);
   const modulos = modulosDoPlano(p.plano, p.ramo, { ramosExtras: p.ramosExtras, adicionais: p.adicionais });
   // O endereço /cardapio já exige o módulo Mesas; a leitura também precisa da IA no plano.
-  return { ligada, noPlano: !modulos || modulos.includes('ia') };
+  return { ligada, noPlano: !modulos || modulos.includes('ia'), comMesas: !modulos || modulos.includes('mesas') };
 }
 async function exigirLigado(req: FastifyRequest) {
   const s = await situacao(req.user.empresaId);
@@ -53,6 +53,12 @@ export async function cardapioFotoRoutes(app: FastifyInstance): Promise<void> {
   app.get('/cardapio/foto/situacao', { preHandler: criar }, async (req) => {
     const s = await situacao(req.user.empresaId);
     return { ligada: s.ligada && s.noPlano, configurada: leituraConfigurada(), fotosMaximas: FOTOS_MAXIMAS };
+  });
+
+  /** A mesma resposta para Produtos e a conversa da IA, que todo ramo abre: fora do ramo responde desligada, sem 403. */
+  app.get('/produtos/cardapio-foto/situacao', { preHandler: criar }, async (req) => {
+    const s = await situacao(req.user.empresaId);
+    return { ligada: s.ligada && s.noPlano && s.comMesas, configurada: leituraConfigurada(), fotosMaximas: FOTOS_MAXIMAS };
   });
 
   app.post('/cardapio/foto/ler', { preHandler: criar, bodyLimit: LIMITE_CORPO }, async (req) => {
