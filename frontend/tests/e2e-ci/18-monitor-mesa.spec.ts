@@ -18,7 +18,7 @@ test('monitor da mesa: cliente pede, garçom confirma, caixa é avisado', async 
   await page.getByRole('button', { name: 'Gerar QR' }).click();
   await page.getByRole('button', { name: 'Ligar monitor' }).click();
   await expect(page.getByText('Monitor da mesa 5')).toBeVisible();
-  await evidencia(page, '17-1-mesas-ligar-monitor');
+  await evidencia(page, '18-1-mesas-ligar-monitor');
   const link = await page.getByRole('link', { name: 'Abrir monitor' }).getAttribute('href');
 
   const mesa = await browser.newContext({ viewport: { width: 1280, height: 800 } });
