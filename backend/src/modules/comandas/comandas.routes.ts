@@ -12,6 +12,7 @@ import {
   margensDoCardapio, normalizarOpcoes, reabrirComanda, totaisDaConta, transferirItens,
 } from './comandas.service.js';
 import { enfileirarItem } from './alimentacao.service.js';
+import { exigirContaLivreDoMonitor } from './monitor-mesa.service.js';
 
 export async function comandasRoutes(app: FastifyInstance) {
   const ver = { preHandler: [(app as any).authenticate, await permissaoMiddleware('pdv', 'visualizar')] };
@@ -97,6 +98,8 @@ export async function comandasRoutes(app: FastifyInstance) {
     const { motivo } = z.object({ motivo: z.string().trim().min(3).max(140) }).parse(req.body);
     const itemId = id.parse(req.params).id;
     await itemNaFilial(req, itemId);
+    const doItem = await prisma.comandaItem.findFirst({ where: { id: itemId, empresaId: req.user.empresaId }, select: { comandaId: true } });
+    if (doItem) await exigirContaLivreDoMonitor(req.user.empresaId, doItem.comandaId, [itemId]);
     const r = await cancelarItem({ empresaId: req.user.empresaId, usuarioId: req.user.id, itemId, motivo });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EXCLUIR', entidade: 'ComandaItem', entidadeId: itemId, valorNovo: { motivo, nome: r.nome }, origem: 'MANUAL', ip: req.ip, contexto: 'Item cancelado na comanda' });
     return r;
@@ -106,6 +109,7 @@ export async function comandasRoutes(app: FastifyInstance) {
     const d = z.object({ paraId: z.string().min(1), itemIds: z.array(z.string()).max(200).optional() }).parse(req.body);
     await naFilial(req, id.parse(req.params).id);
     await naFilial(req, d.paraId);
+    await exigirContaLivreDoMonitor(req.user.empresaId, id.parse(req.params).id, d.itemIds);
     return transferirItens({ empresaId: req.user.empresaId, deId: id.parse(req.params).id, paraId: d.paraId, itemIds: d.itemIds });
   });
 
@@ -114,11 +118,13 @@ export async function comandasRoutes(app: FastifyInstance) {
     const d = z.object({ itens: z.array(z.object({ itemId: z.string().min(1).max(40), quantidade: z.number().positive().max(999).optional() })).max(300).optional() }).parse(req.body ?? {});
     const cid = id.parse(req.params).id;
     await naFilial(req, cid);
+    await exigirContaLivreDoMonitor(req.user.empresaId, cid, d.itens?.map((i) => i.itemId));
     return fecharParaCaixa(req.user.empresaId, cid, d.itens, req.user.id);
   });
   app.post('/comandas/:id/reabrir', lancar, async (req: any) => {
     const cid = id.parse(req.params).id;
     await naFilial(req, cid);
+    await exigirContaLivreDoMonitor(req.user.empresaId, cid);
     return reabrirComanda(req.user.empresaId, cid);
   });
   // D2 (SIM-C) — dar a conta como paga exige uma venda finalizada (o caixa faz isso sozinho ao
@@ -127,6 +133,7 @@ export async function comandasRoutes(app: FastifyInstance) {
     const d = z.object({ vendaId: z.string().min(1).nullable().default(null), motivo: z.string().trim().max(140).optional() }).parse(req.body ?? {});
     const cid = id.parse(req.params).id;
     await naFilial(req, cid);
+    await exigirContaLivreDoMonitor(req.user.empresaId, cid);
     if (d.vendaId) return concluirComanda(req.user.empresaId, cid, d.vendaId);
     if (!(await temPermissao(req.user.id, 'pdv', 'cancelar'))) {
       throw new ErroDeNegocio('A conta só fica paga quando é recebida no caixa. Sem venda, só o gestor pode dar a conta como paga.', 403);
@@ -142,6 +149,7 @@ export async function comandasRoutes(app: FastifyInstance) {
     const cid = id.parse(req.params).id;
     await naFilial(req, cid);
     const c = await detalharComanda(req.user.empresaId, cid);
+    await exigirContaLivreDoMonitor(req.user.empresaId, cid);
     if (c.status === 'PAGA') throw Conflito('Comanda já paga não pode ser cancelada aqui.');
     await prisma.comanda.update({ where: { id: cid }, data: { status: 'CANCELADA', fechadaEm: new Date(), observacao: motivo } });
     await registrarAuditoria({ usuarioId: req.user.id, empresaId: req.user.empresaId, acao: 'EXCLUIR', entidade: 'Comanda', entidadeId: cid, valorNovo: { motivo, total: c.totais.total }, origem: 'MANUAL', ip: req.ip, contexto: 'Comanda cancelada' });

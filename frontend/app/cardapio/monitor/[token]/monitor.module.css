@@ -1,0 +1,84 @@
+/* Monitor da mesa. As medidas são de uma tela de 1280 x 800; o `zoom` da raiz ajusta às outras. */
+.raiz { position: fixed; inset: 0; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--mon-texto), sans-serif; -webkit-tap-highlight-color: transparent; user-select: none; }
+.escuro { --bg: #16111F; --surf: #221B2E; --surf2: #352B49; --line: #463A5C; --ink: #FAF7FF; --mut: #B9AFCB; --acc: #FFB831; --accInk: #231400; --ok: #5FD39A; --sel: #3D2F2A; }
+.claro { --bg: #F3F1F7; --surf: #FFFFFF; --surf2: #E6E0F1; --line: #CFC7DE; --ink: #1D1628; --mut: #5F5670; --acc: #6D28D9; --accInk: #FFFFFF; --ok: #0F7A4A; --sel: #EFE7FC; }
+.palco { width: 100%; height: 100%; display: flex; flex-direction: column; position: relative; }
+.raiz button { font-family: inherit; cursor: pointer; border: 0; color: inherit; background: transparent; }
+.raiz button:disabled { cursor: default; opacity: 0.55; }
+.raiz button:focus-visible, .raiz input:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
+.titulo { margin: 0; font-family: var(--mon-titulo), sans-serif; font-weight: 700; line-height: 1.12; }
+.mut { color: var(--mut); }
+.raiz .cheio { background: var(--acc); color: var(--accInk); border-radius: 20px; font-weight: 700; font-size: 22px; height: 72px; padding: 0 30px; flex: none; }
+.raiz .contorno { border: 2px solid var(--line); border-radius: 18px; font-weight: 600; font-size: 19px; height: 62px; padding: 0 22px; flex: none; }
+.raiz .passo { width: 46px; height: 46px; border-radius: 13px; background: var(--surf2); font-size: 24px; flex: none; }
+.par { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+
+.espera { flex: 1; min-height: 0; display: flex; }
+.esperaTexto { flex: 1.1; min-width: 0; padding: 64px 0 64px 72px; display: flex; flex-direction: column; justify-content: space-between; }
+.esperaTexto h1 { font-size: 82px; font-weight: 800; line-height: 0.98; letter-spacing: -0.02em; }
+.esperaFotos { flex: 1; margin-left: 64px; background: var(--surf); display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 16px; padding: 48px; align-content: center; }
+.esperaFotos > :first-child { grid-column: span 2; }
+.esperaFotos img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: 26px; }
+.esperaIcone { flex: 1; margin-left: 64px; background: var(--surf); color: var(--acc); display: flex; align-items: center; justify-content: center; }
+
+.topo { height: 80px; padding: 0 24px; display: flex; align-items: center; gap: 24px; border-bottom: 1px solid var(--line); flex: none; }
+.loja { width: 190px; min-width: 0; display: flex; flex-direction: column; }
+.loja b { font-family: var(--mon-titulo), sans-serif; font-size: 21px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.raiz .aba { height: 52px; padding: 0 22px; border-radius: 14px; font-size: 18px; font-weight: 600; color: var(--mut); }
+.raiz .abaOn { background: var(--surf2); color: var(--ink); }
+
+.menu { flex: 1; min-height: 0; display: flex; }
+.cats { width: 196px; padding: 20px 8px 20px 24px; display: flex; flex-direction: column; gap: 8px; flex: none; overflow-y: auto; }
+.raiz .cat { min-height: 68px; padding: 10px 12px; border-radius: 18px; color: var(--mut); font-size: 17px; line-height: 1.2; font-weight: 600; flex: none; overflow-wrap: anywhere; }
+.raiz .catOn { background: var(--surf2); color: var(--ink); }
+.lista { flex: 1; min-width: 0; padding: 20px 20px 20px 12px; overflow-y: auto; }
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; margin-top: 16px; }
+.raiz .cartao { position: relative; min-height: 196px; border-radius: 22px; background: var(--surf); text-align: left; display: flex; flex-direction: column; overflow: hidden; }
+.cartao img, .semFoto { width: 100%; height: 138px; object-fit: cover; flex: none; }
+.semFoto { background: var(--surf2); color: var(--mut); display: flex; align-items: center; justify-content: center; }
+.cartaoTexto { flex: 1; padding: 13px 16px 16px; display: flex; flex-direction: column; }
+.cartaoNome { font-size: 19px; font-weight: 700; line-height: 1.2; }
+.desc { font-size: 15px; line-height: 1.35; color: var(--mut); margin-top: 5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mais { width: 44px; height: 44px; border-radius: 14px; background: var(--acc); color: var(--accInk); font-size: 28px; line-height: 42px; text-align: center; font-weight: 600; flex: none; }
+.selo { position: absolute; left: 12px; top: 12px; padding: 5px 11px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 700; }
+.de { font-size: 15px; font-weight: 500; color: var(--mut); text-decoration: line-through; display: block; }
+
+.pedido { width: 344px; padding: 20px 24px; background: var(--surf); display: flex; flex-direction: column; gap: 14px; flex: none; }
+.rolar { flex: 1; min-height: 0; overflow-y: auto; }
+.linha { padding: 14px 0; border-bottom: 1px solid var(--line); }
+
+.veu { position: absolute; inset: 0; z-index: 10; background: rgba(10, 6, 18, 0.72); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.montar { width: 1080px; max-width: 100%; height: 700px; max-height: 100%; border-radius: 30px; overflow: hidden; background: var(--bg); display: flex; }
+.montarFoto { width: 400px; padding: 32px; background: var(--surf); display: flex; flex-direction: column; gap: 14px; flex: none; overflow-y: auto; }
+.montarFoto img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 22px; }
+.raiz .opcao { min-height: 56px; padding: 0 20px; border: 2px solid var(--line); border-radius: 16px; font-size: 18px; font-weight: 600; }
+.raiz .opcaoOn { border-color: var(--acc); background: var(--sel); }
+
+.pagina { flex: 1; min-height: 0; overflow-y: auto; padding: 40px 72px; display: flex; flex-direction: column; gap: 28px; }
+.fases { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; font-size: 19px; font-weight: 600; }
+.fases i { display: block; height: 10px; border-radius: 5px; background: var(--surf2); margin-bottom: 12px; }
+.fases .feita i { background: var(--ok); }
+.conta { flex: 1; min-height: 0; display: flex; }
+.contaItens { flex: 1; min-width: 0; padding: 34px 48px 34px 56px; display: flex; flex-direction: column; gap: 14px; }
+.itemConta { padding: 13px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 16px; width: 100%; text-align: left; font-size: 20px; font-weight: 600; }
+.caixinha { width: 30px; height: 30px; border-radius: 9px; border: 2px solid var(--line); color: var(--accInk); font-size: 19px; line-height: 26px; text-align: center; font-weight: 700; flex: none; }
+.caixinhaOn { background: var(--acc); border-color: var(--acc); }
+.pagar { width: 500px; padding: 34px 48px; background: var(--surf); display: flex; flex-direction: column; gap: 14px; flex: none; overflow-y: auto; }
+.raiz .divisao { padding: 12px 22px; border: 2px solid var(--line); border-radius: 20px; text-align: left; font-size: 21px; font-weight: 700; flex: none; }
+.divisao small { display: block; margin-top: 2px; font-size: 16px; font-weight: 400; color: var(--mut); }
+
+.centro { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 72px; padding: 24px 72px; }
+.qr { width: 440px; height: 440px; padding: 34px; border-radius: 32px; background: #FFFFFF; flex: none; }
+.qr img { width: 100%; height: 100%; }
+.pago { flex-direction: column; gap: 20px; text-align: center; }
+.aviso { position: absolute; z-index: 20; left: 50%; top: 96px; transform: translateX(-50%); max-width: 90%; padding: 18px 18px 18px 28px; border-radius: 20px; background: var(--ink); color: var(--bg); font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 22px; }
+.raiz .avisoOk { height: 48px; padding: 0 20px; border-radius: 13px; background: var(--bg); color: var(--ink); font-size: 18px; font-weight: 700; }
+
+.email { width: 900px; max-width: 100%; border-radius: 30px; background: var(--bg); padding: 32px 36px; display: flex; flex-direction: column; gap: 14px; }
+.email input { height: 66px; border-radius: 18px; border: 2px solid var(--line); background: var(--surf); color: var(--ink); font: 600 24px var(--mon-texto), sans-serif; padding: 0 22px; width: 100%; user-select: text; }
+.teclado { display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; }
+.raiz .tecla { height: 54px; border-radius: 13px; background: var(--surf2); font-size: 21px; font-weight: 600; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fases i { transition: background 0.4s; }
+}

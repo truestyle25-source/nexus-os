@@ -159,9 +159,11 @@ export async function criarQr(empresaId: string, d: { filialId: string; mesa?: s
   const mesa = d.mesa?.trim().slice(0, 30) || null;
   const existente = await prisma.cardapioQr.findFirst({ where: { empresaId, filialId: d.filialId, mesa } });
   const dados = { permitePedido: Boolean(d.permitePedido), categoriaIds: d.categoriaIds ?? [], ativo: true };
+  // Mesa nova nasce com a cor e o PIX do monitor já escolhidos para a loja.
+  const vizinho = existente ? null : await prisma.cardapioQr.findFirst({ where: { empresaId, filialId: d.filialId }, orderBy: { updatedAt: 'desc' }, select: { monitorTema: true, monitorPix: true } });
   return existente
     ? prisma.cardapioQr.update({ where: { id: existente.id }, data: dados })
-    : prisma.cardapioQr.create({ data: { empresaId, filialId: d.filialId, mesa, token: randomBytes(18).toString('base64url'), ...dados } });
+    : prisma.cardapioQr.create({ data: { empresaId, filialId: d.filialId, mesa, token: randomBytes(18).toString('base64url'), ...(vizinho ?? {}), ...dados } });
 }
 
 /** Token → QR ativo (rota pública: a consulta é feita em escopo de sistema pelo chamador). */

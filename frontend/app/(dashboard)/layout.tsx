@@ -1,6 +1,7 @@
 'use client';
 
 import BannerSuporte from '@/components/suporte/BannerSuporte';
+import AvisoDosMonitores from '@/components/fases/mesas/AvisosMonitor';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
@@ -680,6 +681,9 @@ export default function DashboardLayout({
           <span className="font-bold text-[var(--nx-ink)]">NEXUS OS</span>
           <div className="w-6" />
         </header>
+
+        {/* 26/12 — PIX pago ou chamado no monitor da mesa: avisa o caixa em qualquer tela. */}
+        {permissoesProntas && assinPronta && mostrar('/mesas') && <AvisoDosMonitores />}
 
         <main id="nx-conteudo" className="flex-1 overflow-auto bg-[var(--nx-canvas)]">
           {assin && assin.nivel !== 'LIVRE' && assin.motivo && (

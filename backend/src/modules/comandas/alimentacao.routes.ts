@@ -110,7 +110,7 @@ export async function alimentacaoRoutes(app: FastifyInstance) {
     return { link, mesa: qr.mesa, imagem: await QRCode.toDataURL(link, { margin: 1, width: 480 }) };
   });
   app.post('/cardapio/qr/:id/desativar', configurar, async (req: any) => {
-    const r = await prisma.cardapioQr.updateMany({ where: { id: idParam.parse(req.params).id, empresaId: req.user.empresaId }, data: { ativo: false } });
+    const r = await prisma.cardapioQr.updateMany({ where: { id: idParam.parse(req.params).id, empresaId: req.user.empresaId }, data: { ativo: false, tokenMonitor: null } });
     if (!r.count) throw NaoEncontrado('QR não encontrado.');
     return { ok: true };
   });

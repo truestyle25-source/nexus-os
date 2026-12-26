@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from 'react';
 import api from '@/lib/api';
 import { Badge, EmptyState, Panel, SectionTitle } from '@/components/ui';
 import { formatBRL } from '@/lib/format';
+import { falhaIgnorada } from '@/lib/falha-ignorada';
+import { LinhasDeAviso, type Avisos } from './AvisosMonitor';
 import { Aviso, Carregando, SeletorFilial, botao, botao2, msgErro, useFiliais } from '../base';
 
 type Painel = {
@@ -19,6 +21,7 @@ export default function Garcom() {
   const filiais = useFiliais();
   const [filialId, setFilialId] = useState('');
   const [p, setP] = useState<Painel | null>(null);
+  const [avisos, setAvisos] = useState<Avisos | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -26,6 +29,7 @@ export default function Garcom() {
   const carregar = useCallback(() => {
     if (!filialId) return;
     api.get<Painel>('/garcom/painel', { params: { filialId } }).then(({ data }) => { setP(data); setErro(null); }).catch((e) => setErro(msgErro(e, 'Não foi possível carregar o painel.')));
+    api.get<Avisos>('/garcom/avisos', { params: { filialId } }).then(({ data }) => setAvisos(data)).catch(falhaIgnorada('mesas/garcom'));
   }, [filialId]);
   useEffect(() => { carregar(); const t = setInterval(carregar, 10_000); return () => clearInterval(t); }, [carregar]);
 
@@ -51,9 +55,16 @@ export default function Garcom() {
         <div className="flex flex-wrap items-center gap-2"><SeletorFilial value={filialId} onChange={setFilialId} filiais={filiais} /><span className="text-[11.5px] text-white/40 ml-auto">Atualiza a cada 10 s</span></div>
         <div className="mt-2"><Aviso erro={erro} ok={ok} /></div>
       </Panel>
+      {avisos?.ativo && (
+        <Panel>
+          <SectionTitle kicker="Monitores das mesas">Chamados e pagamentos com PIX</SectionTitle>
+          {!avisos.chamados.length && !avisos.pagamentos.length && <p className="text-[12.5px] text-white/50">Ninguém chamando agora. Quando uma mesa chamar ou pagar pelo monitor, aparece aqui e no caixa.</p>}
+          <LinhasDeAviso chamados={avisos.chamados} pagamentos={avisos.pagamentos} aoMudar={carregar} />
+        </Panel>
+      )}
       <Panel>
-        <SectionTitle kicker="Pedidos pelo QR">{p ? `${p.pedidosQr.length} esperando` : '…'}</SectionTitle>
-        {p === null ? <Carregando /> : p.pedidosQr.length === 0 ? <EmptyState title="Nenhum pedido esperando" description="Quando o cliente pedir pelo QR da mesa, o pedido aparece aqui para você confirmar." /> : (
+        <SectionTitle kicker="Pedidos pelo QR e pelo monitor">{p ? `${p.pedidosQr.length} esperando` : '…'}</SectionTitle>
+        {p === null ? <Carregando /> : p.pedidosQr.length === 0 ? <EmptyState title="Nenhum pedido esperando" description="Quando o cliente pedir pelo QR ou pelo monitor da mesa, o pedido aparece aqui para você confirmar." /> : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {p.pedidosQr.map((q) => (
               <div key={q.id} className="rounded-[12px] border border-amber-400/30 bg-amber-400/[0.04] p-3 space-y-2">

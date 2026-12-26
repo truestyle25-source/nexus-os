@@ -12,7 +12,7 @@ import { Aviso, Carregando, SeletorFilial, botao, botao2, campo, msgErro, th, tr
 
 type Setor = { id: string; nome: string; filialId: string | null; categoriaIds: string[]; produtoIds: string[]; impressao: 'NAVEGADOR' | 'REDE'; impressoraEndereco: string | null; colunas: number; ativo: boolean; ordem: number };
 type Ticket = { id: string; status: string; conteudo: string; createdAt: string; tentativas: number; motivo: string | null; setor: { id: string; nome: string; impressao: string } | null };
-type Qr = { id: string; filialId: string; mesa: string | null; token: string; permitePedido: boolean; categoriaIds: string[]; ativo: boolean };
+type Qr = { id: string; filialId: string; mesa: string | null; token: string; permitePedido: boolean; categoriaIds: string[]; ativo: boolean; tokenMonitor: string | null; monitorTema: 'ESCURO' | 'CLARO'; monitorPix: boolean };
 type Categoria = { id: string; nome: string };
 
 function useCategorias() {
@@ -168,6 +168,25 @@ function QrMesas({ filiais, cats }: { filiais: Array<{ id: string; nome: string 
     if (!window.confirm(`Desativar o QR ${q.mesa ? `da mesa ${q.mesa}` : 'do cardápio'}? O código impresso deixa de abrir.`)) return;
     try { await api.post(`/cardapio/qr/${q.id}/desativar`); carregar(); } catch (e) { setErro(msgErro(e, 'Não foi possível desativar.')); }
   };
+  // 26/12 — monitor fixo na mesa: endereço próprio (não é o do QR impresso), aberto no navegador do monitor.
+  const [monitor, setMonitor] = useState<{ mesa: string; link: string } | null>(null);
+  const verMonitor = (q: Qr) => q.tokenMonitor && setMonitor({ mesa: q.mesa ?? '', link: `${window.location.origin}/cardapio/monitor/${q.tokenMonitor}` });
+  const ligarMonitor = async (q: Qr, ligar: boolean) => {
+    if (!ligar && !window.confirm(`Desligar o monitor da mesa ${q.mesa}? O endereço dele deixa de abrir.`)) return;
+    setErro(null); setOk(null);
+    try {
+      const { data } = await api.post<Qr>(`/cardapio/qr/${q.id}/monitor`, { ligar });
+      if (ligar) verMonitor(data); else setMonitor(null);
+      setOk(ligar ? 'Monitor ligado. Abra o endereço no monitor da mesa.' : 'Monitor desligado.'); carregar();
+    } catch (e) { setErro(msgErro(e, 'Não foi possível mudar o monitor.')); }
+  };
+  const configurarMonitores = async (d: { tema?: string; pix?: boolean }) => {
+    setErro(null); setOk(null);
+    try { await api.put('/cardapio/monitor/config', { filialId: f.filialId, ...d }); setOk('Monitores atualizados. A mudança aparece nas mesas em até 5 minutos.'); carregar(); }
+    catch (e) { setErro(msgErro(e, 'Não foi possível salvar.')); }
+  };
+  const daLoja = (lista ?? []).filter((q) => q.filialId === f.filialId);
+  const copiar = async () => { if (!monitor) return; try { await navigator.clipboard.writeText(monitor.link); setOk('Endereço copiado.'); } catch { setErro('Não foi possível copiar. Selecione o endereço e copie.'); } };
   const imprimirQr = () => {
     if (!imagem) return;
     const w = window.open('', '_blank', 'width=480,height=640');
@@ -181,7 +200,7 @@ function QrMesas({ filiais, cats }: { filiais: Array<{ id: string; nome: string 
   };
   return (
     <Panel>
-      <SectionTitle kicker="QR das mesas">Cardápio e pedido pelo celular</SectionTitle>
+      <SectionTitle kicker="QR e monitor das mesas">Cardápio e pedido pelo celular ou pelo monitor</SectionTitle>
       <div className="flex flex-wrap items-center gap-2">
         <SeletorFilial value={f.filialId} onChange={(v) => setF({ ...f, filialId: v })} filiais={filiais} />
         <input className={`${campo} w-32`} value={f.mesa} onChange={(e) => setF({ ...f, mesa: e.target.value })} placeholder="Mesa (vazio = só ver)" aria-label="Mesa" />
@@ -204,13 +223,29 @@ function QrMesas({ filiais, cats }: { filiais: Array<{ id: string; nome: string 
           </div>
         </div>
       )}
+      {monitor && (
+        <div className="mt-3 rounded-[12px] border border-[#7C3AED]/40 bg-[#7C3AED]/[0.06] p-3 text-[12.5px] text-white/70 space-y-2">
+          <p className="font-semibold text-white">Monitor da mesa {monitor.mesa}</p>
+          <p>Abra este endereço no navegador do monitor que fica na mesa e deixe em tela cheia. Não use em QR impresso: por ele dá para ver e pagar a conta.</p>
+          <p className="break-all text-white">{monitor.link}</p>
+          <div className="flex gap-2"><a className={`${botao} inline-flex items-center`} href={monitor.link} target="_blank" rel="noreferrer">Abrir monitor</a><button className={botao2} onClick={copiar}>Copiar endereço</button><button className={botao2} onClick={() => setMonitor(null)}>Fechar</button></div>
+        </div>
+      )}
+      {daLoja.some((q) => q.tokenMonitor) && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-[12.5px] text-white/60">
+          <span className="font-semibold text-white/80">Monitores desta loja</span>
+          <label className="flex items-center gap-2">Cor <select className={campo} aria-label="Cor dos monitores" value={daLoja[0].monitorTema} onChange={(e) => configurarMonitores({ tema: e.target.value })}><option value="ESCURO">Escura</option><option value="CLARO">Clara</option></select></label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={daLoja[0].monitorPix} onChange={(e) => configurarMonitores({ pix: e.target.checked })} /> Cliente pode pagar com PIX no monitor (precisa do Asaas ou Mercado Pago conectado)</label>
+        </div>
+      )}
       {lista === null ? <Carregando /> : lista.length === 0 ? <EmptyState title="Nenhum QR" description="Gere um QR por mesa para o cliente ver o cardápio e pedir pelo celular." /> : (
         <table className="w-full text-[12.5px] text-white/75 mt-3">
-          <thead className="text-left text-white/40"><tr><th className={th}>Loja</th><th className={th}>Mesa</th><th className={th}>Pedido pelo celular</th><th className={th}>Situação</th><th /></tr></thead>
+          <thead className="text-left text-white/40"><tr><th className={th}>Loja</th><th className={th}>Mesa</th><th className={th}>Pedido pelo celular</th><th className={th}>Monitor na mesa</th><th className={th}>Situação</th><th /></tr></thead>
           <tbody>{lista.map((q) => (
             <tr key={q.id} className={tr}>
               <td className="py-2 pr-3">{filiais.find((x) => x.id === q.filialId)?.nome ?? '—'}</td><td className="pr-3">{q.mesa ?? 'Só cardápio'}</td>
-              <td className="pr-3">{q.permitePedido ? 'Sim' : 'Não'}</td><td className="pr-3"><Badge tone={q.ativo ? 'emerald' : 'neutral'}>{q.ativo ? 'Ativo' : 'Desativado'}</Badge></td>
+              <td className="pr-3">{q.permitePedido ? 'Sim' : 'Não'}</td>
+              <td className="pr-3 whitespace-nowrap">{!q.mesa || !q.ativo ? '—' : q.tokenMonitor ? <><button className="text-[#A78BFA] hover:underline mr-3" onClick={() => verMonitor(q)}>Ver endereço</button><button className="text-white/50 hover:text-white" onClick={() => ligarMonitor(q, false)}>Desligar</button></> : <button className="text-[#A78BFA] hover:underline" onClick={() => ligarMonitor(q, true)}>Ligar monitor</button>}</td><td className="pr-3"><Badge tone={q.ativo ? 'emerald' : 'neutral'}>{q.ativo ? 'Ativo' : 'Desativado'}</Badge></td>
               <td className="whitespace-nowrap">{q.ativo && <><button className="text-[#A78BFA] hover:underline mr-3" onClick={() => ver(q)}>Ver QR</button><button className="text-white/50 hover:text-white" onClick={() => desativar(q)}>Desativar</button></>}</td>
             </tr>
           ))}</tbody>
