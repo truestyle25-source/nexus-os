@@ -12,7 +12,7 @@ export const KPI_FORMULAS: Record<string, string> = {
   EBITDA: 'Resultado operacional antes de juros, impostos, depreciação e amortização.',
   'Lucro Líquido': 'Resultado final após os componentes aplicáveis.',
   Lucratividade: '(Lucro Líquido ÷ Receita) × 100',
-  'Ponto de Equilíbrio': 'Custos Fixos Totais ÷ Margem de Contribuição',
+  'Ponto de Equilíbrio': 'Despesas do período ÷ margem bruta (%)',
   ROI: '[(Ganho − Custo) ÷ Custo] × 100',
   CAC: 'Investimento Marketing e Vendas ÷ Nº Novos Clientes',
   LTV: 'Valor econômico estimado do cliente no relacionamento.',

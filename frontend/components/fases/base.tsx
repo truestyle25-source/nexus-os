@@ -43,9 +43,9 @@ export function useFiliais() {
   return filiais;
 }
 
-export function SeletorFilial({ value, onChange, filiais, todas = false }: { value: string; onChange: (v: string) => void; filiais: Filial[]; todas?: boolean }) {
+export function SeletorFilial({ value, onChange, filiais, todas = false, className = campo }: { value: string; onChange: (v: string) => void; filiais: Filial[]; todas?: boolean; className?: string }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={campo} aria-label="Loja">
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={className} aria-label="Loja">
       {todas && <option value="">Todas as lojas</option>}
       {!todas && !value && <option value="">Escolha a loja</option>}
       {filiais.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}

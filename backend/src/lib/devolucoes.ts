@@ -24,6 +24,7 @@ export interface ItemDevolvido {
 export interface DevolucaoApurada {
   createdAt: Date;
   destino: string;
+  motivo: string;
   valor: number;
   custo: number;
   filialId: string;
@@ -44,7 +45,7 @@ export async function devolucoesDoPeriodo(
 ): Promise<DevolucaoApurada[]> {
   const devolucoes = await prisma.devolucaoVenda.findMany({
     where: { empresaId, ...(createdAt ? { createdAt } : {}) },
-    select: { vendaId: true, createdAt: true, destino: true, valor: true, itens: true },
+    select: { vendaId: true, createdAt: true, destino: true, motivo: true, valor: true, itens: true },
     orderBy: { createdAt: 'asc' },
   });
   if (!devolucoes.length) return [];
@@ -87,6 +88,7 @@ export async function devolucoesDoPeriodo(
     resultado.push({
       createdAt: d.createdAt,
       destino: d.destino,
+      motivo: d.motivo,
       valor: Number(d.valor),
       custo: itens.reduce((s, i) => s + i.custo, 0),
       filialId: venda.filialId,

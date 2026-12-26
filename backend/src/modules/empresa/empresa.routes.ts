@@ -3,6 +3,7 @@ import { atualizarMensalidade, valorExtraConfirmado } from '../assinatura/licenc
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
+import { filialDoUsuario, GESTAO_FINANCEIRO, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware, permissaoQualquerDas } from '../../middlewares/auth.js';
 import { registrarAuditoria } from '../auditoria/auditoria.service.js';
@@ -267,8 +268,15 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
             .enum(['true', 'false'])
             .optional()
             .transform((v) => v === 'true'),
+          // Seletor de loja das telas de números: só as lojas que a pessoa pode consultar.
+          consulta: z.enum(['true']).optional(),
         })
         .parse(req.query ?? {});
+
+      const { id, empresaId } = req.user;
+      const limites = query.consulta
+        ? (await Promise.all([filialDoUsuario(id, empresaId, GESTAO_RELATORIOS), filialDoUsuario(id, empresaId, GESTAO_FINANCEIRO)])).filter((f): f is string => f !== null)
+        : [];
 
       const filiais = await prisma.filial.findMany({
         // Multi-tenant: o filtro vem SEMPRE do token. Aceitar `empresaId` da
@@ -276,6 +284,7 @@ export async function empresaRoutes(app: FastifyInstance): Promise<void> {
         where: {
           empresaId: req.user.empresaId,
           ...(query.incluirInativas ? {} : { status: 'ATIVO' }),
+          ...(limites.length ? { id: { in: limites } } : {}),
         },
         // `select` e não `include`: mesmo princípio do gate de custos em
         // `GET /estoque` — o que não é devolvido por esta rota não sai do
