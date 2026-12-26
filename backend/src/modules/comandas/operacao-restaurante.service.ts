@@ -152,6 +152,17 @@ export async function produtoDeServico(empresaId: string, tipo: Acrescimo['tipo'
   }
 }
 
+/** Acréscimos que a conta ainda vai receber ao fechar (couvert, consumação mínima, entrega). Só calcula. */
+export async function acrescimosPrevistos(empresaId: string, c: Prisma.ComandaGetPayload<{ include: { itens: true } }>) {
+  const pagos = new Set(c.itens.filter((i) => i.acrescimo && i.vendaId && !i.canceladoEm).map((i) => i.acrescimo!));
+  const consumo = arred2(c.itens.filter((i) => !i.canceladoEm && !i.acrescimo).reduce((s, i) => s + Number(i.quantidade) * Number(i.precoUnit), 0));
+  const regraDb = await obterOperacao(empresaId, c.filialId);
+  const regra = regraDb ? { couvertValor: Number(regraDb.couvertValor), couvertDias: regraDb.couvertDias, couvertInicio: regraDb.couvertInicio, couvertFim: regraDb.couvertFim, consumacaoMinima: Number(regraDb.consumacaoMinima) } : null;
+  const entrega = c.tipo === 'ENTREGA' ? await prisma.pedidoDelivery.findFirst({ where: { empresaId, comandaId: c.id }, select: { taxaEntrega: true, modalidade: true } }) : null;
+  return acrescimosDaConta({ tipo: c.tipo, consumo, pessoas: c.pessoas, regra, abertura: horaLocal(c.abertaEm, await fusoDaFilial(empresaId, c.filialId)), taxaEntrega: entrega && entrega.modalidade === 'ENTREGA' ? Number(entrega.taxaEntrega) : 0 })
+    .filter((a) => !pagos.has(a.tipo));
+}
+
 /**
  * Grava os acréscimos na conta (idempotente): linhas de acréscimo ainda não pagas são
  * refeitas; as já pagas ficam como estão (nada é cobrado duas vezes).
@@ -159,13 +170,7 @@ export async function produtoDeServico(empresaId: string, tipo: Acrescimo['tipo'
 export async function aplicarAcrescimos(empresaId: string, comandaId: string, usuarioId: string) {
   const c = await prisma.comanda.findFirst({ where: { id: comandaId, empresaId }, include: { itens: true } });
   if (!c) throw NaoEncontrado('Comanda não encontrada.');
-  const pagos = new Set(c.itens.filter((i) => i.acrescimo && i.vendaId && !i.canceladoEm).map((i) => i.acrescimo!));
-  const consumo = arred2(c.itens.filter((i) => !i.canceladoEm && !i.acrescimo).reduce((s, i) => s + Number(i.quantidade) * Number(i.precoUnit), 0));
-  const regraDb = await obterOperacao(empresaId, c.filialId);
-  const regra = regraDb ? { couvertValor: Number(regraDb.couvertValor), couvertDias: regraDb.couvertDias, couvertInicio: regraDb.couvertInicio, couvertFim: regraDb.couvertFim, consumacaoMinima: Number(regraDb.consumacaoMinima) } : null;
-  const entrega = c.tipo === 'ENTREGA' ? await prisma.pedidoDelivery.findFirst({ where: { empresaId, comandaId: c.id }, select: { taxaEntrega: true, modalidade: true } }) : null;
-  const lista = acrescimosDaConta({ tipo: c.tipo, consumo, pessoas: c.pessoas, regra, abertura: horaLocal(c.abertaEm, await fusoDaFilial(empresaId, c.filialId)), taxaEntrega: entrega && entrega.modalidade === 'ENTREGA' ? Number(entrega.taxaEntrega) : 0 })
-    .filter((a) => !pagos.has(a.tipo));
+  const lista = await acrescimosPrevistos(empresaId, c);
   const ids = new Map<string, string>();
   for (const a of lista) ids.set(a.tipo, await produtoDeServico(empresaId, a.tipo));
   await prisma.$transaction(async (tx) => {

@@ -268,6 +268,9 @@ model Empresa {
   leiturasFoto             LeituraFoto[]
   comissaoRegras           ComissaoRegra[]
   pedidosQr                PedidoQr[]
+  pagamentosMesa           PagamentoMesa[]
+  pagamentosMesaPartes     PagamentoMesaParte[]
+  chamadosMesa             ChamadoMesa[]
 }
 
 // --- Importação de dados (CSV/API) --------------------------------------------
@@ -5688,8 +5691,83 @@ model CardapioQr {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
   pedidos       PedidoQr[]
+  /// 26/12: endereço do monitor fixo da mesa (null = sem monitor). Separado do `token`, que fica
+  /// impresso no QR: pelo monitor dá para ver e pagar a conta.
+  tokenMonitor  String?    @unique
+  /// ESCURO | CLARO (a mesma cor em todas as mesas da loja)
+  monitorTema   String     @default("ESCURO")
+  monitorPix    Boolean    @default(true)
 
   @@unique([empresaId, filialId, mesa])
+}
+
+/// 26/12 — pagamento da conta feito pelo cliente no monitor da mesa (PIX). A venda continua sendo
+/// registrada pelo caixa: `vendaId` null = pago (ou pagando) e ainda não registrado.
+model PagamentoMesa {
+  id           String               @id @default(cuid())
+  empresaId    String
+  empresa      Empresa              @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId     String
+  cardapioQrId String
+  mesa         String
+  comandaId    String
+  /// TUDO | IGUAL (dividido em partes iguais) | ITENS (cada um paga o seu)
+  tipo         String
+  itemIds      String[]
+  total        Decimal              @db.Decimal(12, 2)
+  taxaServico  Decimal              @default(0) @db.Decimal(12, 2)
+  cobrarTaxa   Boolean              @default(true)
+  /// AGUARDANDO | PAGO | CANCELADO | DEVOLVER (o PIX caiu depois de cancelar e os itens já mudaram) | DEVOLVIDO
+  status       String               @default("AGUARDANDO")
+  /// O monitor fechou a conta ao cobrar (cancelar reabre).
+  fechouConta  Boolean              @default(false)
+  vendaId      String?
+  pagoEm       DateTime?
+  verificadoEm DateTime?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  partes       PagamentoMesaParte[]
+
+  @@index([empresaId, filialId, status])
+  @@index([comandaId])
+}
+
+model PagamentoMesaParte {
+  id           String        @id @default(cuid())
+  empresaId    String
+  empresa      Empresa       @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  pagamentoId  String
+  pagamento    PagamentoMesa @relation(fields: [pagamentoId], references: [id], onDelete: Cascade)
+  ordem        Int
+  valor        Decimal       @db.Decimal(12, 2)
+  /// Todos os PIX gerados para esta parte (o último é o que está na tela).
+  txids        String[]      @default([])
+  txidPago     String?
+  pagoEm       DateTime?
+  /// Quantos comprovantes já foram mandados por e-mail (o e-mail do cliente não fica guardado aqui).
+  comprovantes Int           @default(0)
+
+  @@unique([pagamentoId, ordem])
+  @@index([empresaId])
+}
+
+/// 26/12 — cliente chamou alguém pelo monitor da mesa.
+model ChamadoMesa {
+  id            String    @id @default(cuid())
+  empresaId     String
+  empresa       Empresa   @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+  filialId      String
+  cardapioQrId  String
+  mesa          String
+  /// ATENDENTE | MAQUININHA | DINHEIRO
+  motivo        String
+  /// ABERTO | ATENDIDO
+  status        String    @default("ABERTO")
+  atendidoPorId String?
+  atendidoEm    DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([empresaId, filialId, status])
 }
 
 model PedidoQr {

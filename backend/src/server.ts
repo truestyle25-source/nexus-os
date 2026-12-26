@@ -57,6 +57,7 @@ import { mercadoRoutes } from './modules/mercado/mercado.routes.js';
 import { mercadoFase3Routes } from './modules/mercado/mercado-fase3.routes.js';
 import { crediarioCondicionalRoutes } from './modules/roupas/crediario-condicional.routes.js';
 import { alimentacaoRoutes } from './modules/comandas/alimentacao.routes.js';
+import { monitorMesaRoutes } from './modules/comandas/monitor-mesa.routes.js';
 import { gradeVendedoresRoutes } from './modules/roupas/grade-vendedores.routes.js';
 import { deliveryRoutes } from './modules/comandas/delivery.routes.js';
 import { iniciarPollingIfood, pararPollingIfood } from './modules/comandas/ifood.service.js';
@@ -375,6 +376,7 @@ await app.register(mercadoRoutes);
 await app.register(mercadoFase3Routes);
 await app.register(crediarioCondicionalRoutes);
 await app.register(alimentacaoRoutes);
+await app.register(monitorMesaRoutes);
 await app.register(gradeVendedoresRoutes);
 await app.register(deliveryRoutes);
 await app.register(fase8Routes); // Fase 8: painel do dono, RH (escala/banco/folha), modelo por ramo

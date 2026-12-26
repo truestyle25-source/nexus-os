@@ -26,7 +26,8 @@ import { cartaoDisponivel, mensagemCartaoSemProvedor, mensagemPixProviderIndispo
 import { expandirKitParaVenda, produtoEhTipoKit } from '../produtos/kit.service.js';
 import { reservadoPeloClube } from '../clube/loja-clube.service.js';
 import { devolverPixDaVenda, situacaoPixDaVenda, type ResultadoDevolucaoPix } from '../payments/pix-devolucao.js';
-import { linhasDaComanda, produtoTaxaServico, totaisDaConta } from '../comandas/comandas.service.js';
+import { linhasDaComanda, produtoTaxaServico, totaisDaConta, type EscolhaFeita } from '../comandas/comandas.service.js';
+import { conferirPagamentoDaVenda } from '../comandas/monitor-mesa.service.js';
 import { parametroNumero } from '../parametros/parametros.service.js';
 
 // ============================================================================
@@ -324,6 +325,8 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           // até todos os itens serem pagos). Ausente = a conta inteira (o que falta pagar).
           comandaItemIds: z.array(z.string().min(1).max(40)).min(1).max(300).optional(),
           cobrarTaxaServico: z.boolean().default(true),
+          // 26/12 — venda de uma conta paga com PIX no monitor da mesa (Mesas › Garçom › Registrar venda).
+          pagamentoMesaId: z.string().max(40).optional(),
           // Etapa E (roupas): quem atendeu (comissão). Ausente = quem operou o caixa.
           vendedorId: z.string().max(40).optional(),
           // FASE 2 — pagamento misto (ex.: parte dinheiro + parte PIX). Quando
@@ -758,6 +761,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         // D2/D3 (SIM-C) — conta de mesa/comanda: os itens precisam ser os da conta, e a taxa de
         // serviço da conta entra como linha de serviço (sem estoque; fora da NFC-e).
         comandaDaVenda = null;
+        let pagamentoMesa: Awaited<ReturnType<typeof conferirPagamentoDaVenda>> = null;
+        let descontoMonitor = 0;
+        if (data.pagamentoMesaId && !data.comandaId) throw new ErroDeNegocio('Informe a conta da mesa deste pagamento.', 422);
         if (data.comandaId) {
           if (data.pedidoClubeId) throw new ErroDeNegocio('Uma venda não pode ser de mesa e de pedido do clube ao mesmo tempo.', 422);
           const travaComanda = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Comanda" WHERE "id" = ${data.comandaId} AND "empresaId" = ${user.empresaId} FOR UPDATE`;
@@ -784,7 +790,34 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           const iguais = esperado.size === pedidoPorProduto.size && [...esperado].every(([pid, q]) => Math.abs((pedidoPorProduto.get(pid) ?? -1) - q) < 1e-6);
           if (!iguais) throw new ErroDeNegocio(`Os itens da venda não conferem com a conta ${comanda.identificacao}. Reabra a conta na tela de Mesas para mudar os pedidos.`, 422);
           const contas = totaisDaConta(alvo, Number(comanda.taxaServicoPct), null);
-          const taxa = data.cobrarTaxaServico ? contas.taxaServico : 0;
+          // 26/12 — monitor da mesa: itens já pagos (ou sendo pagos) lá só entram na venda desse pagamento.
+          pagamentoMesa = await conferirPagamentoDaVenda(tx, { empresaId: user.empresaId, comandaId: comanda.id, itemIds: alvo.map((i) => i.id), pagamentoMesaId: data.pagamentoMesaId, txids: pixDaVenda.map((p) => p.referencia!.trim()) });
+          const taxa = pagamentoMesa ? Number(pagamentoMesa.taxaServico) : data.cobrarTaxaServico ? contas.taxaServico : 0;
+          if (pagamentoMesa) {
+            // O cliente já pagou: a venda cobra os preços gravados na conta, mesmo que o cadastro,
+            // uma promoção ou o happy hour tenham mudado desde o pedido.
+            if (data.desconto > 0 || data.itens.some((i) => i.desconto > 0)) throw new ErroDeNegocio('Esta conta já foi paga no monitor. Não aplique desconto.', 422);
+            const linhas: typeof itensCalculados = [];
+            for (const i of alvo.filter((x) => !x.acrescimo)) {
+              const q = Number(i.quantidade);
+              const adicionais = ((Array.isArray(i.escolhas) ? i.escolhas : []) as unknown as EscolhaFeita[]).filter((e) => e.produtoId);
+              for (const e of adicionais) linhas.push({ produto: produtoPorId.get(e.produtoId!)!, quantidade: q, preco: e.preco, desconto: 0, total: arred2(q * e.preco), promocaoId: null });
+              const total = arred2(arred2(q * Number(i.precoUnit)) - adicionais.reduce((t, e) => t + arred2(q * e.preco), 0));
+              const desconto = arred2(q * Number(i.descontoUnit));
+              const preco = arred2(Number(i.precoUnit) + Number(i.descontoUnit) - adicionais.reduce((t, e) => t + e.preco, 0));
+              linhas.push({ produto: produtoPorId.get(i.produtoId)!, quantidade: q, preco, desconto, total, promocaoId: null });
+              descontoMonitor = arred2(descontoMonitor + desconto);
+            }
+            itensCalculados.splice(0, itensCalculados.length, ...linhas);
+            subtotal = arred2(linhas.reduce((t, l) => t + l.total, 0));
+            subtotalBruto = arred2(linhas.reduce((t, l) => t + l.preco * l.quantidade, 0));
+            descontoTotal = 0;
+            beneficioClubeAplicado = 0;
+            diferencaClubeNaoAplicada = 0;
+            diferencaPromocaoMercado = 0;
+            descontoPromocaoMercado = 0;
+            descontoHorarioEspecial = descontoMonitor;
+          }
           // Fase 7: acréscimos lançados pelo sistema (couvert, consumação mínima, taxa de entrega)
           // entram como linhas de serviço com o valor da conta (o carrinho do caixa não os envia).
           for (const a of alvo.filter((i) => i.acrescimo)) {
@@ -806,7 +839,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           // Fase 7: horário especial (happy hour) gravado no lançamento: desconto da linha (regra da
           // loja, fora da alçada do operador). Se o caixa cobrou sem ele, mantém o valor recebido.
           const descHorario = new Map<string, number>();
-          for (const i of alvo) if (!i.acrescimo && Number(i.descontoUnit) > 0) descHorario.set(i.produtoId, arred2((descHorario.get(i.produtoId) ?? 0) + Number(i.quantidade) * Number(i.descontoUnit)));
+          if (!pagamentoMesa) for (const i of alvo) if (!i.acrescimo && Number(i.descontoUnit) > 0) descHorario.set(i.produtoId, arred2((descHorario.get(i.produtoId) ?? 0) + Number(i.quantidade) * Number(i.descontoUnit)));
           const totalHorario = arred2([...descHorario.values()].reduce((a, b) => a + b, 0));
           if (totalHorario > 0) {
             const pago = data.pagamentos ? arred2(data.pagamentos.reduce((t, p) => t + p.valor, 0)) : null;
@@ -891,6 +924,10 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
             const pagou = await tx.comanda.updateMany({ where: { id: comandaDaVenda.id, empresaId: user.empresaId, status: comandaDaVenda.parcial ? { in: ['ABERTA', 'FECHANDO'] } : 'FECHANDO' }, data: { status: 'PAGA', vendaId: venda.id, fechadaEm: agoraUtc } });
             if (!pagou.count) throw Conflito(`A conta ${comandaDaVenda.identificacao} já foi paga.`);
           }
+        }
+        if (pagamentoMesa) {
+          const ligou = await tx.pagamentoMesa.updateMany({ where: { id: pagamentoMesa.id, empresaId: user.empresaId, vendaId: null }, data: { vendaId: venda.id, status: 'PAGO' } });
+          if (!ligou.count) throw Conflito(`O pagamento da mesa ${pagamentoMesa.mesa} já virou venda.`);
         }
         // Plano 4: o pedido do clube fica ligado a esta venda (concluído uma vez só).
         if (pedidoClube) {
