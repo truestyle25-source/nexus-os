@@ -392,7 +392,9 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       titulo: 'Faturamento Bruto',
       formulaKey: 'Faturamento Bruto',
       valor: reais('serie', t?.faturamento),
-      sub: subDe('serie', 'Soma das vendas concluídas no período.'),
+      sub: subDe('serie', t?.devolucoes
+        ? `Vendas concluídas, já sem ${formatBRL(t.devolucoes)} de itens devolvidos.`
+        : 'Soma das vendas concluídas no período.'),
       trend: tendencia(t?.faturamento ?? null, ta?.faturamento ?? null),
     },
     {
@@ -415,7 +417,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       titulo: 'Ticket Médio',
       formulaKey: 'Ticket Médio',
       valor: reais('serie', t?.ticketMedio),
-      sub: subDe('serie', 'Faturamento ÷ número de vendas.'),
+      sub: subDe('serie', t?.devolucoes ? 'Valor vendido ÷ número de vendas, sem descontar devoluções.' : 'Faturamento ÷ número de vendas.'),
       trend: tendencia(t?.ticketMedio ?? null, ta?.ticketMedio ?? null),
     },
     {
