@@ -10,6 +10,8 @@ import {
   fusoDaEmpresa,
   whereVendasPeriodo,
 } from './relatorios.service.js';
+import { devolucoesDoPeriodo, devolvidoPorProduto } from '../../lib/devolucoes.js';
+import { dataNoFuso } from '../../lib/fuso.js';
 import { centavos, filtroCreatedAt, lerPeriodo, STATUS_VENDA_FATURADA } from '../../lib/periodo-relatorio.js';
 import { registrarConsumoDaResposta } from '../nexus-ai/consumo.js';
 
@@ -154,6 +156,12 @@ export async function montarGrafico(
   // somava até 2.000 vendas, com canceladas dentro).
   const whereBase = await whereVendasPeriodo(args);
   const where = { AND: [whereBase, { status: STATUS_VENDA_FATURADA }] };
+  // Por produto e por dia o devolvido sai da conta; por forma de pagamento fica como foi vendido.
+  const devolucoesDoGrafico = async () => {
+    const p = lerPeriodo(args.de, args.ate);
+    const datas = filtroCreatedAt(p, p.de || p.ate ? await fusoDaEmpresa(empresaId) : null);
+    return devolucoesDoPeriodo(empresaId, datas, args.filialId ? { filialId: args.filialId } : {});
+  };
 
   // doughnut por forma de pagamento.
   if (interp.agrupamento === 'porForma') {
@@ -174,13 +182,16 @@ export async function montarGrafico(
 
   // bar por produto: soma de VendaItem.total por produto, top 12.
   if (interp.agrupamento === 'porProduto' && interp.fonte === 'vendas') {
-    const grupos = await prisma.vendaItem.groupBy({
+    const vendidos = await prisma.vendaItem.groupBy({
       by: ['produtoId'],
       where: { venda: where } as never,
       _sum: { total: true },
-      orderBy: { _sum: { total: 'desc' } },
-      take: 12,
     });
+    const devolvido = devolvidoPorProduto(await devolucoesDoGrafico());
+    const grupos = vendidos
+      .map((g) => ({ produtoId: g.produtoId, total: Number(g._sum.total ?? 0) - (devolvido.get(g.produtoId)?.valor ?? 0) }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 12);
     const produtos = await prisma.produto.findMany({
       where: { id: { in: grupos.map((g) => g.produtoId) } },
       select: { id: true, nome: true },
@@ -189,7 +200,7 @@ export async function montarGrafico(
     return {
       tipo: 'bar',
       labels: grupos.map((g) => (nomes.get(g.produtoId) ?? g.produtoId).slice(0, 18)),
-      values: grupos.map((g) => centavos(g._sum.total)),
+      values: grupos.map((g) => centavos(g.total)),
     };
   }
 
@@ -210,6 +221,7 @@ export async function montarGrafico(
     const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(v.createdAt));
     linhas.push({ data: new Date(`${dia}T00:00:00Z`), valor: Number(v.total) });
   }
+  for (const d of await devolucoesDoGrafico()) linhas.push({ data: new Date(`${dataNoFuso(d.createdAt, null)}T00:00:00Z`), valor: -d.valor });
   const dias = agruparPorDia(linhas);
   return { tipo: 'line', labels: dias.labels, values: dias.values.map(centavos) };
 }

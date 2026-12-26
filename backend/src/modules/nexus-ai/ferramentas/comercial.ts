@@ -8,6 +8,8 @@ import { z } from 'zod';
 import { prisma } from '../../../lib/prisma.js';
 import type { ContextoIA, Ferramenta } from '../tipos.js';
 import { arred, periodo } from './geral.js';
+import { devolucoesDoPeriodo, devolvidoPor, devolvidoPorProduto, valorDevolvido } from '../../../lib/devolucoes.js';
+import { dataNoFuso } from '../../../lib/fuso.js';
 
 const N = (v: unknown) => Number(v ?? 0);
 const PERM = { modulo: 'vendas' as const, acao: 'visualizar' as const };
@@ -23,13 +25,20 @@ const whereVendas = (ctx: ContextoIA, j: { de: Date; ate: Date }, filialIdPedida
   return { empresaId: ctx.empresaId, createdAt: { gte: j.de, lte: j.ate }, ...(filialId ? { filialId } : {}) };
 };
 
+/** Devoluções feitas na janela, de vendas da filial pedida (ou da filial do usuário). */
+const devolucoesDe = (ctx: ContextoIA, j: { de: Date; ate: Date }, filialIdPedida?: string) => {
+  const filialId = filialIdPedida || ctx.filialLimite;
+  return devolucoesDoPeriodo(ctx.empresaId, { gte: j.de, lte: j.ate }, filialId ? { filialId } : {});
+};
+
 async function totais(ctx: ContextoIA, j: { de: Date; ate: Date }, filialId?: string) {
-  const [fin, outras] = await Promise.all([
+  const [fin, outras, devolvido] = await Promise.all([
     prisma.venda.aggregate({ where: { ...whereVendas(ctx, j, filialId), status: 'FINALIZADA' }, _count: { _all: true }, _sum: { total: true, desconto: true } }),
     prisma.venda.groupBy({ by: ['status'], where: { ...whereVendas(ctx, j, filialId), status: { in: ['CANCELADA', 'DEVOLVIDA', 'ESTORNADA'] } }, _count: { _all: true }, _sum: { total: true } }),
+    valorDevolvido(ctx.empresaId, { gte: j.de, lte: j.ate }, filialId || ctx.filialLimite ? { filialId: filialId || ctx.filialLimite! } : {}),
   ]);
   const qtd = fin._count._all; const fat = N(fin._sum.total);
-  return { vendas: qtd, faturamento: arred(fat), ticketMedio: qtd ? arred(fat / qtd) : 0, descontos: arred(N(fin._sum.desconto)), canceladasOuDevolvidas: outras.reduce((t, o) => t + o._count._all, 0), valorCanceladoOuDevolvido: arred(outras.reduce((t, o) => t + N(o._sum.total), 0)) };
+  return { vendas: qtd, faturamento: arred(fat - devolvido), devolucoesDeItens: arred(devolvido), ticketMedio: qtd ? arred(fat / qtd) : 0, descontos: arred(N(fin._sum.desconto)), canceladasOuDevolvidas: outras.reduce((t, o) => t + o._count._all, 0), valorCanceladoOuDevolvido: arred(outras.reduce((t, o) => t + N(o._sum.total), 0)) };
 }
 
 const filialArg = { filialId: { type: 'string' as const, description: 'ID da filial (opcional).' } };
@@ -68,6 +77,7 @@ export const vendasPorDia: Ferramenta<{ dias: number; filialId?: string }> = {
     const vendas = await prisma.venda.findMany({ where: { ...whereVendas(ctx, j, filialId), status: 'FINALIZADA' }, select: { total: true, createdAt: true, dataOperacional: true } });
     const porDia = new Map<string, { vendas: number; faturamento: number }>();
     for (const v of vendas) { const d = (v.dataOperacional ?? v.createdAt).toISOString().slice(0, 10); const x = porDia.get(d) ?? { vendas: 0, faturamento: 0 }; x.vendas++; x.faturamento += N(v.total); porDia.set(d, x); }
+    for (const d of await devolucoesDe(ctx, j, filialId)) { const dia = dataNoFuso(d.createdAt, null); const x = porDia.get(dia) ?? { vendas: 0, faturamento: 0 }; x.faturamento -= d.valor; porDia.set(dia, x); }
     const serie = [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dia, x]) => ({ dia, vendas: x.vendas, faturamento: arred(x.faturamento) }));
     const melhor = serie.reduce<typeof serie[number] | null>((m, x) => (!m || x.faturamento > m.faturamento ? x : m), null);
     const pior = serie.reduce<typeof serie[number] | null>((m, x) => (!m || x.faturamento < m.faturamento ? x : m), null);
@@ -87,9 +97,11 @@ export const vendasPorProduto: Ferramenta<{ dias: number; limite: number; ordem:
     const g = await prisma.vendaItem.groupBy({ by: ['produtoId'], where: { venda: { ...whereVendas(ctx, j, filialId), status: 'FINALIZADA' } }, _sum: { quantidade: true, total: true } });
     const prods = await prisma.produto.findMany({ where: { empresaId: ctx.empresaId, id: { in: g.map((x) => x.produtoId) } }, select: { id: true, nome: true, sku: true, unidade: true } });
     const nome = new Map(prods.map((p) => [p.id, p]));
-    const total = g.reduce((t, x) => t + N(x._sum.total), 0);
+    const devolvido = devolvidoPorProduto(await devolucoesDe(ctx, j, filialId));
+    const liquidos = g.map((x) => ({ produtoId: x.produtoId, quantidade: N(x._sum.quantidade) - (devolvido.get(x.produtoId)?.quantidade ?? 0), faturamento: N(x._sum.total) - (devolvido.get(x.produtoId)?.valor ?? 0) }));
+    const total = liquidos.reduce((t, x) => t + x.faturamento, 0);
     let acumulado = 0;
-    const porFat = g.map((x) => ({ produtoId: x.produtoId, quantidade: N(x._sum.quantidade), faturamento: N(x._sum.total) })).sort((a, b) => b.faturamento - a.faturamento)
+    const porFat = liquidos.sort((a, b) => b.faturamento - a.faturamento)
       .map((x) => { acumulado += x.faturamento; const fracao = total ? acumulado / total : 0; return { ...x, curva: fracao <= 0.8 ? 'A' : fracao <= 0.95 ? 'B' : 'C' }; });
     const itens = porFat.map((x) => ({ nome: nome.get(x.produtoId)?.nome ?? '(produto removido)', sku: nome.get(x.produtoId)?.sku ?? null, unidade: nome.get(x.produtoId)?.unidade ?? null, quantidade: arred(x.quantidade, 3), faturamento: arred(x.faturamento), participacaoPercentual: total ? arred((x.faturamento / total) * 100, 1) : 0, curva: x.curva }))
       .sort((a, b) => (ordem === 'QUANTIDADE' ? b.quantidade - a.quantidade : b.faturamento - a.faturamento));
@@ -109,6 +121,7 @@ export const margemPorProduto: Ferramenta<{ dias: number; limite: number; ordem:
     const itensVenda = await prisma.vendaItem.findMany({ where: { venda: { ...whereVendas(ctx, j, filialId), status: 'FINALIZADA' } }, select: { produtoId: true, quantidade: true, total: true, custoUnitario: true } });
     const acc = new Map<string, { fat: number; custo: number; qtd: number }>();
     for (const i of itensVenda) { const x = acc.get(i.produtoId) ?? { fat: 0, custo: 0, qtd: 0 }; x.fat += N(i.total); x.custo += N(i.custoUnitario) * N(i.quantidade); x.qtd += N(i.quantidade); acc.set(i.produtoId, x); }
+    for (const [id, d] of devolvidoPorProduto(await devolucoesDe(ctx, j, filialId))) { const x = acc.get(id) ?? { fat: 0, custo: 0, qtd: 0 }; x.fat -= d.valor; x.custo -= d.custo; x.qtd -= d.quantidade; acc.set(id, x); }
     const prods = await prisma.produto.findMany({ where: { empresaId: ctx.empresaId, id: { in: [...acc.keys()] } }, select: { id: true, nome: true, sku: true } });
     const nome = new Map(prods.map((p) => [p.id, p]));
     const itens = [...acc.entries()].map(([id, x]) => ({ nome: nome.get(id)?.nome ?? '(produto removido)', sku: nome.get(id)?.sku ?? null, quantidade: arred(x.qtd, 3), faturamento: arred(x.fat), custo: arred(x.custo), lucroBruto: arred(x.fat - x.custo), margemPercentual: x.fat ? arred(((x.fat - x.custo) / x.fat) * 100, 1) : null }))
@@ -128,9 +141,10 @@ export const vendasPorVendedor: Ferramenta<{ dias: number; filialId?: string }> 
   async executar(ctx, { dias, filialId }) {
     const j = janela(dias);
     const g = await prisma.venda.groupBy({ by: ['funcionarioId'], where: { ...whereVendas(ctx, j, filialId), status: 'FINALIZADA' }, _count: { _all: true }, _sum: { total: true } });
+    const devolvido = devolvidoPor(await devolucoesDe(ctx, j, filialId), (d) => d.funcionarioId ?? '');
     const funcs = await prisma.funcionario.findMany({ where: { empresaId: ctx.empresaId, id: { in: g.map((x) => x.funcionarioId).filter(Boolean) as string[] } }, select: { id: true, nome: true } });
     const nome = new Map(funcs.map((f) => [f.id, f.nome]));
-    const itens = g.map((x) => ({ vendedor: x.funcionarioId ? nome.get(x.funcionarioId) ?? '(removido)' : 'Sem vendedor', vendas: x._count._all, faturamento: arred(N(x._sum.total)), ticketMedio: x._count._all ? arred(N(x._sum.total) / x._count._all) : 0 })).sort((a, b) => b.faturamento - a.faturamento);
+    const itens = g.map((x) => ({ vendedor: x.funcionarioId ? nome.get(x.funcionarioId) ?? '(removido)' : 'Sem vendedor', vendas: x._count._all, faturamento: arred(N(x._sum.total) - (devolvido.get(x.funcionarioId ?? '') ?? 0)), ticketMedio: x._count._all ? arred(N(x._sum.total) / x._count._all) : 0 })).sort((a, b) => b.faturamento - a.faturamento);
     return { periodo: j.descricao, vendedores: itens };
   },
 };

@@ -16,6 +16,8 @@
 
 import { prisma } from '../../lib/prisma.js';
 import { normalizarFuso } from '../../lib/fuso.js';
+import { metasComVendas } from '../../lib/metas-vendas.js';
+import { rotatividadeDoPeriodo } from '../rh/rotatividade.service.js';
 
 export type Criticidade = 'Alta' | 'Média' | 'Baixa';
 
@@ -208,6 +210,8 @@ export type Coleta = {
   advertencias: Array<{ id: string; funcionarioId: string; tipo: string; data: Date }>;
   suspensoes: Array<{ id: string; funcionarioId: string; dias: number; inicio: Date }>;
   desligamentos: Array<{ id: string; funcionarioId: string; data: Date; tipoLabel: string }>;
+  /** Rotatividade do período em % (mesma conta do RH); `null` sem equipe para servir de base. */
+  rotatividade: number | null;
   /** Vendas finalizadas do período, por usuário (PDV → usuário → funcionário). */
   vendasPorUsuario: Map<string, { qtd: number; total: number }>;
   metas: Array<{ id: string; tipo: string; periodo: string; setorId: string | null; funcionarioId: string | null; metaValor: number; realizado: number; percentual: number; status: string }>;
@@ -293,7 +297,7 @@ export async function coletarRadar(empresaId: string, janela: Janela): Promise<C
         where: { empresaId, status: 'FINALIZADA', createdAt: { gte: inicio, lte: fim }, funcionarioId: { not: null } },
         select: { funcionarioId: true, total: true },
       }),
-      prisma.meta.findMany({ where: { empresaId }, select: { id: true, tipo: true, periodo: true, setorId: true, funcionarioId: true, metaValor: true, realizado: true, percentual: true, status: true } }),
+      prisma.meta.findMany({ where: { empresaId }, select: { id: true, empresaId: true, tipo: true, periodo: true, filialId: true, setorId: true, funcionarioId: true, metaValor: true, realizado: true, percentual: true, status: true } }),
       prisma.estoque.findMany({
         where: { empresaId },
         select: { quantidade: true, produto: { select: { nome: true, estoqueMinimo: true } }, filial: { select: { nome: true } } },
@@ -359,7 +363,12 @@ export async function coletarRadar(empresaId: string, janela: Janela): Promise<C
     }
   }
 
-  return montarColeta({ empresaId, janela, inicio, fuso, nomeSetorPorId, funcionarios: leituraFuncionarios, pontos, advertencias, suspensoes, desligamentos, vendas, metas, estoques, clientes, avaliacoes, pesquisas, gamificacao, acoes, planosDesenvolvimento });
+  const [rotatividade, metasApuradas] = await Promise.all([
+    rotatividadeDoPeriodo(empresaId, { inicio, fim }),
+    metasComVendas(empresaId, metas),
+  ]);
+
+  return montarColeta({ empresaId, janela, inicio, fuso, nomeSetorPorId, funcionarios: leituraFuncionarios, pontos, advertencias, suspensoes, desligamentos, rotatividade: rotatividade.percentual, vendas, metas: metasApuradas, estoques, clientes, avaliacoes, pesquisas, gamificacao, acoes, planosDesenvolvimento });
 }
 
 
@@ -368,7 +377,7 @@ function montarColeta(c: {
   empresaId: string; janela: Janela; inicio: Date; fuso: string;
   nomeSetorPorId: Map<string, string>;
   funcionarios: FuncionarioLeitura[]; pontos: PontoLeitura[];
-  advertencias: any[]; suspensoes: any[]; desligamentos: any[];
+  advertencias: any[]; suspensoes: any[]; desligamentos: any[]; rotatividade: number | null;
   vendas: Array<{ funcionarioId: string | null; total: unknown }>;
   metas: any[]; estoques: any[]; clientes: any[]; avaliacoes: any[]; pesquisas: any[];
   gamificacao: any[]; acoes: any[];
@@ -451,7 +460,7 @@ function montarColeta(c: {
 
   return {
     empresaId, janela, fuso: c.fuso, nomeSetorPorId: c.nomeSetorPorId,
-    funcionarios, pontos, advertencias, suspensoes, desligamentos, vendasPorUsuario,
+    funcionarios, pontos, advertencias, suspensoes, desligamentos, rotatividade: c.rotatividade, vendasPorUsuario,
     metas: (metas as any[]).map((m) => ({
       id: m.id, tipo: m.tipo, periodo: m.periodo, setorId: m.setorId, funcionarioId: m.funcionarioId,
       metaValor: num(m.metaValor), realizado: num(m.realizado), percentual: num(m.percentual), status: m.status,

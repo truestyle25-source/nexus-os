@@ -167,30 +167,32 @@ export async function importacaoRoutes(app: FastifyInstance) {
       throw e;
     }
     const empresaId = req.user.empresaId;
-    const cond = condicaoPeriodoVenda(periodo, periodo.de || periodo.ate ? await fusoDaEmpresa(empresaId) : null);
-    const where:any = { empresaId };
-    if (cond) where.AND = [cond];
+    const fuso = periodo.de || periodo.ate ? await fusoDaEmpresa(empresaId) : null;
+    const cond = condicaoPeriodoVenda(periodo, fuso);
+    const base:any = { empresaId };
     // Escopo de filial (P3): limitado vê só a sua filial; pedir outra → 403.
     const filialEfetiva = filtroDeFilial(await filialDoUsuario(req.user.id, empresaId, GESTAO_RELATORIOS), filialId);
-    if (filialEfetiva) where.filialId = filialEfetiva;
-    if (setorId) where.setorId = setorId;
-    if (funcionarioId) where.funcionarioId = funcionarioId;
-    if (clienteId) where.clienteId = clienteId;
-    if (produtoId) where.itens = { some: { produtoId } };
+    if (filialEfetiva) base.filialId = filialEfetiva;
+    if (setorId) base.setorId = setorId;
+    if (funcionarioId) base.funcionarioId = funcionarioId;
+    if (clienteId) base.clienteId = clienteId;
+    if (produtoId) base.itens = { some: { produtoId } };
+    const where = cond ? { ...base, AND: [cond] } : base;
     // A lista mostra todas as vendas (com o status de cada uma), até 500.
     const vendas = await prisma.venda.findMany({ where, include: { itens: { include: { } }, cliente: true }, orderBy: { createdAt: 'desc' }, take: 500 });
     const totalNoPeriodo = await prisma.venda.count({ where });
     const truncado = totalNoPeriodo > vendas.length;
     // Faturamento: só FINALIZADAS, do período INTEIRO (somado no banco), em
     // centavos. Antes somava a fatia de 500 da lista, com canceladas dentro.
-    const t = await totaisVendas(where);
+    const t = await totaisVendas(empresaId, base, periodo, fuso);
     return {
       vendas, total: vendas.length, totalNoPeriodo, truncado,
       faturamento: t.faturamento,
+      devolucoes: t.devolucoes,
       quantidadeFinalizadas: t.quantidade,
       ticketMedio: t.ticketMedio,
       canceladas: t.canceladas,
-      regra: 'Faturamento, ticket e quantidade contam só vendas FINALIZADAS do período inteiro; canceladas, estornadas e devolvidas vêm em "canceladas". Data sem hora = dia operacional inteiro da filial.',
+      regra: 'Faturamento, ticket e quantidade contam só vendas FINALIZADAS do período inteiro; canceladas, estornadas e devolvidas vêm em "canceladas". O faturamento já desconta os itens devolvidos no período. Data sem hora = dia operacional inteiro da filial.',
       filtros: { dataInicio, dataFim, filialId, setorId, funcionarioId, produtoId, clienteId }, exportavel: true, secao: '33 Relatórios com filtros',
     };
   });

@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { prisma } from '../../lib/prisma.js';
+import { valorDevolvido } from '../../lib/devolucoes.js';
+import { metasComVendas } from '../../lib/metas-vendas.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { temPermissao } from '../../lib/permissoes.js';
 import { createRateLimiter } from '../../middlewares/rateLimiter.js';
@@ -130,7 +132,8 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
       const ontem = new Date(hoje);
       ontem.setDate(ontem.getDate() - 1);
 
-      const [vendasHoje, vendasOntem, estoques, financeiroHoje, metasBaixas] = await Promise.all([
+      const doLimite = limite ? { filialId: limite } : {};
+      const [vendasHoje, vendasOntem, estoques, financeiroHoje, metas, devolvidoHoje, devolvidoOntem] = await Promise.all([
         prisma.venda.findMany({
           where: { empresaId, createdAt: { gte: hoje, lt: amanha }, status: 'FINALIZADA', ...(limite ? { filialId: limite } : {}) },
           include: { itens: { select: { produtoId: true, quantidade: true } } },
@@ -146,13 +149,16 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
           where: { empresaId, createdAt: { gte: hoje, lt: amanha } },
         }),
         prisma.meta.findMany({
-          where: { empresaId, percentual: { lt: 70 }, ...(limite ? { filialId: limite } : {}) },
+          where: { empresaId, ...doLimite },
         }),
+        valorDevolvido(empresaId, { gte: hoje, lt: amanha }, doLimite),
+        valorDevolvido(empresaId, { gte: ontem, lt: hoje }, doLimite),
       ]);
+      const metasBaixas = (await metasComVendas(empresaId, metas)).filter((m) => Number(m.percentual) < 70);
 
       const baixoReal = estoques.filter((e) => e.quantidade <= e.produto.estoqueMinimo);
-      const faturamentoOntem = vendasOntem.reduce((s, v) => s + Number(v.total), 0);
-      const faturamentoHoje = vendasHoje.reduce((s, v) => s + Number(v.total), 0);
+      const faturamentoOntem = vendasOntem.reduce((s, v) => s + Number(v.total), 0) - devolvidoOntem;
+      const faturamentoHoje = vendasHoje.reduce((s, v) => s + Number(v.total), 0) - devolvidoHoje;
       const receitasHoje = financeiroHoje
         .filter((f) => f.tipo === 'RECEITA')
         .reduce((s, f) => s + Number(f.valor), 0);
@@ -285,11 +291,11 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
       const mesAtual = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
 
       const [estoque] = await prisma.$queryRaw<Array<{ sem: bigint; baixo: bigint }>>`
-        SELECT COUNT(*) FILTER (WHERE e.quantidade = 0) AS sem,
+        SELECT COUNT(*) FILTER (WHERE e.quantidade <= 0) AS sem,
                COUNT(*) FILTER (WHERE e.quantidade > 0 AND e.quantidade <= p."estoqueMinimo") AS baixo
           FROM "Estoque" e
           JOIN "Produto" p ON p.id = e."produtoId"
-         WHERE e."empresaId" = ${empresaId}`;
+         WHERE e."empresaId" = ${empresaId} AND p.status = 'ATIVO' AND p."controlaEstoque"`;
       const [caixas, comandas, inventarios, metas, compras] = await Promise.all([
         prisma.caixa.findMany({
           where: { empresaId, status: 'ABERTO', abertoEm: { lt: horasAtras(16) } },
@@ -307,8 +313,7 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
           orderBy: { criadoEm: 'asc' },
         }),
         prisma.meta.findMany({
-          where: { empresaId, status: { notIn: ['PAUSADA', 'ATINGIDA'] }, percentual: { lt: 100 } },
-          select: { periodo: true },
+          where: { empresaId, status: { not: 'PAUSADA' } },
         }),
         prisma.compra.findMany({
           where: { empresaId, status: { in: ['SOLICITADA', 'PEDIDO'] }, createdAt: { lt: horasAtras(24 * 7) } },
@@ -316,7 +321,7 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
           orderBy: { createdAt: 'asc' },
         }),
       ]);
-      const metasVencidas = metas.filter((m) => /^\d{4}-\d{2}$/.test(m.periodo) && m.periodo < mesAtual);
+      const metasVencidas = (await metasComVendas(empresaId, metas)).filter((m) => m.status !== 'ATINGIDA' && Number(m.percentual) < 100 && /^\d{4}-\d{2}$/.test(m.periodo) && m.periodo < mesAtual);
       const dias = (d: Date) => Math.max(1, Math.floor((agora.getTime() - d.getTime()) / 86_400_000));
       const desde = (d: Date | undefined) => (d ? ` O mais antigo está assim há ${dias(d)} dia(s).` : '');
 
@@ -523,7 +528,7 @@ export async function iaRoutes(app: FastifyInstance): Promise<void> {
       }
 
       // SE meta < 70% ENTÃO gerar alerta
-      const metas = await prisma.meta.findMany({ where: { empresaId } });
+      const metas = await metasComVendas(empresaId, await prisma.meta.findMany({ where: { empresaId } }));
       for (const meta of metas) {
         if (Number(meta.percentual) < 70 && Number(meta.percentual) > 0) {
           const existente = await prisma.alerta.findFirst({

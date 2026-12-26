@@ -16,7 +16,9 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { permissaoMiddleware } from '../../middlewares/auth.js';
 import { filialDoUsuario, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
-import { condicaoPeriodoVenda, instanteDoDiaLocal, lerLimite, lerPeriodo, STATUS_VENDA_FATURADA } from '../../lib/periodo-relatorio.js';
+import { devolucoesDoPeriodo, devolvidoPorProduto } from '../../lib/devolucoes.js';
+import { rotatividadeDoPeriodo } from '../rh/rotatividade.service.js';
+import { condicaoPeriodoVenda, filtroCreatedAt, instanteDoDiaLocal, lerLimite, lerPeriodo, STATUS_VENDA_FATURADA } from '../../lib/periodo-relatorio.js';
 import { fusoDaEmpresa, getEstoque, getFinanceiro, getVendas, type FonteRelatorio } from './relatorios.service.js';
 
 export const FONTES_PRONTAS = ['vendas', 'financeiro', 'estoque', 'rh', 'dre', 'rentabilidade'] as const;
@@ -59,8 +61,7 @@ export async function getRH(args: { empresaId: string; de?: string; ate?: string
     porSetor.set(setor, (porSetor.get(setor) ?? 0) + 1);
   }
   const setores = [...porSetor.entries()].sort((a, b) => b[1] - a[1]);
-  const media = ativos.length ? (ativos.length + desligamentos.length / 2) : 0;
-  const turnover = media > 0 ? ((admissoes.length + desligamentos.length) / 2 / media) * 100 : null;
+  const turnover = (await rotatividadeDoPeriodo(args.empresaId, { inicio, fim }, args.filialId)).percentual;
   const advertencias = await prisma.advertencia
     .count({ where: { empresaId: args.empresaId, ...(inicio || fim ? { data: { ...(inicio ? { gte: inicio } : {}), ...(fim ? { lte: fim } : {}) } } : {}) } })
     .catch(() => 0);
@@ -127,19 +128,24 @@ export async function getRentabilidade(args: { empresaId: string; de?: string; a
   });
   const custoPorProduto = new Map<string, number>();
   for (const i of itens) custoPorProduto.set(i.produtoId, (custoPorProduto.get(i.produtoId) ?? 0) + Number(i.custoUnitario) * Number(i.quantidade));
+  // O que foi devolvido no período sai da receita, do custo e da quantidade do produto.
+  const devolvido = devolvidoPorProduto(await devolucoesDoPeriodo(args.empresaId, filtroCreatedAt(p, fuso), args.filialId ? { filialId: args.filialId } : {}));
+  const vendido = new Map(grupos.map((g) => [g.produtoId, g._sum]));
+  const idsProdutos = [...new Set([...vendido.keys(), ...devolvido.keys()])];
   const produtos = await prisma.produto.findMany({
-    where: { id: { in: grupos.map((g) => g.produtoId) } },
+    where: { id: { in: idsProdutos } },
     select: { id: true, nome: true, categoria: { select: { nome: true } } },
   });
   const nomes = new Map(produtos.map((x) => [x.id, { nome: x.nome, categoria: x.categoria?.nome ?? 'Sem categoria' }]));
-  const linhas = grupos.map((g) => {
-    const receita = Number(g._sum.total ?? 0);
-    const custo = Math.round((custoPorProduto.get(g.produtoId) ?? 0) * 100) / 100;
+  const linhas = idsProdutos.map((produtoId) => {
+    const volta = devolvido.get(produtoId);
+    const receita = Math.round((Number(vendido.get(produtoId)?.total ?? 0) - (volta?.valor ?? 0)) * 100) / 100;
+    const custo = Math.round(((custoPorProduto.get(produtoId) ?? 0) - (volta?.custo ?? 0)) * 100) / 100;
     const lucro = Math.round((receita - custo) * 100) / 100;
     return {
-      produto: nomes.get(g.produtoId)?.nome ?? g.produtoId,
-      categoria: nomes.get(g.produtoId)?.categoria ?? '—',
-      quantidade: Number(g._sum.quantidade ?? 0),
+      produto: nomes.get(produtoId)?.nome ?? produtoId,
+      categoria: nomes.get(produtoId)?.categoria ?? '—',
+      quantidade: Number(vendido.get(produtoId)?.quantidade ?? 0) - (volta?.quantidade ?? 0),
       receita,
       custo,
       lucro,

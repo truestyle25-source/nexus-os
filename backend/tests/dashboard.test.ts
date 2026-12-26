@@ -238,7 +238,9 @@ async function main() {
     // (999%) mesmo com o período em 2026.
     const doPeriodo = lista.filter((m: any) => String(m.periodo) === mesCorr);
     ok('existe meta do mes corrente', doPeriodo.length === 1, `n=${doPeriodo.length}`);
-    ok('percentual do mes corrente e 40', Number(doPeriodo[0].percentual) === 40, `p=${doPeriodo[0].percentual}`);
+    // Meta de VENDAS soma as vendas do mes (350 de 1000), nao o valor gravado; sem venda no mes, vale o gravado.
+    const esperado = ontemNoMesCorrente ? 35 : 40;
+    ok(`percentual do mes corrente e ${esperado}`, Number(doPeriodo[0].percentual) === esperado, `p=${doPeriodo[0].percentual}`);
     ok('a meta de 2000-01percentual 999 nao e a do periodo', lista[0].periodo !== mesCorr, `lista0=${lista[0].periodo}`);
 
     console.log('\n8. Permissoes e token');

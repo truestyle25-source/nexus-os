@@ -103,6 +103,8 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
               estoqueMinimo: true,
               estoqueMaximo: true,
               validade: true,
+              status: true,
+              controlaEstoque: true,
               ...(podeVerCusto ? { custo: true, precoVenda: true } : { custo: false, precoVenda: false }),
               // Pais até o grupo (nível 0): a tela agrupa e filtra por grupo,
               // e o produto aponta para o subgrupo mais específico.
@@ -117,8 +119,11 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
       const valorTotal = podeVerCusto
         ? estoques.reduce((soma: number, e) => soma + Number(e.valorTotal ?? 0), 0)
         : 0;
-      const baixo = estoques.filter((e) => Number(e.quantidade) > 0 && Number(e.quantidade) <= Number(e.produto.estoqueMinimo));
-      const semEstoque = estoques.filter((e) => Number(e.quantidade) === 0);
+      // Ruptura e estoque baixo só fazem sentido para produto à venda que controla estoque:
+      // serviço e produto inativo ficam fora (a mesma regra do Painel do dono).
+      const controlados = estoques.filter((e) => e.produto.status === 'ATIVO' && e.produto.controlaEstoque);
+      const baixo = controlados.filter((e) => Number(e.quantidade) > 0 && Number(e.quantidade) <= Number(e.produto.estoqueMinimo));
+      const semEstoque = controlados.filter((e) => Number(e.quantidade) <= 0);
 
       const agora = new Date();
 

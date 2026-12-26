@@ -11,6 +11,8 @@ import { filialDoUsuario, GESTAO_FINANCEIRO } from '../../lib/escopo-filial.js';
 import { ehSoData, instanteDoDiaLocal } from '../../lib/periodo-relatorio.js';
 import { valoresEfetivos } from '../parametros/parametros.service.js';
 import { zDataOuInstante, zDia } from '../../lib/data-calendario.js';
+import { descontarValesRecebidos, devolucoesDoPeriodo, totalDevolvido } from '../../lib/devolucoes.js';
+import { apurarMeta, metasComVendas } from '../../lib/metas-vendas.js';
 
 /**
  * Categorias de lançamento que entram como DEDUÇÃO DA RECEITA, e não como
@@ -328,12 +330,13 @@ export async function gestaoRoutes(app: FastifyInstance) {
     }
     const proximos30 = new Date(hoje); proximos30.setDate(proximos30.getDate() + 30);
 
-    const realizados = await prisma.financeiro.findMany({
+    // A parte da venda paga com vale-troca não é dinheiro novo: sai das entradas.
+    const realizados = await descontarValesRecebidos(req.user.empresaId, await prisma.financeiro.findMany({
       // P7: realizado pela DATA DO PAGAMENTO (pagoEm); sem ela (vendas e
       // lançamentos antigos), pela data de criação — a mesma regra da IA.
       where: { empresaId: req.user.empresaId, status: 'PAGO', OR: [{ pagoEm: { gte: inicio, lte: fim } }, { pagoEm: null, createdAt: { gte: inicio, lte: fim } }] },
       orderBy: { createdAt: 'asc' },
-    });
+    }));
     // Contas em aberto que entram na projeção: PENDENTE com vencimento ATÉ +30 dias.
     // `VENCIDO` é DERIVADO na leitura (ver GET /financeiro) — o valor gravado é
     // PENDENTE — e a projeção precisa incluir a conta vencida, porque é
@@ -458,12 +461,19 @@ export async function gestaoRoutes(app: FastifyInstance) {
     // DESPESA: um lançamento de RECEITA com categoria "impostos" (estorno,
     // por exemplo) NÃO reduz a receita — ele já entra em `receitaBruta` pelo
     // próprio tipo, e descontá-lo aqui contaria o mesmo valor duas vezes.
-    const deducoesC = somaCentavos(despesas.filter((f:any)=>ehDeducao(f.categoria)));
+    // Devolução em dinheiro ou PIX já lança a despesa "devolucoes"; a que virou
+    // vale-troca não tem lançamento, então entra aqui. Sem ela, a venda nova paga
+    // com o vale contava o mesmo dinheiro duas vezes na receita.
+    const devolucoesPeriodo = await devolucoesDoPeriodo(req.user.empresaId, periodo, filialId ? { filialId } : {});
+    const valesC = Math.round(totalDevolvido(devolucoesPeriodo.filter((d) => d.destino === 'VALE_TROCA')).valor * 100);
+    const deducoesC = somaCentavos(despesas.filter((f:any)=>ehDeducao(f.categoria))) + valesC;
     const receitaLiquidaC = receitaBrutaC - deducoesC;
 
     // Custos = custo dos produtos vendidos - calcular pelas vendas no período
     const vendasPeriodo = await prisma.venda.findMany({ where: { empresaId: req.user.empresaId, createdAt: { gte: inicio, lte: fim }, status: 'FINALIZADA', ...(filialId?{filialId}:{}) }, include: { itens: true } });
-    const custosC = vendasPeriodo.reduce((s,v)=>s+v.itens.reduce((si,item)=>si+Number(item.custoUnitario)*Number(item.quantidade)*100,0),0);
+    const custosC = vendasPeriodo.reduce((s,v)=>s+v.itens.reduce((si,item)=>si+Number(item.custoUnitario)*Number(item.quantidade)*100,0),0)
+      // A peça devolvida voltou para o estoque: o custo dela não é custo de venda.
+      - totalDevolvido(devolucoesPeriodo).custo * 100;
 
     // P4: a MESMA regra de dedução (sem diferenciar caixa e acento) separa as
     // despesas operacionais — antes "Impostos" entrava nas duas linhas.
@@ -534,7 +544,8 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const { periodoInicio, periodoFim, filialId } = req.query as any;
     const inicio=periodoInicio?new Date(periodoInicio):new Date(new Date().getFullYear(),new Date().getMonth(),1); const fim=periodoFim?new Date(periodoFim):new Date();
     const vendas=await prisma.venda.findMany({where:{empresaId:req.user.empresaId,status:'FINALIZADA',createdAt:{gte:inicio,lte:fim},...(filialId?{filialId}:{})},include:{itens:true}});
-    const retorno=vendas.reduce((s,v)=>s+Number(v.total),0);
+    const devolvido=totalDevolvido(await devolucoesDoPeriodo(req.user.empresaId,{gte:inicio,lte:fim},filialId?{filialId}:{})).valor;
+    const retorno=vendas.reduce((s,v)=>s+Number(v.total),0)-devolvido;
     const compras=await prisma.compra.findMany({where:{empresaId:req.user.empresaId,status:'RECEBIDA',dataRecebimento:{gte:inicio,lte:fim}}});
     const investimento=compras.reduce((s,c)=>s+Number(c.valorTotal),0);
     const roi=investimento?((retorno-investimento)/investimento)*100:0;
@@ -568,16 +579,18 @@ export async function gestaoRoutes(app: FastifyInstance) {
     const where: any = { empresaId: req.user.empresaId };
     if (tipo) where.tipo = tipo;
     if (periodo) where.periodo = periodo;
-    if (status) where.status = status;
     if (filialId) where.filialId = filialId;
     if (setorId) where.setorId = setorId;
     if (funcionarioId) where.funcionarioId = funcionarioId;
     const escopo = await filtroMetas(req.user.id, req.user.empresaId);
     const filtro = escopo ? { AND: [where, escopo] } : where;
 
-    const metas = await prisma.meta.findMany({ where: filtro, orderBy: { percentual: 'desc' } });
-    const ranking = [...metas].sort((a, b) => Number(b.percentual) - Number(a.percentual));
-    return { metas, ranking };
+    // A situação das metas de venda é apurada na leitura: o filtro por status vem depois da conta.
+    const apuradas = await metasComVendas(req.user.empresaId, await prisma.meta.findMany({ where: filtro }));
+    const metas = apuradas
+      .filter((m) => !status || m.status === status)
+      .sort((a, b) => Number(b.percentual) - Number(a.percentual));
+    return { metas, ranking: metas };
   });
 
   app.post('/metas', { preHandler: [(app as any).authenticate, await permissaoMiddleware('metas', 'criar')] }, async (req: any) => {
@@ -610,10 +623,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
 
     const valorMeta = data.metaValor;
     const realizado = data.realizado ?? 0;
-    const percentualBruto = valorMeta > 0 ? (realizado / valorMeta) * 100 : 0;
-    const percentual = Math.min(999.99, Number(percentualBruto.toFixed(2)));
-    const diferenca = Number((realizado - valorMeta).toFixed(2));
-    const statusPadrao = percentual >= 100 ? 'ATINGIDA' : percentual >= 90 ? 'QUASE_ATINGIDA' : percentual < 75 ? 'EM_RISCO' : 'EM_ANDAMENTO';
+    const { percentual, diferenca, status: statusPadrao } = apurarMeta(realizado, valorMeta);
 
     const meta = await prisma.meta.create({
       data: {
@@ -642,7 +652,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
       origem: data.origem as any,
       ip: req.ip,
     });
-    return meta;
+    return (await metasComVendas(req.user.empresaId, [meta]))[0];
   });
 
   app.put('/metas/:id', { preHandler: [(app as any).authenticate, await permissaoMiddleware('metas', 'editar')] }, async (req: any, reply: any) => {
@@ -725,7 +735,7 @@ export async function gestaoRoutes(app: FastifyInstance) {
       ip: req.ip,
     });
 
-    return updated;
+    return (await metasComVendas(req.user.empresaId, [updated]))[0];
   });
 
   app.delete('/metas/:id', { preHandler: [(app as any).authenticate, await permissaoMiddleware('metas', 'excluir')] }, async (req: any, reply: any) => {
@@ -758,6 +768,10 @@ export async function gestaoRoutes(app: FastifyInstance) {
     });
     if (!existing) {
       return reply.status(404).send({ error: 'Meta não encontrada.' });
+    }
+
+    if ((await metasComVendas(req.user.empresaId, [existing]))[0].automatica) {
+      return reply.status(422).send({ error: 'O realizado desta meta vem das vendas do mês e se atualiza sozinho.' });
     }
 
     const schema = z.object({
@@ -805,6 +819,6 @@ export async function gestaoRoutes(app: FastifyInstance) {
       ip: req.ip,
     });
 
-    return updated;
+    return (await metasComVendas(req.user.empresaId, [updated]))[0];
   });
 }

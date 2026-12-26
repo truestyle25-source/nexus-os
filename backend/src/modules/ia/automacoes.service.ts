@@ -3,6 +3,7 @@
  * para ser usado também pelo agendador (`automacoes-agendador.ts`); a rota continua igual.
  */
 import { prisma } from '../../lib/prisma.js';
+import { metasComVendas } from '../../lib/metas-vendas.js';
 import { ErroDeNegocio } from '../../lib/erros.js';
 import { GESTAO_ESTOQUE, GESTAO_FINANCEIRO, GESTAO_RELATORIOS } from '../../lib/escopo-filial.js';
 
@@ -193,7 +194,7 @@ export async function executarRegrasCadastradas(empresaId: string): Promise<{
     seAtivas.has('estoque_min') || seAtivas.has('validade')
       ? await prisma.estoque.findMany({ where: { empresaId }, include: { produto: true, filial: true } })
       : [];
-  const metas = seAtivas.has('meta_70') ? await prisma.meta.findMany({ where: { empresaId } }) : [];
+  const metas = seAtivas.has('meta_70') ? await metasComVendas(empresaId, await prisma.meta.findMany({ where: { empresaId } })) : [];
 
   let totalDespesasHoje = 0;
   let media7dias = 0;

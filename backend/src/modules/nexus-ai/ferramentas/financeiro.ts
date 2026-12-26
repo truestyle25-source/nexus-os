@@ -10,16 +10,18 @@ import { prisma } from '../../../lib/prisma.js';
 import type { ContextoIA, Ferramenta } from '../tipos.js';
 import { arred } from './geral.js';
 import { janela, pct } from './comercial.js';
+import { descontarValesRecebidos, devolucoesDoPeriodo, totalDevolvido } from '../../../lib/devolucoes.js';
 
 const N = (v: unknown) => Number(v ?? 0);
 const PERM = { modulo: 'financeiro' as const, acao: 'visualizar' as const };
 const diasArg = (padrao: number, max = 365) => ({ dias: { type: 'integer' as const, description: `Período em dias (1 a ${max}). Padrão ${padrao}.` } });
 
 async function pagosNoPeriodo(ctx: ContextoIA, j: { de: Date; ate: Date }) {
-  return prisma.financeiro.findMany({
+  // Venda paga com vale-troca não é dinheiro que entrou.
+  return descontarValesRecebidos(ctx.empresaId, await prisma.financeiro.findMany({
     where: { empresaId: ctx.empresaId, status: 'PAGO', OR: [{ pagoEm: { gte: j.de, lte: j.ate } }, { pagoEm: null, createdAt: { gte: j.de, lte: j.ate } }] },
-    select: { tipo: true, categoria: true, valor: true },
-  });
+    select: { tipo: true, categoria: true, valor: true, vendaId: true, createdAt: true },
+  }));
 }
 
 export const resumoFinanceiro: Ferramenta<{ dias: number }> = {
@@ -113,13 +115,16 @@ export const resultadoPeriodo: Ferramenta<{ dias: number; comparar: boolean }> =
   permissao: { modulo: 'dre', acao: 'visualizar' },
   async executar(ctx, { dias, comparar }) {
     const calcular = async (j: { de: Date; ate: Date; descricao: string }) => {
-      const [vendas, itens, pagos] = await Promise.all([
+      const [vendas, itens, pagos, devolucoes] = await Promise.all([
         prisma.venda.aggregate({ where: { empresaId: ctx.empresaId, status: 'FINALIZADA', createdAt: { gte: j.de, lte: j.ate } }, _sum: { total: true } }),
         prisma.vendaItem.findMany({ where: { venda: { empresaId: ctx.empresaId, status: 'FINALIZADA', createdAt: { gte: j.de, lte: j.ate } } }, select: { quantidade: true, custoUnitario: true } }),
         pagosNoPeriodo(ctx, j),
+        devolucoesDoPeriodo(ctx.empresaId, { gte: j.de, lte: j.ate }),
       ]);
-      const receita = N(vendas._sum.total); const cmv = itens.reduce((s, i) => s + N(i.custoUnitario) * N(i.quantidade), 0);
-      const despesas = pagos.filter((p) => p.tipo === 'DESPESA').reduce((s, p) => s + N(p.valor), 0);
+      const volta = totalDevolvido(devolucoes);
+      const receita = N(vendas._sum.total) - volta.valor; const cmv = itens.reduce((s, i) => s + N(i.custoUnitario) * N(i.quantidade), 0) - volta.custo;
+      // A devolução em dinheiro ou PIX já saiu da receita acima: não conta de novo como despesa.
+      const despesas = pagos.filter((p) => p.tipo === 'DESPESA' && !(p.categoria === 'devolucoes' && p.vendaId)).reduce((s, p) => s + N(p.valor), 0);
       const bruto = receita - cmv; const resultado = bruto - despesas;
       return { periodo: j.descricao, receita: arred(receita), custoMercadorias: arred(cmv), lucroBruto: arred(bruto), margemBrutaPercentual: receita ? arred((bruto / receita) * 100, 1) : null, despesasPagas: arred(despesas), resultado: arred(resultado), margemLiquidaPercentual: receita ? arred((resultado / receita) * 100, 1) : null };
     };

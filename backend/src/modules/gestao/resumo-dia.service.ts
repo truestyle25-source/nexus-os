@@ -7,6 +7,7 @@
  * livre só é tentado com a janela aberta. Vale só com o parâmetro `ia.resumoCurtoWhatsapp` ligado.
  */
 import { prisma } from '../../lib/prisma.js';
+import { valorDevolvido } from '../../lib/devolucoes.js';
 import { dataNoFuso, instanteNaHoraLocal } from '../../lib/fuso.js';
 import { avisosDeReposicao } from '../compras/reposicao.service.js';
 
@@ -51,10 +52,11 @@ export async function resumoCurto(empresaId: string, p: { hora: string; filialId
   const dia = deHoje ? hoje : somarDias(hoje, -1);
   const inicio = instanteNaHoraLocal(dia, '00:00', fuso);
   const fim = deHoje ? agora : instanteNaHoraLocal(hoje, '00:00', fuso);
-  const [empresa, filial, vendas, contas, acabando] = await Promise.all([
+  const [empresa, filial, vendas, devolvido, contas, acabando] = await Promise.all([
     prisma.empresa.findUniqueOrThrow({ where: { id: empresaId }, select: { nome: true } }),
     p.filialId ? prisma.filial.findFirst({ where: { id: p.filialId, empresaId }, select: { nome: true } }) : null,
     prisma.venda.aggregate({ where: { ...filtro, status: 'FINALIZADA', createdAt: { gte: inicio, lt: fim } }, _sum: { total: true }, _count: { _all: true } }),
+    valorDevolvido(empresaId, { gte: inicio, lt: fim }, p.filialId ? { filialId: p.filialId } : {}),
     // Folga de um dia de cada lado; o dia certo sai de diaDoVencimento.
     prisma.financeiro.findMany({ where: { ...filtro, tipo: 'DESPESA', status: { in: ['PENDENTE', 'VENCIDO'] }, vencimento: { gte: new Date(agora.getTime() - 2 * DIA_MS), lte: new Date(agora.getTime() + 3 * DIA_MS) } }, select: { valor: true, vencimento: true } }),
     avisosDeReposicao(empresaId, { filialId: p.filialId, agora }),
@@ -62,7 +64,7 @@ export async function resumoCurto(empresaId: string, p: { hora: string; filialId
 
   const n = vendas._count._all;
   const quando = deHoje ? `de hoje (${diaMes(dia)}) até ${new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(agora)}` : `de ontem (${diaMes(dia)})`;
-  const textoVendas = n ? `${brl(Number(vendas._sum.total ?? 0))} em ${n} ${n === 1 ? 'venda' : 'vendas'}` : 'nenhuma venda';
+  const textoVendas = n ? `${brl(Math.max(0, Number(vendas._sum.total ?? 0) - devolvido))} em ${n} ${n === 1 ? 'venda' : 'vendas'}` : 'nenhuma venda';
 
   const nomes = acabando.slice(0, MAX_PRODUTOS).map((a) => `${umaLinha(a.nome, 40)} (${quandoAcaba(a.dias, a.saldo)})`);
   const resto = acabando.length - nomes.length;

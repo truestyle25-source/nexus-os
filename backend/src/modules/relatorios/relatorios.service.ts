@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { valorDevolvido } from '../../lib/devolucoes.js';
 import {
   centavos,
   condicaoPeriodoVenda,
@@ -6,6 +7,7 @@ import {
   lerPeriodo,
   STATUS_VENDA_FATURADA,
   STATUS_VENDA_SEM_RECEITA,
+  type PeriodoLido,
 } from '../../lib/periodo-relatorio.js';
 
 export type TipoRelatorio = 'vendas' | 'financeiro' | 'estoque' | 'geral';
@@ -70,23 +72,32 @@ export async function whereVendasPeriodo(args: { empresaId: string; de?: string;
  * Faturamento, ticket e quantidade contam só vendas FINALIZADAS; canceladas,
  * estornadas e devolvidas vêm à parte. Antes somava a fatia das 500 mais
  * recentes, com canceladas dentro.
+ *
+ * O faturamento desconta as devoluções FEITAS no período; o ticket médio e a
+ * quantidade continuam sobre as vendas. `base` são os filtros sem o período
+ * (a devolução é de um dia, a venda dela pode ser de outro).
  */
-export async function totaisVendas(where: Record<string, unknown>): Promise<{
+export async function totaisVendas(empresaId: string, base: Record<string, unknown>, periodo: PeriodoLido, fuso: string | null): Promise<{
   faturamento: number;
+  devolucoes: number;
   quantidade: number;
   ticketMedio: number;
   canceladas: { quantidade: number; valor: number };
 }> {
-  const [fat, canc] = await Promise.all([
+  const cond = condicaoPeriodoVenda(periodo, fuso);
+  const where = { AND: [{ empresaId }, base, ...(cond ? [cond] : [])] };
+  const [fat, canc, devolvido] = await Promise.all([
     prisma.venda.aggregate({ where: { AND: [where, { status: STATUS_VENDA_FATURADA }] } as never, _sum: { total: true }, _count: { _all: true } }),
     prisma.venda.aggregate({ where: { AND: [where, { status: { in: [...STATUS_VENDA_SEM_RECEITA] } }] } as never, _sum: { total: true }, _count: { _all: true } }),
+    valorDevolvido(empresaId, filtroCreatedAt(periodo, fuso), base as never),
   ]);
-  const faturamento = centavos(fat._sum.total);
+  const vendido = centavos(fat._sum.total);
   const quantidade = fat._count._all;
   return {
-    faturamento,
+    faturamento: centavos(vendido - devolvido),
+    devolucoes: centavos(devolvido),
     quantidade,
-    ticketMedio: quantidade ? centavos(faturamento / quantidade) : 0,
+    ticketMedio: quantidade ? centavos(vendido / quantidade) : 0,
     canceladas: { quantidade: canc._count._all, valor: centavos(canc._sum.total) },
   };
 }
@@ -100,6 +111,8 @@ function diaDaVenda(v: { dataOperacional: Date | null; createdAt: Date }): strin
 
 export async function getVendas(args: { empresaId: string; de?: string; ate?: string; filialId?: string }): Promise<FonteRelatorio> {
   const where = await whereVendasPeriodo(args);
+  const periodo = lerPeriodo(args.de, args.ate);
+  const fuso = periodo.de || periodo.ate ? await fusoDaEmpresa(args.empresaId) : null;
   const [vendas, t] = await Promise.all([
     prisma.venda.findMany({
       where: where as never,
@@ -107,7 +120,7 @@ export async function getVendas(args: { empresaId: string; de?: string; ate?: st
       orderBy: { createdAt: 'desc' },
       take: 50,
     }),
-    totaisVendas(where),
+    totaisVendas(args.empresaId, args.filialId ? { filialId: args.filialId } : {}, periodo, fuso),
   ]);
   // Os KPIs vêm do período inteiro (agregado no banco), então não há recorte:
   // total e totalNoPeriodo descrevem as vendas FINALIZADAS do período.
@@ -121,7 +134,7 @@ export async function getVendas(args: { empresaId: string; de?: string; ate?: st
     totalNoPeriodo: t.quantidade,
     faturamento: t.faturamento,
     kpis: [
-      { label: 'Faturamento', valor: `R$ ${t.faturamento.toFixed(2)}`, delta: `${t.quantidade} vendas finalizadas`, subiu: t.quantidade > 0 },
+      { label: 'Faturamento', valor: `R$ ${t.faturamento.toFixed(2)}`, delta: t.devolucoes ? `já sem R$ ${t.devolucoes.toFixed(2)} de devoluções` : `${t.quantidade} vendas finalizadas`, subiu: t.quantidade > 0 },
       { label: 'Ticket médio', valor: `R$ ${t.ticketMedio.toFixed(2)}`, delta: 'vendas finalizadas', subiu: t.ticketMedio > 0 },
       { label: 'Qtd vendas', valor: String(t.quantidade), delta: fora, subiu: t.quantidade > 0 },
     ],

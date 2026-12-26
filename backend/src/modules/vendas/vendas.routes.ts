@@ -22,6 +22,7 @@ import { classificarErro } from '../../lib/resposta-erro.js';
 import { filialDoUsuario, exigirFilialPermitida, filtroDeFilial, GESTAO_PDV_VENDAS } from '../../lib/escopo-filial.js';
 import { lerAutorizacaoSupervisor, consumirAutorizacao, supervisorAindaPode, ehSupervisorDeCaixa } from '../pdv/autorizacao-supervisor.js';
 import { dataNoFuso, dataOperacionalDate } from '../../lib/fuso.js';
+import { devolucoesDoPeriodo, devolvidoPor } from '../../lib/devolucoes.js';
 import { cartaoDisponivel, mensagemCartaoSemProvedor, mensagemPixProviderIndisponivel, pixDisponivel, verificarCartaoParaVenda, verificarPagamentoPix } from '../payments/pixProvider.js';
 import { expandirKitParaVenda, produtoEhTipoKit } from '../produtos/kit.service.js';
 import { reservadoPeloClube } from '../clube/loja-clube.service.js';
@@ -1140,12 +1141,7 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         });
         await tx.indicadorDiario.update({ where: { id: indicador.id }, data: { ticketMedio: Number(indicador.faturamento) / indicador.qtdVendas } });
 
-        const periodo = diaOperacional.slice(0, 7);
-        const metas = await tx.meta.findMany({ where: { empresaId: user.empresaId, tipo: 'VENDAS', periodo } });
-        for (const meta of metas) {
-          const novo = Number(meta.realizado) + total;
-          await tx.meta.update({ where: { id: meta.id }, data: { realizado: novo, percentual: Number(meta.metaValor) ? (novo / Number(meta.metaValor)) * 100 : 0, diferenca: novo - Number(meta.metaValor) } });
-        }
+        // As metas de venda não são gravadas aqui: o realizado é somado na leitura (lib/metas-vendas.ts).
 
         // A parte no crediário já virou contas a receber (uma por parcela); aqui entra só o recebido.
         if (arred2(total - valorCrediario) > 0) await tx.financeiro.create({
@@ -1447,13 +1443,6 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
           await tx.indicadorDiario.update({ where: { id: indicador.id }, data: { faturamento, qtdVendas: qtd, ticketMedio: qtd ? faturamento / qtd : 0 } });
         }
 
-        const periodo = diaOperacional.slice(0, 7);
-        const metas = await tx.meta.findMany({ where: { empresaId: user.empresaId, tipo: 'VENDAS', periodo } });
-        for (const meta of body.estornarFinanceiro ? metas : []) {
-          const novo = Math.max(0, Number(meta.realizado) - Number(venda.total));
-          await tx.meta.update({ where: { id: meta.id }, data: { realizado: novo, percentual: Number(meta.metaValor) ? (novo / Number(meta.metaValor)) * 100 : 0, diferenca: novo - Number(meta.metaValor) } });
-        }
-
         if (body.estornarFinanceiro && venda.clienteId) {
           // Agregação no banco (antes: TODAS as vendas do cliente eram carregadas na memória a cada cancelamento).
           const agregado = await tx.venda.aggregate({ where: { empresaId: user.empresaId, clienteId: venda.clienteId, status: 'FINALIZADA' }, _sum: { total: true }, _count: { _all: true }, _max: { createdAt: true } });
@@ -1550,10 +1539,20 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       // P3 — usuário limitado à filial vê só os números da própria filial.
       const limiteFilial = await filialDoUsuario(user.id, user.empresaId, GESTAO_PDV_VENDAS);
       const daFilial = limiteFilial ? { filialId: limiteFilial } : {};
-      const indicadores = await prisma.indicadorDiario.findMany({ where: { empresaId: user.empresaId, ...daFilial }, orderBy: { data: 'desc' }, take: 30 });
+      const gravados = await prisma.indicadorDiario.findMany({ where: { empresaId: user.empresaId, ...daFilial }, orderBy: { data: 'desc' }, take: 30 });
+      // IndicadorDiario guarda o que foi vendido. O que voltou sai do faturamento no dia da
+      // devolução; quantidade e ticket médio continuam sobre as vendas feitas.
+      // 62 dias cobrem as duas janelas de 30 dias comparadas abaixo.
+      const desdeDevolucoes = new Date(Math.min(gravados.at(-1)?.data.getTime() ?? Infinity, Date.now() - 62 * 86_400_000));
+      const devolucoes = await devolucoesDoPeriodo(user.empresaId, { gte: desdeDevolucoes }, daFilial);
+      const devolvidoNoDia = devolvidoPor(devolucoes, (d) => `${d.filialId}|${dataNoFuso(d.createdAt)}`);
+      const indicadores = gravados.map((i) => {
+        const volta = devolvidoNoDia.get(`${i.filialId}|${i.data.toISOString().slice(0, 10)}`);
+        return volta ? { ...i, faturamento: arred2(Number(i.faturamento) - volta) } : i;
+      });
       const faturamento = indicadores.reduce((s, i) => s + Number(i.faturamento), 0);
       const qtdVendas = indicadores.reduce((s, i) => s + i.qtdVendas, 0);
-      const ticketMedio = qtdVendas ? faturamento / qtdVendas : 0;
+      const ticketMedio = qtdVendas ? gravados.reduce((s, i) => s + Number(i.faturamento), 0) / qtdVendas : 0;
       const [ultimo, anterior] = [indicadores[0], indicadores[1]];
       const crescimento = anterior && Number(anterior.faturamento) !== 0
         ? ((Number(ultimo?.faturamento || 0) - Number(anterior.faturamento)) / Number(anterior.faturamento)) * 100
@@ -1588,7 +1587,10 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
         const linhas = indicadoresJanela.filter((i) => i.data >= de && (!ate || i.data < ate));
         const bruto = linhas.reduce((s, i) => s + Number(i.faturamento), 0);
         const qtd = linhas.reduce((s, i) => s + i.qtdVendas, 0);
-        return { faturamento: bruto, qtdVendas: qtd, ticketMedio: qtd ? bruto / qtd : 0 };
+        const volta = devolucoes
+          .filter((d) => { const dia = new Date(`${dataNoFuso(d.createdAt)}T00:00:00Z`); return dia >= de && (!ate || dia < ate); })
+          .reduce((s, d) => s + d.valor, 0);
+        return { faturamento: arred2(bruto - volta), qtdVendas: qtd, ticketMedio: qtd ? bruto / qtd : 0 };
       };
 
       const periodo = somarJanela(inicioPeriodo, null);
@@ -1596,7 +1598,9 @@ export async function vendasRoutes(app: FastifyInstance): Promise<void> {
       const porStatus = normalizarContagemPorStatus(gruposPeriodo);
       const porStatusAnterior = normalizarContagemPorStatus(gruposAnterior);
       const canceladasEstornos = contarCanceladasEstornos(porStatus);
-      const faturamentoHoje = Number(indicadores.find((i) => i.data.getTime() === hojeUtc.getTime())?.faturamento ?? 0);
+      const vendidoHoje = Number(gravados.find((i) => i.data.getTime() === hojeUtc.getTime())?.faturamento ?? 0);
+      const devolvidoHoje = devolucoes.filter((d) => dataNoFuso(d.createdAt) === hojeUtc.toISOString().slice(0, 10)).reduce((s, d) => s + d.valor, 0);
+      const faturamentoHoje = arred2(vendidoHoje - devolvidoHoje);
 
       return {
         faturamento,

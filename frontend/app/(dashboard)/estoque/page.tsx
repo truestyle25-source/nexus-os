@@ -45,6 +45,8 @@ type EstoqueItem = {
     unidade?: string;
     custo?: number | string;
     estoqueMinimo?: number;
+    status?: string;
+    controlaEstoque?: boolean;
     validade?: string | null;
     categoria?: CategoriaComPai | null;
     tipoProduto?: { id: string; nome: string } | null;
@@ -224,6 +226,8 @@ const date = (value?: string | null) => formatDate(value);
 function statusOf(item: EstoqueItem) {
   const qtd = Number(item.quantidade || 0);
   const min = Number(item.produto?.estoqueMinimo || 0);
+  // Serviço e produto inativo não entram em falta (a mesma regra da contagem do servidor).
+  if (item.produto?.controlaEstoque === false || (item.produto?.status && item.produto.status !== 'ATIVO')) return { label: 'OK', cls: 'green' };
   if (qtd <= 0) return { label: 'RUPTURA', cls: 'red' };
   if (qtd <= min) return { label: 'BAIXO', cls: 'amber' };
   return { label: 'OK', cls: 'green' };
@@ -1122,7 +1126,7 @@ export default function EstoquePage() {
           <Kpi title="Produtos em ruptura" value={String(ruptures)} icon={<AlertTriangle />} trend="sem saldo" tone="red" onClick={() => { setTab('overview'); setStatus('RUPTURA'); }} />
           <Kpi title="Abaixo do mínimo" value={String(low)} icon={<TrendingDown />} trend="reposição" tone="amber" onClick={() => { setTab('overview'); setStatus('BAIXO'); }} />
           <Kpi title={"Parados há " + DIAS_PARADO + " dias"} value={String(stopped)} icon={<Clock3 />} trend={DIAS_PARADO + " dias"} tone="amber" />
-          <Kpi title="Giro médio" value={giro || '—'} icon={<RefreshCw />} trend={giro ? '30 dias' : 'sem vendas em 30 dias'} />
+          <Kpi title="Giro médio" value={giro || '—'} icon={<RefreshCw />} trend={giro ? '30 dias' : 'precisa de 15 dias de histórico'} />
         </div>
 
         <div className="nx-abas-fixas estoque-print-hide flex flex-wrap items-center gap-3 mb-5">
