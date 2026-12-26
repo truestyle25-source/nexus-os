@@ -64,13 +64,15 @@ import {
 } from 'lucide-react';
 
 import ModuleHeader from '@/components/ModuleHeader';
+import SeletorLoja from '@/components/SeletorLoja';
+import MeuRamo from '@/components/indicadores/MeuRamo';
+import { diasDoMes, ultimosMeses } from '@/lib/indicadores-ramo';
 import { EmptyState, Panel, SectionTitle } from '@/components/ui';
 import api, { getToken } from '@/lib/api';
 import { carregarPermissoes, pode } from '@/lib/permissoes';
 import { formatBRL, formatNumber, formatPct } from '@/lib/format';
 import {
   comFuso,
-  intervaloDoPreset,
   mensagemErro,
   type DashboardSerie,
   type DreDetalhes,
@@ -121,6 +123,9 @@ const PILL_VARIANTE: Record<Variante, string> = {
   destaque:
     'bg-[color-mix(in_srgb,var(--nx-amber)_10%,var(--nx-surface))] border-[color-mix(in_srgb,var(--nx-amber)_35%,var(--nx-border))] text-[var(--nx-amber)] hover:border-[var(--nx-amber)] hover:text-[var(--nx-ink)]',
 };
+
+const SELETOR =
+  'h-9 max-w-[220px] rounded-[12px] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-[12.5px] text-[var(--nx-ink)] outline-none focus:border-[var(--nx-accent)]';
 
 const PILL_ATIVO =
   'bg-[var(--nx-accent)] border-[var(--nx-accent)] text-[var(--nx-accent-ink)]';
@@ -1203,9 +1208,18 @@ function Secao({
  *  Página
  * ========================================================================== */
 type Modo = 'reais' | 'previa';
+type Aba = 'ramo' | 'relacao';
 
 export default function IndicadoresPage() {
   /* ---- estado ---------------------------------------------------------- */
+  /** Meu ramo = números do ramo da empresa; Relação = o caminho da venda até o ROI. */
+  const [aba, setAba] = useState<Aba>('ramo');
+  const [nomeRamo, setNomeRamo] = useState('');
+  const [lojaId, setLojaId] = useState('');
+  const meses = useMemo(() => ultimosMeses(), []);
+  const [mes, setMes] = useState(meses[0].valor);
+  /** Muda a cada "Atualizar", para a aba Meu ramo buscar de novo. */
+  const [versao, setVersao] = useState(0);
   const [modo, setModo] = useState<Modo>('reais');
   const [selecionadoId, setSelecionadoId] = useState<string>('vendas');
   /**
@@ -1299,12 +1313,16 @@ export default function IndicadoresPage() {
   }, [tooltip]);
 
   /* ---- dados ----------------------------------------------------------- */
+  // Trocar de loja ou de mês rápido: só a resposta da última escolha vale.
+  const pedido = useRef(0);
   const carregar = useCallback(async () => {
+    const este = ++pedido.current;
     setCarregando(true);
     setErro(null);
     try {
-      const { inicio, fim } = intervaloDoPreset('mes', '', '');
+      const { inicio, fim } = diasDoMes(mes);
       const params = {
+        ...(lojaId ? { filialId: lojaId } : {}),
         periodoInicio: comFuso(inicio, '00:00'),
         periodoFim: comFuso(fim, '23:59'),
       };
@@ -1319,6 +1337,7 @@ export default function IndicadoresPage() {
         veFinanceiro ? api.get<RoiResposta>('/roi', { params }) : Promise.resolve({ data: null }),
       ]);
 
+      if (este !== pedido.current) return;
       const falhas = [serie, dre, roi].filter((r) => r.status === 'rejected').length;
       if (falhas === 3) {
         setErro(mensagemErro((roi as PromiseRejectedResult).reason, 'Falha ao carregar os indicadores.'));
@@ -1335,16 +1354,16 @@ export default function IndicadoresPage() {
       );
       setSerie(serie.status === 'fulfilled' ? serie.value.data : null);
     } catch (e) {
-      setErro(mensagemErro(e, 'Falha ao carregar os indicadores.'));
+      if (este === pedido.current) setErro(mensagemErro(e, 'Falha ao carregar os indicadores.'));
     } finally {
-      setCarregando(false);
+      if (este === pedido.current) setCarregando(false);
     }
-  }, []);
+  }, [mes, lojaId]);
 
   useEffect(() => {
     if (!getToken()) return; // layout/middleware trata o redirecionamento
-    void carregar();
-  }, [carregar]);
+    if (aba === 'relacao') void carregar();
+  }, [carregar, aba]);
 
   /* ---- valores derivados ----------------------------------------------- */
   const todosOsNos = useMemo(
@@ -1560,11 +1579,20 @@ export default function IndicadoresPage() {
       <ModuleHeader
         kicker="Gestão"
         title="Indicadores"
-        subtitle="Relação entre os indicadores do negócio: da venda até o ROI e do marketing até CAC × LTV — calculados com dados reais da empresa."
+        subtitle={
+          aba === 'ramo'
+            ? 'Os números do seu ramo, calculados com os dados da empresa.'
+            : 'Relação entre os indicadores do negócio: da venda até o ROI e do marketing até CAC × LTV — calculados com dados reais da empresa.'
+        }
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <SeletorLoja value={lojaId} onChange={(id) => setLojaId(id)} className={SELETOR} />
+            <select value={mes} onChange={(e) => setMes(e.target.value)} className={SELETOR} aria-label="Mês">
+              {meses.map((m) => <option key={m.valor} value={m.valor}>{m.rotulo}</option>)}
+            </select>
+
             {/* Alternador de fonte: explícito e honesto */}
-            <div
+            {aba === 'relacao' && <div
               role="group"
               aria-label="Origem dos dados exibidos"
               className="flex items-center gap-1 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-2)] p-1"
@@ -1584,12 +1612,12 @@ export default function IndicadoresPage() {
                   {m === 'reais' ? 'Reais' : 'Prévia'}
                 </button>
               ))}
-            </div>
+            </div>}
 
             <button
               type="button"
-              onClick={() => void carregar()}
-              disabled={carregando}
+              onClick={() => (aba === 'ramo' ? setVersao((v) => v + 1) : void carregar())}
+              disabled={aba === 'relacao' && carregando}
               aria-label="Atualizar indicadores"
               className={clsx(
                 'flex h-9 w-9 items-center justify-center rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-2)]',
@@ -1597,11 +1625,32 @@ export default function IndicadoresPage() {
                 FOCO,
               )}
             >
-              <RefreshCw className={clsx('h-4 w-4', carregando && 'animate-spin')} />
+              <RefreshCw className={clsx('h-4 w-4', aba === 'relacao' && carregando && 'animate-spin')} />
             </button>
           </div>
         }
       />
+
+      <div role="tablist" aria-label="Partes da tela Indicadores" className="mb-6 flex flex-wrap gap-2">
+        {([['ramo', nomeRamo ? `Meu ramo: ${nomeRamo}` : 'Meu ramo'], ['relacao', 'Relação entre indicadores']] as Array<[Aba, string]>).map(([chave, rotulo]) => (
+          <button
+            key={chave}
+            type="button"
+            role="tab"
+            aria-selected={aba === chave}
+            onClick={() => setAba(chave)}
+            className={clsx(
+              'h-9 rounded-full border px-4 text-[12.5px] font-semibold transition-colors',
+              aba === chave ? 'bg-[var(--nx-accent)] border-[var(--nx-accent)] text-[#fff]' : 'border-[var(--nx-border)] bg-transparent text-[var(--nx-ink-2)] hover:text-[var(--nx-ink)]',
+              FOCO,
+            )}
+          >
+            {rotulo}
+          </button>
+        ))}
+      </div>
+
+      {aba === 'ramo' ? <MeuRamo key={versao} mes={mes} filialId={lojaId} onRamo={setNomeRamo} /> : (<>
 
       {previa && (
         <div
@@ -1847,6 +1896,8 @@ export default function IndicadoresPage() {
           </p>
         </div>
       )}
+
+      </>)}
 
       {/* Nota de rodapé de integridade dos dados */}
       <p className="mt-6 text-[11px] leading-relaxed text-[var(--nx-ink-3)]">

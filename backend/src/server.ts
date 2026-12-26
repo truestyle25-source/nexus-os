@@ -25,6 +25,7 @@ import { comprasRoutes } from './modules/compras/compras.routes.js';
 import { vendasRoutes } from './modules/vendas/vendas.routes.js';
 import { pdvRoutes } from './modules/pdv/pdv.routes.js';
 import { fluxoCaixaRoutes } from './modules/fluxo-caixa/fluxo-caixa.routes.js';
+import { indicadoresRoutes } from './modules/indicadores/indicadores.routes.js';
 import { gestaoRoutes } from './modules/gestao/gestao.routes.js';
 import { rhRoutes } from './modules/rh/rh.routes.js';
 // Ciclo 1 — Plano de Desenvolvimento DISC. Registro separado de `rhRoutes`
@@ -379,6 +380,7 @@ await app.register(alimentacaoRoutes);
 await app.register(monitorMesaRoutes);
 await app.register(gradeVendedoresRoutes);
 await app.register(deliveryRoutes);
+await app.register(indicadoresRoutes); // Tela Indicadores › Meu ramo
 await app.register(fase8Routes); // Fase 8: painel do dono, RH (escala/banco/folha), modelo por ramo
 await app.register(comandasRoutes);
 await app.register(cardapioFotoRoutes);

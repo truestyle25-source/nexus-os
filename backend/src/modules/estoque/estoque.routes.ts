@@ -63,8 +63,8 @@ export async function estoqueRoutes(app: FastifyInstance): Promise<void> {
         const filtroFilial = filialConsultada ? Prisma.sql`AND e."filialId" = ${filialConsultada}` : Prisma.empty;
         const [r] = await prisma.$queryRaw<Array<{ valor: Prisma.Decimal | null; baixo: bigint; sem: bigint }>>`
           SELECT COALESCE(SUM(e."valorTotal"), 0) AS valor,
-                 COUNT(*) FILTER (WHERE e.quantidade > 0 AND e.quantidade <= p."estoqueMinimo") AS baixo,
-                 COUNT(*) FILTER (WHERE e.quantidade = 0) AS sem
+                 COUNT(*) FILTER (WHERE p.status = 'ATIVO' AND p."controlaEstoque" AND e.quantidade > 0 AND e.quantidade <= p."estoqueMinimo") AS baixo,
+                 COUNT(*) FILTER (WHERE p.status = 'ATIVO' AND p."controlaEstoque" AND e.quantidade <= 0) AS sem
             FROM "Estoque" e
             JOIN "Produto" p ON p.id = e."produtoId"
            WHERE e."empresaId" = ${req.user.empresaId} ${filtroFilial}`;

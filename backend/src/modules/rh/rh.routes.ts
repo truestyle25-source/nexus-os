@@ -767,10 +767,14 @@ export async function rhRoutes(app: FastifyInstance) {
 
 
   app.get('/rh/indicadores', { preHandler: [(app as any).authenticate, await permissaoMiddleware('rh', 'visualizar')] }, async (req:any) => {
+    // Loja escolhida no Dashboard (sem ela, a empresa inteira).
+    const { filialId } = z.object({ filialId: z.string().max(60).optional() }).parse(req.query);
+    const daLoja = filialId ? { filialId } : {};
+    const pontoDaLoja = filialId ? { funcionario: { filialId } } : {};
     // Quadro = quem ainda trabalha na empresa. Desligados e arquivados não
     // entram: contá-los diluía o absenteísmo e o turnover.
-    const total = await prisma.funcionario.count({ where: { empresaId: req.user.empresaId, status: { notIn: [...FORA_DA_EMPRESA] } } });
-    const ativos = await prisma.funcionario.count({ where: { empresaId: req.user.empresaId, status: 'ATIVO' } });
+    const total = await prisma.funcionario.count({ where: { empresaId: req.user.empresaId, ...daLoja, status: { notIn: [...FORA_DA_EMPRESA] } } });
+    const ativos = await prisma.funcionario.count({ where: { empresaId: req.user.empresaId, ...daLoja, status: 'ATIVO' } });
     const porSetor = await prisma.departamento.findMany({ where: { empresaId: req.user.empresaId }, include: { _count: { select: { funcionarios: true } } } });
 
     // O DIA DE REFERÊNCIA É O ÚLTIMO EXPEDIENTE FECHADO (D-1), não hoje.
@@ -810,7 +814,7 @@ export async function rhRoutes(app: FastifyInstance) {
     const fimUTC = new Date(Date.UTC(inicioUTC.getUTCFullYear(), inicioUTC.getUTCMonth(), inicioUTC.getUTCDate() + 1));
 
     const pontosRef = await prisma.ponto.findMany({
-      where: { empresaId: req.user.empresaId, data: { gte: inicioUTC, lt: fimUTC } },
+      where: { empresaId: req.user.empresaId, ...pontoDaLoja, data: { gte: inicioUTC, lt: fimUTC } },
     });
     const faltas = pontosRef.filter(p=>p.falta).length;
     const atrasos = pontosRef.filter(p=>p.atrasoMinutos>0).length;
@@ -824,7 +828,7 @@ export async function rhRoutes(app: FastifyInstance) {
     // base do numerador, então o número significa "metade da empresa faltou".
     const absenteismo = total ? (faltas/total)*100 : 0;
     // Rotatividade do mês corrente: mesma conta do relatório pronto e do Radar.
-    const rotatividade = await rotatividadeDoPeriodo(req.user.empresaId, { inicio: new Date(new Date().getFullYear(), new Date().getMonth(), 1), fim: new Date() });
+    const rotatividade = await rotatividadeDoPeriodo(req.user.empresaId, { inicio: new Date(new Date().getFullYear(), new Date().getMonth(), 1), fim: new Date() }, filialId);
     const desligadosMes = rotatividade.desligamentos;
     const turnover = rotatividade.percentual ?? 0;
     // Série real dos últimos 6 meses para o gráfico do painel de Desempenho.
@@ -835,7 +839,7 @@ export async function rhRoutes(app: FastifyInstance) {
     for (let i = 5; i >= 0; i--) {
       const inicio = new Date(agora.getFullYear(), agora.getMonth() - i, 1);
       const fim = new Date(agora.getFullYear(), agora.getMonth() - i + 1, 1);
-      const faltasMes = await prisma.ponto.count({ where: { empresaId: req.user.empresaId, falta: true, data: { gte: inicio, lt: fim } } });
+      const faltasMes = await prisma.ponto.count({ where: { empresaId: req.user.empresaId, ...pontoDaLoja, falta: true, data: { gte: inicio, lt: fim } } });
       serieAbsenteismo.push({
         mes: inicio.toISOString().slice(0, 7),
         faltas: faltasMes,

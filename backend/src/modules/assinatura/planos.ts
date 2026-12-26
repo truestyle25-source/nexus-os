@@ -138,6 +138,7 @@ const ROTAS_DO_MODULO: Array<[RegExp, string, string[]?]> = [
   [/^\/(ia|api\/v1\/nexus-ai)(\/|$)/, 'ia'],
   [/^\/api\/v1\/compras\/foto(\/|$)/, 'ia'], // Fase 5 da IA: leitura da nota por foto
   [/^\/metas(\/|$)/, 'metas'],
+  [/^\/indicadores(\/|$)/, 'indicadores'],
   [/^\/(rh|funcionarios|cargos|departamentos)(\/|$)/, 'rh'],
   [/^\/lgpd\/funcionarios(\/|$)/, 'rh'],
   [/^\/ponto(\/|$)/, 'ponto'],
@@ -190,7 +191,7 @@ export function rotaNoPlano(modulos: string[] | null, url: string, metodo?: stri
 }
 
 export const NOME_MODULO: Record<string, string> = {
-  mesas: 'Mesas e cozinha', ia: 'IA NEXUS', metas: 'Metas', rh: 'RH', ponto: 'Ponto', 'radar-organizacional': 'Radar organizacional',
+  mesas: 'Mesas e cozinha', ia: 'IA NEXUS', metas: 'Metas', indicadores: 'Indicadores', rh: 'RH', ponto: 'Ponto', 'radar-organizacional': 'Radar organizacional',
   'central-integracoes': 'Marketplaces, WhatsApp e entrega por km',
   gondola: 'Balança', validade: 'Gôndola (validade, lote e perdas)', varejo: 'Gôndola (sugestão de compra, etiquetas e promoções)', moda: 'Moda (grade, vale-troca e comissão)', clube: 'NEXUS CLUB',
 };

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Bell, ChevronDown, Database, Download, RefreshCw } from 'lucide-react';
 
@@ -30,6 +30,7 @@ import {
   type SerieTotais,
 } from '@/lib/dashboard';
 import ModuleHeader from '@/components/ModuleHeader';
+import SeletorLoja from '@/components/SeletorLoja';
 import PrimeirosPassos from '@/components/assinatura/PrimeirosPassos';
 import { t as traduzir, tMenu } from '@/lib/i18n';
 import {
@@ -186,6 +187,9 @@ export default function Dashboard() {
   const [preset, setPreset] = useState<PresetKey>('mes');
   const [de, setDe] = useState('');
   const [ate, setAte] = useState('');
+  /** Loja escolhida no alto da tela ('' = todas). */
+  const [lojaId, setLojaId] = useState('');
+  const [lojaNome, setLojaNome] = useState('');
 
   const periodo = useMemo(() => intervaloDoPreset(preset, de, ate), [preset, de, ate]);
   const janelaAnterior = useMemo(
@@ -236,17 +240,23 @@ export default function Dashboard() {
     }
   }, []);
 
+  // Trocar de loja rápido: só a resposta da última escolha vale.
+  const pedido = useRef(0);
   const carregar = useCallback(async () => {
+    const este = ++pedido.current;
     setLoading(true);
     setFalhas({});
     const permissoes = await carregarPermissoes();
     const negados: Record<string, true> = {};
 
+    const daLoja = lojaId ? { filialId: lojaId } : {};
     const params = {
+      ...daLoja,
       periodoInicio: comFuso(periodo.inicio, '00:00'),
       periodoFim: comFuso(periodo.fim, '23:59'),
     };
     const paramsAnterior = {
+      ...daLoja,
       periodoInicio: comFuso(janelaAnterior.inicio, '00:00'),
       periodoFim: comFuso(janelaAnterior.fim, '23:59'),
     };
@@ -260,7 +270,7 @@ export default function Dashboard() {
         const { data } = await requisicao();
         return data;
       } catch (err: any) {
-        setFalhas((atual) => ({
+        if (este === pedido.current) setFalhas((atual) => ({
           ...atual,
           [chave]: mensagemErro(err, 'Não foi possível carregar este painel.'),
         }));
@@ -270,7 +280,7 @@ export default function Dashboard() {
 
     const [rStats, rSerie, rSerieAnterior, rFluxo, rDre, rRoi, rMetas, rEstoque, rRh, rAlertas] =
       await Promise.all([
-        busca('stats', () => api.get<DashboardStats>('/dashboard/stats')),
+        busca('stats', () => api.get<DashboardStats>('/dashboard/stats', { params: daLoja })),
         busca('serie', () => api.get<DashboardSerie>('/dashboard/serie', { params })),
         busca('serieAnterior', () =>
           api.get<DashboardSerie>('/dashboard/serie', { params: paramsAnterior }),
@@ -278,12 +288,13 @@ export default function Dashboard() {
         busca('fluxo', () => api.get<FluxoCaixa>('/fluxo-caixa', { params }), 'financeiro:visualizar'),
         busca('dre', () => api.get<{ detalhes: DreDetalhes }>('/dre', { params }), 'financeiro:visualizar'),
         busca('roi', () => api.get<RoiResposta>('/roi', { params }), 'financeiro:visualizar'),
-        busca('metas', () => api.get<{ metas: Meta[] }>('/metas')),
-        busca('estoque', () => api.get<EstoqueResposta>('/estoque', { params: { resumo: '1' } })),
-        busca('rh', () => api.get<RhResposta>('/rh/indicadores'), 'rh:visualizar'),
+        busca('metas', () => api.get<{ metas: Meta[] }>('/metas', { params: daLoja })),
+        busca('estoque', () => api.get<EstoqueResposta>('/estoque', { params: { resumo: '1', ...daLoja } })),
+        busca('rh', () => api.get<RhResposta>('/rh/indicadores', { params: daLoja }), 'rh:visualizar'),
         busca('alertas', () => api.get<Alerta[]>('/alertas')),
       ]);
 
+    if (este !== pedido.current) return;
     setSemPermissao(negados);
     setStats(rStats);
     setSerie(rSerie);
@@ -301,7 +312,7 @@ export default function Dashboard() {
       .get<{ itens?: PendenciaOperacao[] }>('/alertas/pendencias')
       .then(({ data }) => setPendencias(Array.isArray(data?.itens) ? data.itens : []))
       .catch(() => setPendencias([]));
-  }, [periodo.inicio, periodo.fim, janelaAnterior.inicio, janelaAnterior.fim]);
+  }, [periodo.inicio, periodo.fim, janelaAnterior.inicio, janelaAnterior.fim, lojaId]);
 
   const [autenticado, setAutenticado] = useState(false);
 
@@ -355,6 +366,7 @@ const kpiMeta = useMemo(() => {
 const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 0;
   const pctMeta = kpiMeta?.percentual != null ? Number(kpiMeta.percentual) : null;
   const lucroBrutoDre = dre && !semCusto ? dre.receitaLiquida - dre.custos : null;
+  const pontoEquilibrio = dre && dre.despesas > 0 && dre.margemBruta != null && dre.margemBruta > 0 ? dre.despesas / (dre.margemBruta / 100) : null;
   const ind = estoque?.indicadores;
 
   const statusDe = (chave: string) => {
@@ -477,8 +489,11 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
     {
       titulo: 'Ponto de Equilíbrio',
       formulaKey: 'Ponto de Equilíbrio',
-      valor: '—',
-      sub: 'Sem fonte: as despesas não são separadas em custos fixos e variáveis.',
+      // Mesma conta da tela Indicadores: quanto é preciso vender para a margem pagar as despesas.
+      valor: semCusto ? 'Sem permissão' : reais('dre', pontoEquilibrio),
+      sub: semCusto
+        ? 'Exige a permissão de ver custos.'
+        : subDe('dre', 'Despesas do período ÷ margem bruta.'),
     },
     {
       titulo: 'ROI',
@@ -518,7 +533,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
           : `${kpiMeta.tipo} • ${kpiMeta.periodo} • meta ${formatBRL(kpiMeta.metaValor)} • realizado ${formatBRL(kpiMeta.realizado)}`
         : metaForaDoPeriodo
           ? `Não há meta cadastrada para ${periodoDaMeta.slice(5, 7)}/${periodoDaMeta.slice(0, 4)}.`
-          : subDe('metas', 'Nenhuma meta cadastrada para esta empresa.'),
+          : subDe('metas', lojaId ? 'Nenhuma meta cadastrada para esta loja.' : 'Nenhuma meta cadastrada para esta empresa.'),
     },
   ];
 
@@ -564,6 +579,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
       <ModuleHeader
         title={traduzir('dash_titulo', 'Dashboard')}
         subtitle={traduzir('dash_subtitulo', 'Visão geral da empresa com os números reais do período.')}
+        action={<SeletorLoja value={lojaId} onChange={(id, nome) => { setLojaId(id); setLojaNome(nome); }} />}
       />
 
       <PrimeirosPassos />
@@ -652,7 +668,7 @@ const metaForaDoPeriodo = metasDoPeriodo.length === 0 && (metas ?? []).length > 
             type="button"
             onClick={() =>
               exportarCsv(
-                `dashboard-${periodo.inicio}-a-${periodo.fim}`,
+                `dashboard-${lojaNome ? `${lojaNome.replace(/[^\p{L}\p{N}]+/gu, "-")}-` : ""}${periodo.inicio}-a-${periodo.fim}`,
                 ['Indicador', 'Valor exibido', 'Base real'],
                 kpis.map((k) => [k.titulo, k.valor, k.sub]),
               )

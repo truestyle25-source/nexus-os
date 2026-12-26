@@ -1,7 +1,8 @@
 ﻿import { FastifyInstance } from "fastify"
 import { prisma } from "../../lib/prisma.js"
 import { permissaoMiddleware } from "../../middlewares/auth.js"
-import { filialDoUsuario, GESTAO_RELATORIOS } from "../../lib/escopo-filial.js"
+import { filialDoUsuario, filtroDeFilial, GESTAO_RELATORIOS } from "../../lib/escopo-filial.js"
+import { ErroDeNegocio } from "../../lib/erros.js"
 import { temPermissao } from "../../lib/permissoes.js"
 import { devolucoesDoPeriodo, totalDevolvido, valorDevolvido } from "../../lib/devolucoes.js"
 
@@ -81,7 +82,7 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
         }
 
         // Fase 4: quem está preso a uma filial (operador, estoquista, gerente de filial) vê só os números dela.
-        const filialId = await filialDoUsuario(req.user.id, empresaId, GESTAO_RELATORIOS)
+        const filialId = filtroDeFilial(await filialDoUsuario(req.user.id, empresaId, GESTAO_RELATORIOS), req.query?.filialId)
         const daFilial = filialId ? { filialId } : {}
 
         const agora = new Date()
@@ -157,6 +158,8 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
           usuariosAtivos
         }
       } catch (error) {
+        // Loja que a pessoa não pode ver: é recusa (403), não falha do servidor.
+        if (error instanceof ErroDeNegocio) throw error
         req.log.error({ err: error, evento: "erro_interno" }, "erro ao carregar estatísticas do dashboard")
 
         return res.status(500).send({
@@ -200,7 +203,7 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
         const porDia = granularidade !== "mes"
         const podeVerCusto = await temPermissao(req.user.id, "custos", "visualizar")
 
-        const filialId = await filialDoUsuario(req.user.id, empresaId, GESTAO_RELATORIOS)
+        const filialId = filtroDeFilial(await filialDoUsuario(req.user.id, empresaId, GESTAO_RELATORIOS), req.query?.filialId)
         const vendas = await prisma.venda.findMany({
           where: {
             empresaId,
@@ -368,6 +371,8 @@ export async function dashboardRealRoutes(app: FastifyInstance) {
           }
         }
       } catch (error) {
+        // Loja que a pessoa não pode ver: é recusa (403), não falha do servidor.
+        if (error instanceof ErroDeNegocio) throw error
         req.log.error({ err: error, evento: "erro_interno" }, "erro ao carregar série do dashboard")
 
         return res.status(500).send({

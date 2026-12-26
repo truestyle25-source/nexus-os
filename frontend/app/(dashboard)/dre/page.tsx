@@ -111,6 +111,7 @@ import {
 } from 'lucide-react';
 import api, { getToken } from '@/lib/api';
 import ModuleHeader from '@/components/ModuleHeader';
+import { useLojasDeConsulta } from '@/components/SeletorLoja';
 import { EmptyState, SectionTitle } from '@/components/ui';
 import { formatBRL, formatPct } from '@/lib/format';
 import {
@@ -196,6 +197,8 @@ type DreResposta = {
     origem: string;
   } | null;
   detalhes: DreDetalhes | null;
+  /** Só no DRE de uma loja: lançamentos da empresa toda, que não entram nele. */
+  geralDaEmpresa?: { receitas: number; deducoes: number; despesas: number };
 };
 
 /** Só os três períodos que fazem sentido para um DRE gerencial. */
@@ -1253,6 +1256,9 @@ export default function DrePage() {
 
   const [periodo, setPeriodo] = useState<PeriodoDre>('30d');
   const [comparar, setComparar] = useState(false);
+  const lojas = useLojasDeConsulta();
+  /** Loja do demonstrativo ('' = todas). */
+  const [lojaId, setLojaId] = useState('');
   const [dados, setDados] = useState<DreResposta | null>(null);
   const [anterior, setAnterior] = useState<DreResposta | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1287,17 +1293,19 @@ export default function DrePage() {
 
   const params = useMemo(
     () => ({
+      ...(lojaId ? { filialId: lojaId } : {}),
       periodoInicio: comFuso(intervalo.inicio, '00:00'),
       periodoFim: comFuso(intervalo.fim, '23:59'),
     }),
-    [intervalo],
+    [intervalo, lojaId],
   );
   const paramsAnterior = useMemo(
     () => ({
+      ...(lojaId ? { filialId: lojaId } : {}),
       periodoInicio: comFuso(janelaAnterior.inicio, '00:00'),
       periodoFim: comFuso(janelaAnterior.fim, '23:59'),
     }),
-    [janelaAnterior],
+    [janelaAnterior, lojaId],
   );
 
   const carregar = useCallback(async () => {
@@ -1423,10 +1431,10 @@ export default function DrePage() {
         // "Valor (BRL)" e o Excel mostrava R$ 38,20 como se fosse dinheiro.
         l.unidade,
       ]),
-      `dre-${intervalo.inicio}_a_${intervalo.fim}.csv`,
+      `dre-${lojaId ? `${(lojas.find((l) => l.id === lojaId)?.nome ?? 'loja').replace(/[^\p{L}\p{N}]+/gu, '-')}-` : ''}${intervalo.inicio}_a_${intervalo.fim}.csv`,
     );
     mostrarToast(`DRE exportada: ${linhas.length} linhas em CSV.`);
-  }, [d, linhas, intervalo, rotuloPeriodo, mostrarToast]);
+  }, [d, linhas, intervalo, rotuloPeriodo, mostrarToast, lojaId, lojas]);
 
   const alternarComparar = useCallback(() => setComparar((v) => !v), []);
   const mudarPeriodo = useCallback(
@@ -1450,6 +1458,28 @@ export default function DrePage() {
           subtitle="Demonstrativo de resultado calculado a partir dos dados reais de vendas, custo e despesas — sem números fictícios."
           action={
             <div className="flex flex-wrap items-center gap-2">
+              {lojas.length > 1 && (
+                <div className="relative">
+                  <select
+                    className="dre-field"
+                    value={lojaId}
+                    onChange={(e) => setLojaId(e.target.value)}
+                    aria-label="Loja"
+                  >
+                    <option value="">Todas as lojas</option>
+                    {lojas.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.nome}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/50"
+                    aria-hidden="true"
+                  />
+                </div>
+              )}
+
               <div className="relative">
                 <select
                   className="dre-field"
@@ -1656,6 +1686,11 @@ export default function DrePage() {
               competência · valores em BRL · período {diaBruto(intervalo.inicio)} a{' '}
               {diaBruto(intervalo.fim)} (fuso do navegador, {params.periodoInicio.slice(-6)})
             </p>
+            {!!dados?.geralDaEmpresa?.despesas && (
+              <p className="mt-2 text-[11px] leading-relaxed text-white/50">
+                {`Despesas gerais da empresa, sem loja definida, ficam fora do demonstrativo da loja: ${formatBRL(dados.geralDaEmpresa.despesas)} no período.`}
+              </p>
+            )}
           </>
         )}
       </main>
