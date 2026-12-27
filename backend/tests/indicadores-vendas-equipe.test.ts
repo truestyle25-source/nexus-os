@@ -6,6 +6,8 @@
  *  - ruptura não conta serviço nem produto inativo;
  *  - rotatividade é a mesma no RH, no relatório pronto e no Radar.
  */
+// O mesmo primeiro import do server.ts: as contas de "hoje" usam o fuso da loja também quando a máquina do teste está em UTC.
+import '../src/lib/fuso-processo.js';
 import 'dotenv/config';
 import Fastify from 'fastify';
 import jwt from '@fastify/jwt';
