@@ -150,12 +150,15 @@ test('NEXUS CLUB — cadastro e autenticação do consumidor', { skip: !BANCO_DE
       assert.ok(!JSON.stringify(r.b).includes(senha) && !JSON.stringify(r.b).includes(cpf));
     });
 
-    await t.test('e-mail ou CPF repetido: mesma resposta, nenhuma conta nova, dono avisado', async () => {
+    await t.test('e-mail ou CPF repetido: 409 "conta já existe" (sem dizer qual), nenhuma conta nova, dono avisado', async () => {
       const n = emails.length;
       const r1 = await cadastro({ email: `outro-${SUF}@teste.local` }); // mesmo CPF
       const r2 = await cadastro({ cpf: generateRandomValidCpf() });     // mesmo e-mail
-      assert.equal(r1.s, 202); assert.equal(r2.s, 202);
-      assert.equal(r1.b.message, r2.b.message);
+      assert.equal(r1.s, 409, JSON.stringify(r1.b)); assert.equal(r2.s, 409, JSON.stringify(r2.b));
+      assert.equal(r1.b.codigo, 'CONTA_EXISTENTE');
+      assert.equal(r1.b.error, r2.b.error, 'mesma mensagem para e-mail e para CPF repetido');
+      assert.match(r1.b.error, /Já existe uma conta com este e-mail ou CPF/);
+      assert.ok(!JSON.stringify(r1.b).includes(email) && !JSON.stringify(r1.b).includes(cpf), 'não revela os dados da conta existente');
       assert.equal(await prisma.contaConsumidor.count({ where: { OR: [{ email }, { email: `outro-${SUF}@teste.local` }] } }), 1);
       assert.equal(emails.slice(n).filter((e) => e.para === email && /Tentativa de cadastro/.test(e.assunto)).length, 2);
     });
