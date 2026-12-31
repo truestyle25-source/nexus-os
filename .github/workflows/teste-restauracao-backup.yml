@@ -11,6 +11,12 @@ on:
   schedule:
     - cron: '41 9 3 * *' # dia 3 de cada mês, 09:41 UTC (06:41 em Brasília), depois do backup diário
   workflow_dispatch:
+    inputs:
+      copia:
+        description: Qual cópia restaurar
+        type: choice
+        options: [principal, segunda]
+        default: principal
 
 permissions:
   contents: read
@@ -56,8 +62,18 @@ jobs:
           AWS_DEFAULT_REGION: ${{ secrets.BACKUP_S3_REGION || 'auto' }}
           ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
           BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          COPIA: ${{ inputs.copia || 'principal' }}
+          CHAVE2: ${{ secrets.BACKUP2_S3_ACCESS_KEY_ID }}
+          SEGREDO2: ${{ secrets.BACKUP2_S3_SECRET_ACCESS_KEY }}
+          REGIAO2: ${{ secrets.BACKUP2_S3_REGION || 'auto' }}
+          ENDPOINT2: ${{ secrets.BACKUP2_S3_ENDPOINT }}
+          BUCKET2: ${{ secrets.BACKUP2_S3_BUCKET }}
         run: |
           DIR="${{ runner.temp }}/guardado"; mkdir -p "$DIR"
+          if [ "$COPIA" = segunda ]; then # troca o conjunto inteiro: nunca cai na cópia principal sem avisar
+            [ -n "$CHAVE2" ] && [ -n "$SEGREDO2" ] && [ -n "$ENDPOINT2" ] && [ -n "$BUCKET2" ] || { echo "::error::Configure os segredos BACKUP2_S3_*."; exit 1; }
+            export AWS_ACCESS_KEY_ID=$CHAVE2 AWS_SECRET_ACCESS_KEY=$SEGREDO2 AWS_DEFAULT_REGION=$REGIAO2; ENDPOINT=$ENDPOINT2; BUCKET=$BUCKET2
+          fi
           [ -n "$BUCKET" ] && [ -n "$AWS_ACCESS_KEY_ID" ] || { echo "::error::Configure os segredos BACKUP_S3_* (docs/BACKUP_E_RECUPERACAO.md)."; exit 1; }
           ARGS=(); [ -n "$ENDPOINT" ] && ARGS=(--endpoint-url "$ENDPOINT")
           chave=$(aws "${ARGS[@]}" s3api list-objects-v2 --bucket "$BUCKET" --prefix diario/ \
@@ -67,7 +83,7 @@ jobs:
           for ext in .dump.gpg .dump.sha256 .relatorio.json; do
             aws "${ARGS[@]}" s3 cp "s3://$BUCKET/$base$ext" "$DIR/" --only-show-errors
           done
-          echo "origem=armazenamento S3 ($(basename "$base"))" >> "$GITHUB_OUTPUT"
+          echo "origem=armazenamento S3, cópia $COPIA ($(basename "$base"))" >> "$GITHUB_OUTPUT"
           ls -la "$DIR"
 
       - name: Decifrar, conferir e restaurar
