@@ -39,15 +39,18 @@ O workflow **falha de propósito** enquanto os segredos não existem, e é essa 
 3. **Armazenamento externo (recomendado):** crie um bucket **privado** e cadastre `BACKUP_S3_BUCKET`,
    `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_ENDPOINT` e, para AWS, `BACKUP_S3_REGION`.
    A chave de acesso deve ter permissão **só** nesse bucket.
-4. Rode uma vez à mão: **Actions → Backup diário → Run workflow** e confira o resumo.
+4. **Segunda cópia, em outro provedor:** crie um bucket privado no R2 (ou B2) com trava de exclusão de 30 dias e
+   regra que apaga depois de 35. Cadastre `BACKUP2_S3_BUCKET`, `BACKUP2_S3_ACCESS_KEY_ID`, `BACKUP2_S3_SECRET_ACCESS_KEY`,
+   `BACKUP2_S3_ENDPOINT` e, no B2, `BACKUP2_S3_REGION`. Sem esses segredos o workflow só avisa; com parte deles, falha.
+5. Rode uma vez à mão: **Actions → Backup diário → Run workflow** e confira o resumo.
 
 ### Comparação do armazenamento externo
 Preços aproximados por GB por mês, que devem ser conferidos no site de cada provedor antes de contratar.
 
 | Opção | Custo de armazenamento | Saída (download) | Observação |
 |---|---|---|---|
-| **Cloudflare R2** (recomendado) | ~US$ 0,015/GB; 10 GB grátis | Grátis | API S3; o volume atual (~60 KB/dia cifrado) cabe com folga no gratuito |
-| Backblaze B2 | ~US$ 0,006/GB | Grátis até 3× o armazenado | O mais barato para volumes grandes |
+| **Cloudflare R2** (recomendado) | ~US$ 0,0185/GB; 10 GB grátis | Grátis | API S3; o volume atual (~325 KB por cópia cifrada) cabe com folga no gratuito |
+| Backblaze B2 | ~US$ 0,007/GB; 10 GB grátis | Grátis até 3× o armazenado | O mais barato para volumes grandes |
 | AWS S3 Standard | ~US$ 0,023/GB | Pago | Versionamento e Object Lock maduros |
 
 Para todos: bucket privado, chave com escopo restrito, versionamento ligado e, se disponível, Object Lock,

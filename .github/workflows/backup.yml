@@ -4,8 +4,8 @@
 # A cada execução: dump -> integridade -> RESTAURAÇÃO de teste num Postgres descartável
 # (contagem de linhas tabela a tabela contra a origem) -> SHA-256 -> cifragem AES-256 -> envio.
 #
-# Destino do arquivo cifrado: SOMENTE o armazenamento S3-compatível (hoje, bucket privado do
-# Supabase; segredos BACKUP_S3_*). Retenção aplicada aqui (BACKUP_RETENCAO_DIAS, padrão 30).
+# Destino do arquivo cifrado: SOMENTE armazenamento S3-compatível: bucket privado do Supabase
+# (segredos BACKUP_S3_*) e, quando configurada, uma segunda cópia em outro provedor (BACKUP2_S3_*). Retenção aplicada aqui (BACKUP_RETENCAO_DIAS, padrão 30).
 # Nada é guardado como artefato do GitHub: com o repositório público, artefatos podem ser
 # baixados por qualquer usuário logado. Sem armazenamento configurado, a execução FALHA.
 #
@@ -75,6 +75,7 @@ jobs:
           pg_dump --version
 
       - name: Backup + teste de restauração + cifragem
+        id: backup
         env:
           ORIGEM_URL: ${{ secrets.BACKUP_DATABASE_URL }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -109,6 +110,42 @@ jobs:
           done
           echo "enviado=true" >> "$GITHUB_OUTPUT"
 
+      # Segunda cópia em OUTRO provedor (R2 ou B2): perder a conta do Supabase não pode levar o banco e o
+      # backup juntos. Vai o mesmo arquivo já cifrado. Roda mesmo se o primeiro envio falhar. Nada é
+      # apagado daqui: a trava e a retenção são regras do próprio bucket (docs/BACKUP_E_RECUPERACAO.md).
+      - name: Enviar a segunda cópia a outro provedor
+        id: s3b
+        if: ${{ !cancelled() && steps.backup.outcome == 'success' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP2_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP2_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.BACKUP2_S3_REGION || 'auto' }}
+          # Sem isto, versões novas do aws cli mandam uma soma extra que nem todo provedor S3 aceita.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          ENDPOINT: ${{ secrets.BACKUP2_S3_ENDPOINT }}
+          BUCKET: ${{ secrets.BACKUP2_S3_BUCKET }}
+          DIR: ${{ runner.temp }}/backup
+        run: |
+          faltando=()
+          [ -n "$AWS_ACCESS_KEY_ID" ] || faltando+=(BACKUP2_S3_ACCESS_KEY_ID)
+          [ -n "$AWS_SECRET_ACCESS_KEY" ] || faltando+=(BACKUP2_S3_SECRET_ACCESS_KEY)
+          [ -n "$ENDPOINT" ] || faltando+=(BACKUP2_S3_ENDPOINT)
+          [ -n "$BUCKET" ] || faltando+=(BACKUP2_S3_BUCKET)
+          if [ ${#faltando[@]} -eq 4 ]; then
+            echo "::warning::Segunda cópia do backup ainda não configurada (segredos BACKUP2_S3_*)."
+            echo "enviado=não configurado" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ ${#faltando[@]} -gt 0 ]; then echo "::error::Segunda cópia NÃO enviada: faltam ${faltando[*]}."; exit 1; fi
+          for f in "$DIR/$BACKUP_BASE.dump.gpg" "$DIR/$BACKUP_BASE.dump.sha256" "$DIR/$BACKUP_BASE.relatorio.json"; do
+            aws --endpoint-url "$ENDPOINT" s3 cp "$f" "s3://$BUCKET/diario/$(basename "$f")" --only-show-errors
+          done
+          # Baixa de volta e compara o conteúdo: prova que a cópia existe e está inteira.
+          aws --endpoint-url "$ENDPOINT" s3 cp "s3://$BUCKET/diario/$BACKUP_BASE.dump.gpg" "$DIR/conferencia.gpg" --only-show-errors
+          cmp "$DIR/$BACKUP_BASE.dump.gpg" "$DIR/conferencia.gpg" || { echo "::error::a segunda cópia chegou diferente da original"; exit 1; }
+          rm "$DIR/conferencia.gpg"
+          echo "enviado=true" >> "$GITHUB_OUTPUT"
+
       - name: Resumo
         if: always()
         run: |
@@ -117,4 +154,5 @@ jobs:
             f=$(ls "${{ runner.temp }}"/backup/*.relatorio.json 2>/dev/null | tail -1)
             if [ -n "$f" ]; then echo '```json'; cat "$f"; echo '```'; else echo "Sem relatório: o backup falhou antes da verificação."; fi
             echo "Armazenamento externo: ${{ steps.s3.outputs.enviado || 'não executado' }}"
+            echo "Segunda cópia (outro provedor): ${{ steps.s3b.outputs.enviado || 'não executado' }}"
           } >> "$GITHUB_STEP_SUMMARY"
